@@ -43,12 +43,11 @@ const plugins: unknown[] = appJson?.expo?.plugins ?? [];
 ck('app.json keeps with-user-hub-transport first', plugins[0] === './plugins/with-user-hub-transport');
 ck('app.json registers with-android-lifecycle-and-memory plugin', plugins.includes('./plugins/with-android-lifecycle-and-memory'));
 
-// The precompiled SDK 56 camera includes a portrait-only barcode scanner
-// even when the app disables it. Build that module with our Gradle property.
+// #6946: QR pairing enables expo-camera barcode scanning while keeping buildFromSource for SDK 56.
 const camera = plugins.find(item => Array.isArray(item) && item[0] === 'expo-camera');
 const androidModules = JSON.parse(read('../package.json')).expo?.autolinking?.android;
-ck('camera honours the Android barcode opt-out on foldable displays',
-  Array.isArray(camera) && camera[1]?.barcodeScannerEnabled === false &&
+ck('camera enables barcode scanning for QR pairing and stays built from source on Android',
+  Array.isArray(camera) && camera[1]?.barcodeScannerEnabled === true &&
   androidModules?.buildFromSource?.includes('expo-camera'));
 
 const sampleManifest = {
@@ -79,6 +78,22 @@ ck('manifest adds all required foldable/Android-17 configChanges without duplica
   && new Set(cfgFlags).size === cfgFlags.length);
 ck('manifest preserves unspecified screenOrientation and never sets resizeableActivity=false',
   actAttrs['android:screenOrientation'] === 'unspecified' && actAttrs['android:resizeableActivity'] !== 'false');
+
+const manifestRootAttrs = patchedManifest.manifest.$ ?? {};
+const patchedActivities = patchedManifest.manifest.application[0].activity;
+const gmsRemoved = patchedActivities.filter(a => a?.$?.['android:name'] === plugin.GMS_BARCODE_SCANNER_ACTIVITY);
+ck('#6946 manifest declares xmlns:tools and strips portrait-locked GmsBarcodeScanningDelegateActivity via tools:node="remove"',
+  manifestRootAttrs['xmlns:tools'] === 'http://schemas.android.com/tools'
+  && gmsRemoved.length === 1
+  && gmsRemoved[0].$['tools:node'] === 'remove'
+  && !patchedActivities.some(a => a?.$?.['android:screenOrientation'] === 'portrait'));
+
+const patchedTwice = plugin.applyAndroidManifestLifecycle(structuredClone(patchedManifest));
+const gmsRemovedTwice = patchedTwice.manifest.application[0].activity.filter(a => a?.$?.['android:name'] === plugin.GMS_BARCODE_SCANNER_ACTIVITY);
+ck('#6946 manifest strip of GmsBarcodeScanningDelegateActivity is idempotent (no duplicate activity nodes)',
+  gmsRemovedTwice.length === 1
+  && gmsRemovedTwice[0].$['tools:node'] === 'remove'
+  && patchedTwice.manifest.$['xmlns:tools'] === 'http://schemas.android.com/tools');
 
 const sampleMainActivity = `package com.anonymous.agentnetworkapp
 class MainActivity : ReactActivity() {
