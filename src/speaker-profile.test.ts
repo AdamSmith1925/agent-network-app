@@ -9,6 +9,7 @@ import {
   SPEAKER_SAMPLE_RATE,
   SpeakerVerifier,
   analyzeAudioFrame,
+  estimatePitchHz,
   enrollSpeakerProfile,
   parseSpeakerProfile,
 } from './speaker-profile';
@@ -158,14 +159,14 @@ async function run() {
     const enrollA = makeVoicedSpeaker(150, 130, [520, 1180, 2350], 3200);
     const profile = enrollSpeakerProfile([enrollA], SPEAKER_SAMPLE_RATE, 1);
     ck('3 秒本人清晰语音成功录入 13 维声纹特征',
-      !!profile && profile.version === 1 && profile.melMean.length === SPEAKER_MEL_BANDS &&
+      !!profile && profile.version === 2 && profile.mfccMean.length === 12 && profile.mfccStd.length === 12 &&
       profile.f0Mean >= 120 && profile.f0Mean <= 140,
       profile ? `f0=${profile.f0Mean}` : 'null');
 
     const serialized = JSON.stringify(profile);
     const parsed = parseSpeakerProfile(serialized);
-    ck('声纹仅存紧凑特征向量（<400B，无原始音频）且反序列化完整',
-      serialized.length < 400 && !!parsed && parsed.melMean.length === SPEAKER_MEL_BANDS);
+    ck('v2 特征模板小于 1 KiB 且反序列化完整',
+      serialized.length < 1024 && parsed?.version === 2 && parsed.melMean.length === SPEAKER_MEL_BANDS);
 
     // Same speaker at lower volume + slight pitch inflection (138Hz).
     const vSameQuiet = new SpeakerVerifier();
@@ -190,6 +191,60 @@ async function run() {
     ck('同基频但异共振峰包络的旁人语音同样被拦截',
       !resOtherEnv.verified && resOtherEnv.score < DEFAULT_SPEAKER_VERIFY_THRESHOLD,
       `score=${resOtherEnv.score}`);
+
+    const verify = (pcm: Int16Array) => { const v = new SpeakerVerifier(); v.push(pcm); return v.evaluate(parsed!); };
+    // Two vowel nuclei, pitch inflection and additive white noise scaled by RMS (15 dB SNR).
+    const noisyPhrase = (shift: number, other: boolean) => {
+      const f = 130 * 2 ** (shift / 12);
+      const a = makeVoicedSpeaker(36, f, other ? [760, 1670, 2950] : [582, 1298, 2585]);
+      const b = makeVoicedSpeaker(24, f, other ? [690, 1820, 2780] : [458, 1062, 2092]);
+      const signal = new Int16Array([...a, ...b]);
+      const noise = makeWhiteNoise(60);
+      const energy = (x: Int16Array) => x.reduce((s, v) => s + v * v, 0);
+      const gain = Math.sqrt(energy(signal) / energy(noise)) * 10 ** (-15 / 20);
+      return signal.map((v, i) => Math.round(v + gain * noise[i]));
+    };
+    for (const shift of [-2, -1.5, 1.5, 2]) {
+      const same = verify(noisyPhrase(shift, false)), other = verify(noisyPhrase(shift, true));
+      ck(`双元音 15dB ${shift} 半音：本人 ${same.score} / 同频旁人 ${other.score}`,
+        same.verified && other.reason === 'mismatch' && same.score > other.score);
+    }
+    // Band-limited aperiodic noise models an unvoiced fricative inside the speech band.
+    const white = makeWhiteNoise(40, 8000);
+    let y1 = 0, y2 = 0;
+    const hiss = white.map(v => {
+      const y = 0.16 * v + 2 * 0.90 * Math.cos(2 * Math.PI * 1500 / SPEAKER_SAMPLE_RATE) * y1 - 0.90 ** 2 * y2;
+      y2 = y1; y1 = y; return Math.round(y);
+    });
+    // Keep speech-band frames with no detectable F0, so VAD rejection cannot mask the pitch gate.
+    const unpitched: number[] = [];
+    for (let i = 0; i < hiss.length; i += SPEAKER_FRAME_SAMPLES) {
+      const frame = hiss.subarray(i, i + SPEAKER_FRAME_SAMPLES), stats = analyzeAudioFrame(frame);
+      if (stats.speechBandRatio >= 0.32 && stats.spectralFlatness <= 0.64 && !estimatePitchHz(frame)) unpitched.push(...frame);
+    }
+    for (const pitched of [3, 6, 7, 9]) {
+      const mixed = verify(new Int16Array([...enrollA.slice(0, pitched * SPEAKER_FRAME_SAMPLES),
+        ...unpitched.slice(0, (20 - pitched) * SPEAKER_FRAME_SAMPLES)]));
+      ck(`${pitched}/20 有基频：${mixed.reason} ${mixed.score}`, mixed.voicedFrames === 20 &&
+        mixed.reason === (pitched >= 7 ? 'verified' : 'missing_pitch'));
+    }
+    ck('无基频清擦音及宽带噪拒绝', verify(new Int16Array(unpitched)).reason === 'missing_pitch' &&
+      verify(makeWhiteNoise(20)).reason === 'missing_pitch');
+    for (const f0 of [128, 130, 134]) {
+      const r = verify(makeVoicedSpeaker(80, f0, [700, 1610, 2700]));
+      ck(`相近基频 ${f0}Hz 不同共振峰被拒绝`, !r.verified && r.reason === 'mismatch');
+    }
+    const short = verify(enrollA.slice(0, 7 * SPEAKER_FRAME_SAMPLES));
+    ck('7 帧本人短音拒绝，8 帧本人通过', short.reason === 'too_short' && short.voicedFrames === 7 &&
+      verify(enrollA.slice(0, 8 * SPEAKER_FRAME_SAMPLES)).verified);
+    ck('短噪拒绝', verify(makeWhiteNoise(6)).reason === 'too_short');
+    const legacy = parseSpeakerProfile(JSON.stringify({ version: 1, melMean: profile!.melMean,
+      f0Mean: profile!.f0Mean, f0Std: profile!.f0Std, createdAt: 1, sampleFrames: 150 }));
+    const exact = new SpeakerVerifier(); exact.push(enrollA);
+    ck('旧模板带 legacyV1 标记，可靠的本人语音仍可通过', legacy?.version === 1 && legacy.legacyV1 === true && exact.evaluate(legacy).verified);
+    const noPitch = exact.evaluate({ ...parsed!, f0Mean: 0 }, 0.1);
+    ck('缺 F0 时即使频谱吻合也不能放行', !noPitch.verified && noPitch.reason === 'missing_pitch' && noPitch.score <= 0.5);
+    ck('损坏 v2 不降级为旧模板', parseSpeakerProfile(JSON.stringify({ ...parsed, mfccStd: [] })) === null);
   }
 
   console.log('# 3 性能预算验证：单帧 DSP + 声纹特征提取 < 0.5ms');
