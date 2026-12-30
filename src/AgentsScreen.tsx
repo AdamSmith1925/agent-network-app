@@ -39,7 +39,7 @@ import {
 /** 子部门每一级缩进多少(分组标题和组里的 agent 行同一个数)。 */
 const DEPT_INDENT = 14;
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, Platform, Pressable, RefreshControl, SectionList, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, RefreshControl, SectionList, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Text, TextInput } from './ui-text';
 import { Ionicons } from './icons';
 import AliasAvatar from './AliasAvatar';
@@ -70,7 +70,9 @@ import { fetchStatus, fetchUserMessages, takeStatusPrefetch, type HubConfig, typ
   fetchTasks,
   fetchHubNodes,
 } from './api';
-import { loadSessionsCache, saveSessionsCache } from './storage';
+import { loadSessionsCache, saveSessionsCache, sessionIdOf, type HubProfile } from './storage';
+import { accountAvatarTone, accountLabel } from './AccountSwitcher';
+import { LOCAL_HUB_PROFILE_ID } from './local-hub';
 import RegisteredAgentsSection from './RegisteredAgentsSection';
 import { searchCountLabel } from './registered-agents-view';
 import { useAgentDirectory } from './agent-directory-hook';
@@ -187,10 +189,15 @@ export default function AgentsScreen({
   onOpenChatWindow,
   mutedAliases = [],
   onToggleMute,
+  onOpenAccountSwitcher,
+  accountProfiles,
   preview,
   filter,
 }: {
   cfg: HubConfig;
+  /** #7015 — 移动端顶栏当前账号头像入口：点一下直接唤起底部 AccountSwitcher Sheet。 */
+  onOpenAccountSwitcher?: () => void;
+  accountProfiles?: readonly Pick<HubProfile, 'profileId' | 'serverUrl' | 'username' | 'displayName'>[];
   /** #769: networkId = 点的那一行所在网络(会话要打到它,不是当前网络)。 */
   onOpenChat: (alias: string, networkId?: string) => void;
   /** #338 — top-right `+` opens the host_supervisor picker modal. */
@@ -233,6 +240,7 @@ export default function AgentsScreen({
   filter?: AgentListFilter | null;
 }) {
   const { t } = useTranslation();
+  const { width: windowWidth } = useWindowDimensions();
   const showModelInfo = useShowModelInfo();
   const isNarrow = !compact && narrow;
   const narrowAvatarSize = Math.min(rowGeom().avatar, ds(34));
@@ -1424,6 +1432,8 @@ export default function AgentsScreen({
     3.0,
     colors.text,
   );
+  const headWidth = listWidth > 0 ? listWidth : windowWidth;
+  const compactPhoneHead = !compact && !isNarrow && !!onOpenAccountSwitcher && headWidth > 0 && headWidth <= 420;
   const compactHeaderWidth = compact || isNarrow || (listWidth > 0 && listWidth <= AGENT_LIST_SEAM_METRICS.narrowHeaderThresholdPx);
   // #6236 手机单栏将「需要你」与筛选并排。展开时仍使用原来的整宽列表。
   const inlineNeedsYou = !compact && !isNarrow && showTabs && !filtering && !preview && !!onOpenPerson;
@@ -1538,16 +1548,42 @@ export default function AgentsScreen({
       ) : (
         <View testID="agents-list-head" style={[rowStyles.head, isNarrow && rowStyles.headNarrow, { paddingHorizontal: outerInset, paddingBottom: 0, backgroundColor: listChromeBg }]}>
           <View style={rowStyles.headRow}>
+            {!preview && onOpenAccountSwitcher ? (() => {
+              const curProfile = {
+                profileId: sessionIdOf(cfg) ?? cfg.profileId ?? '',
+                serverUrl: cfg.serverUrl,
+                username: cfg.username ?? '',
+                displayName: cfg.displayName,
+              };
+              const isLocal = curProfile.profileId === LOCAL_HUB_PROFILE_ID;
+              const { fill, ink } = accountAvatarTone(curProfile, false);
+              const initial = [...(curProfile.username || curProfile.displayName || '?')][0]?.toUpperCase() ?? '?';
+              return (
+                <Pressable
+                  testID="mobile-account-switcher-btn"
+                  accessibilityRole="button"
+                  accessibilityLabel={`${accountLabel(curProfile, accountProfiles)} · ${t('accounts.switch')}`}
+                  hitSlop={6}
+                  onPress={onOpenAccountSwitcher}
+                  style={({ pressed }) => [rowStyles.phoneAccountBtn, { backgroundColor: fill, borderColor: colors.border }, pressed && { opacity: 0.7 }]}
+                >
+                  {isLocal
+                    ? <Ionicons name="desktop-outline" size={16} color={ink} />
+                    : <Text fixedSize style={[rowStyles.phoneAccountText, { color: ink }]}>{initial}</Text>}
+                </Pressable>
+              );
+            })() : null}
             {!preview && <CommandBar cfg={cfg} network={cfg.networkId || orgNetworkId} />}
             {/* 与紧凑布局保持一致：一旦有查询词就必须显示搜索框，否则清不掉筛选；窄态(<=210dp)无查询词时自动隐藏搜索框与分组胶囊 */}
             {isNarrow && !query ? (
               <Text style={[styles.listHeader, { flex: 1 }]} numberOfLines={1}>{`${sessions.length} 个`}</Text>
             ) : sessions.length > 10 || query ? (
-              <View style={[rowStyles.searchBox, phoneField]}>
+              <View style={[rowStyles.searchBox, compactPhoneHead && rowStyles.searchBoxCompact, phoneField]}>
                 <Ionicons name="search" size={16} color={colors.textMuted} />
                 <TextInput
                   style={[rowStyles.searchInput, { color: colors.text }]}
-                  placeholder={`搜索 agent`}
+                  placeholder={compactPhoneHead ? t('chat.searchShort') : `搜索 agent`}
+                  accessibilityLabel={t('chat.searchAgent')}
                   placeholderTextColor={colors.textMuted}
                   autoCapitalize="none"
                   autoCorrect={false}
@@ -1556,13 +1592,20 @@ export default function AgentsScreen({
                 />
                 {/* 一键清空:手打删半天很烦,列表里这类框都该有 */}
                 {query ? (
-                  <Pressable testID="agents-search-clear" onPress={() => setQuery('')} hitSlop={10} accessibilityLabel="清空搜索">
+                  <Pressable testID="agents-search-clear" onPress={() => setQuery('')} hitSlop={compactPhoneHead ? 6 : 10} accessibilityLabel="清空搜索">
                     <Ionicons name="close-circle" size={16} color={colors.textMuted} />
                   </Pressable>
                 ) : null}
               </View>
             ) : (
-              <Text style={[styles.listHeader, { flex: 1 }]}>{`${sessions.length} 个 agent${headerViewSuffix(viewGroupBy)}`}</Text>
+              <Text
+                style={[styles.listHeader, { flex: 1, minWidth: 0 }]}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+                accessibilityLabel={`${sessions.length} 个 agent${headerViewSuffix(viewGroupBy)}`}
+              >
+                {compactPhoneHead ? `${sessions.length} 个` : `${sessions.length} 个 agent${headerViewSuffix(viewGroupBy)}`}
+              </Text>
             )}
             {/* 搜索和工具栏等高。底板不接收点击，分组和新建各有独立的触控区。 */}
             <View style={rowStyles.phoneTools}>
@@ -2538,10 +2581,13 @@ const makeRowStyles = () => ({
   head: { paddingHorizontal: ds(AGENT_ROW_PAD_X), paddingBottom: spacing.xs },
   headNarrow: { paddingHorizontal: ds(10), paddingTop: spacing.xs, paddingBottom: spacing.xs },
   headRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: ds(36) },
+  phoneAccountBtn: { width: 32, height: 32, borderRadius: radius.pill, borderWidth: 1, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  phoneAccountText: { fontSize: 13, fontWeight: '600', lineHeight: 16 },
   narrowTabBar: { flexDirection: 'row', paddingHorizontal: ds(10), paddingBottom: spacing.xs },
   narrowTabResetTouch: { minHeight: AGENT_LIST_SEAM_METRICS.tabsTouchHeight, minWidth: AGENT_LIST_SEAM_METRICS.tabsTouchHeight, justifyContent: 'center', alignItems: 'flex-start' },
   narrowTabChip: { minHeight: ds(28), borderRadius: radius.pill, paddingHorizontal: ds(10), alignItems: 'center', justifyContent: 'center' },
-  searchBox: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: ds(6), paddingHorizontal: ds(12) },
+  searchBox: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: ds(6), paddingHorizontal: ds(12) },
+  searchBoxCompact: { paddingHorizontal: ds(8), gap: ds(4) },
   phoneTools: { flexDirection: 'row', alignItems: 'center' },
   phoneToolsSurface: { position: 'absolute', left: 0, right: 0, height: phoneFieldHeight() + 2 * StyleSheet.hairlineWidth },
   phoneGroupBtn: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 4, paddingLeft: ds(12), paddingRight: ds(6) },

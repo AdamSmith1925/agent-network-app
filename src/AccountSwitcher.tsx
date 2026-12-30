@@ -1,8 +1,8 @@
 import { t } from './i18n';
 import './i18n-accounts';
 import { useTranslation } from './i18n-react';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Text } from './ui-text';
 import { Ionicons } from './icons';
 import type { HubProfile } from './storage';
@@ -13,12 +13,20 @@ import { ds, fs } from './ui-scale';
 import { listenEscapeClose } from './escape-close';
 import { elevated } from './elevation';
 import { useModalSafePadding } from './safe-area-runtime';
+import { accountMruSnapshot, accountSwitcherKeyAction, computeMinimalScrollOffset, disambiguatedAccountTag, disambiguatedMaskedHost, orderProfilesByMru, subscribeAccountMru } from './account-mru';
 
 type Profile = Pick<HubProfile, 'profileId' | 'serverUrl' | 'username' | 'displayName' | 'requiresReauth'>;
 
 // 读屏仍一次读完「账号 @ 打码主机」。视觉上拆成两行，长账号不会挤掉用来区分同名账号的端口。
-export const accountLabel = (p: Pick<Profile, 'profileId' | 'serverUrl' | 'username' | 'displayName'>): string =>
-  p.profileId === LOCAL_HUB_PROFILE_ID ? t('accounts.local') : `${p.username || p.displayName || '?'} @ ${maskedHubHost(p.serverUrl)}`;
+export const accountLabel = (
+  p: Pick<Profile, 'profileId' | 'serverUrl' | 'username' | 'displayName'>,
+  allProfiles?: readonly Pick<Profile, 'profileId' | 'serverUrl' | 'username' | 'displayName'>[],
+): string => {
+  if (p.profileId === LOCAL_HUB_PROFILE_ID) return t('accounts.local');
+  const base = `${p.username || p.displayName || '?'} @ ${maskedHubHost(p.serverUrl)}`;
+  const tag = disambiguatedAccountTag(p, allProfiles);
+  return tag ? `${base} ${tag}` : base;
+};
 
 const AVATAR_HUES = [212, 165, 30, 258, 345, 196];
 const removable = (p: Profile) => p.profileId !== LOCAL_HUB_PROFILE_ID;
@@ -35,7 +43,7 @@ export function accountAvatarTone(profile: Profile, current: boolean) {
     : { fill: `hsl(${hue}, 50%, 94%)`, ink: `hsl(${hue}, 42%, 32%)` };
 }
 
-function AccountIdentity({ profile, current, action }: { profile: Profile; current: boolean; action?: ReactNode }) {
+function AccountIdentity({ profile, current, action, allProfiles }: { profile: Profile; current: boolean; action?: ReactNode; allProfiles?: readonly Profile[] }) {
   const local = !removable(profile);
   const name = local ? t('accounts.local') : profile.username || profile.displayName || '?';
   const alias = !local && profile.displayName !== name ? profile.displayName : undefined;
@@ -55,7 +63,7 @@ function AccountIdentity({ profile, current, action }: { profile: Profile; curre
         </View>
         {!local ? (
           <Text dense style={styles.host} numberOfLines={1} ellipsizeMode="middle" testID={`account-switch-host-${profile.profileId}`}>
-            {maskedHubHost(profile.serverUrl)}
+            {disambiguatedMaskedHost(profile, allProfiles)}
           </Text>
         ) : null}
       </View>
@@ -82,19 +90,28 @@ export default function AccountSwitcher({
   currentId: string | undefined;
   onPick: (profile: Profile) => void;
   onAdd: () => void;
-  onRemove: (profile: Profile) => void;
+  onRemove?: (profile: Profile) => void;
   onClose: () => void;
 }) {
   useTranslation();
   const safe = useModalSafePadding('overlay');
   const { height, width } = useWindowDimensions();
   const [managing, setManaging] = useState(false);
-  const close = useCallback(() => { setManaging(false); onClose(); }, [onClose]);
+  const [focusIdx, setFocusIdx] = useState(0);
+  const [kbdNavActive, setKbdNavActive] = useState(false);
+  const listRef = useRef<ScrollView | null>(null);
+  const scrollYRef = useRef(0);
+  const viewportHRef = useRef(0);
+  const contentHRef = useRef(0);
+  const rowLayoutsRef = useRef<Record<string, { y: number; height: number }>>({});
+  const rowNodesRef = useRef<Record<string, any>>({});
+  const close = useCallback(() => { setManaging(false); setKbdNavActive(false); onClose(); }, [onClose]);
   // RN Web 直到入场动画结束才接管 Esc。期间也只关闭这个面板。
   useEffect(() => visible ? listenEscapeClose(close) : undefined, [visible, close]);
   const dialog = variant === 'dialog';
-  const active = profiles.find(p => p.profileId === currentId);
-  const ordered = active ? [active, ...profiles.filter(p => p !== active)] : profiles;
+  const mru = useSyncExternalStore(subscribeAccountMru, accountMruSnapshot, accountMruSnapshot);
+  const ordered = orderProfilesByMru(profiles, currentId, mru);
+  const active = ordered.find(p => p.profileId === currentId);
   const innerWidth = width - safe.paddingLeft - safe.paddingRight;
   const compact = (dialog ? Math.min(innerWidth - 2 * spacing.xl, 420) : innerWidth) < fs(336, true);
 
@@ -104,12 +121,87 @@ export default function AccountSwitcher({
     ? (height - safe.paddingTop - safe.paddingBottom - spacing.xl * 2) * 0.8 - 2
     : (height - safe.paddingTop) * 0.9 - safe.paddingBottom;
   const fit = Math.max(1, Math.floor((available - HEADER_HEIGHT - FOOTER_HEIGHT) / rowHeight));
+  useEffect(() => {
+    if (visible) {
+      setFocusIdx(0);
+      setKbdNavActive(false);
+      scrollYRef.current = 0;
+      listRef.current?.scrollTo?.({ y: 0, animated: false });
+    }
+  }, [visible]);
+  useEffect(() => {
+    if (focusIdx >= ordered.length && ordered.length > 0) setFocusIdx(ordered.length - 1);
+  }, [focusIdx, ordered.length]);
+  // 键盘移动焦点时，按目标行实测上下界做最小滚动，保证唯一焦框始终完整可见，Enter 目标与可见行严格一致。
+  useEffect(() => {
+    if (!visible || !dialog || !kbdNavActive || managing) return;
+    const target = ordered[focusIdx];
+    if (!target) return;
+    if (Platform.OS === 'web') {
+      const scrollEl = (listRef.current as any)?.getScrollableNode?.();
+      const rowEl = rowNodesRef.current[target.profileId];
+      if (scrollEl && rowEl && typeof scrollEl.getBoundingClientRect === 'function' && typeof rowEl.getBoundingClientRect === 'function') {
+        const sRect = scrollEl.getBoundingClientRect();
+        const rRect = rowEl.getBoundingClientRect();
+        const currentScrollTop = typeof scrollEl.scrollTop === 'number' ? scrollEl.scrollTop : scrollYRef.current;
+        const viewportHeight = scrollEl.clientHeight || sRect.height || viewportHRef.current || fit * rowHeight;
+        const itemTop = (rRect.top - sRect.top) + currentScrollTop;
+        const itemHeight = rRect.height || rowHeight;
+        const contentHeight = scrollEl.scrollHeight || contentHRef.current || ordered.length * rowHeight;
+        const nextY = computeMinimalScrollOffset({ scrollTop: currentScrollTop, viewportHeight, itemTop, itemHeight, contentHeight });
+        if (nextY !== null) {
+          scrollYRef.current = nextY;
+          listRef.current?.scrollTo?.({ y: nextY, animated: false });
+          if (typeof scrollEl.scrollTop === 'number' && Math.abs(scrollEl.scrollTop - nextY) >= 1) {
+            scrollEl.scrollTop = nextY;
+          }
+        }
+        return;
+      }
+    }
+    const layout = rowLayoutsRef.current[target.profileId] ?? { y: focusIdx * rowHeight, height: rowHeight };
+    const viewportHeight = viewportHRef.current > 0 ? viewportHRef.current : fit * rowHeight;
+    const contentHeight = contentHRef.current > 0 ? contentHRef.current : ordered.length * rowHeight;
+    const nextY = computeMinimalScrollOffset({
+      scrollTop: scrollYRef.current,
+      viewportHeight,
+      itemTop: layout.y,
+      itemHeight: layout.height,
+      contentHeight,
+    });
+    if (nextY !== null) {
+      scrollYRef.current = nextY;
+      listRef.current?.scrollTo?.({ y: nextY, animated: false });
+    }
+  }, [visible, dialog, kbdNavActive, managing, focusIdx, ordered, rowHeight, fit]);
+  useEffect(() => {
+    if (!visible || !dialog) return;
+    const doc = (globalThis as { document?: { addEventListener?: (t: string, fn: (e: KeyboardEvent) => void, c?: boolean) => void; removeEventListener?: (t: string, fn: (e: KeyboardEvent) => void, c?: boolean) => void } }).document;
+    if (!doc?.addEventListener) return;
+    const onKey = (e: KeyboardEvent) => {
+      const act = accountSwitcherKeyAction(e, ordered.length, focusIdx, managing);
+      if (!act) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (act.kind === 'move') {
+        setKbdNavActive(true);
+        setFocusIdx(act.index);
+        return;
+      }
+      const target = ordered[act.index];
+      if (!target) return;
+      close();
+      if (target !== active || target.requiresReauth) onPick(target);
+    };
+    doc.addEventListener('keydown', onKey, true);
+    return () => doc.removeEventListener?.('keydown', onKey, true);
+  }, [visible, dialog, ordered, focusIdx, managing, active, close, onPick]);
 
   const body = (
     <>
       <View style={styles.header}>
         <Text dense accessibilityRole="header" style={[styles.title, compact && styles.compactTitle]}>{managing ? t('accounts.manageTitle') : t('accounts.switch')}</Text>
-        {profiles.some(removable) ? (
+        {onRemove && profiles.some(removable) ? (
           <Pressable testID="account-switch-manage" accessibilityRole="button" onPress={() => setManaging(m => !m)}
             style={({ pressed }) => [styles.manage, pressed && styles.pressed]}>
             <Text dense style={styles.manageText}>{managing ? t('accounts.done') : t('accounts.manage')}</Text>
@@ -121,14 +213,19 @@ export default function AccountSwitcher({
         </Pressable>
       </View>
       <ScrollView
+        ref={listRef}
         testID="account-switch-list"
         style={[styles.list, { maxHeight: fit * rowHeight }]}
         contentContainerStyle={styles.listContent}
         persistentScrollbar={ordered.length > fit}
+        scrollEventThrottle={16}
+        onScroll={e => { scrollYRef.current = e.nativeEvent.contentOffset.y; }}
+        onLayout={e => { viewportHRef.current = e.nativeEvent.layout.height; }}
+        onContentSizeChange={(_w, h) => { contentHRef.current = h; }}
       >
-        {ordered.map(profile => {
+        {ordered.map((profile, idx) => {
           const current = profile === active;
-          const name = accountLabel(profile);
+          const name = accountLabel(profile, ordered);
           const label = removable(profile) && profile.displayName && profile.username && profile.username !== profile.displayName
             ? `${profile.displayName}, ${name}` : name;
           const rowId = `account-switch-row-${profile.profileId}`;
@@ -136,13 +233,14 @@ export default function AccountSwitcher({
             <Text dense style={styles.relogin} testID={`account-switch-reauth-${profile.profileId}`}>{t('accounts.relogin')}</Text>
           ) : null;
           // 窄屏与大字号下，重登动作靠齐首行，给脱敏地址和端口留出完整的第二行。
-          const identity = <AccountIdentity profile={profile} current={current} action={compact && relogin} />;
-          const rowStyle = [styles.row, { minHeight: rowHeight }, current && styles.selected];
+          const identity = <AccountIdentity profile={profile} current={current} action={compact && relogin} allProfiles={ordered} />;
+          const kbdFocused = dialog && !managing && kbdNavActive && focusIdx === idx;
+          const rowStyle = [styles.row, { minHeight: rowHeight }, current && styles.selected, kbdFocused && styles.kbdFocused];
           if (managing) {
             return (
               <View key={profile.profileId} testID={rowId} style={rowStyle}>
                 {identity}
-                {removable(profile) ? (
+                {onRemove && removable(profile) ? (
                   <Pressable testID={`account-switch-remove-${profile.profileId}`} accessibilityRole="button"
                     accessibilityLabel={t('accounts.removeLabel', { name: label })}
                     onPress={() => { close(); onRemove(profile); }}
@@ -156,6 +254,13 @@ export default function AccountSwitcher({
           return (
             <Pressable
               key={profile.profileId}
+              ref={node => {
+                if (node) rowNodesRef.current[profile.profileId] = node;
+                else delete rowNodesRef.current[profile.profileId];
+              }}
+              onLayout={e => {
+                rowLayoutsRef.current[profile.profileId] = { y: e.nativeEvent.layout.y, height: e.nativeEvent.layout.height };
+              }}
               testID={rowId}
               accessibilityRole="button"
               accessibilityLabel={profile.requiresReauth ? `${label}, ${t('accounts.reauth')}`
@@ -166,6 +271,11 @@ export default function AccountSwitcher({
             >
               {identity}
               {!compact && relogin}
+              {dialog && idx < 9 ? (
+                <View testID={`account-switch-kbd-${idx + 1}`} style={styles.kbdBadge}>
+                  <Text fixedSize style={styles.kbdBadgeText}>{String(idx + 1)}</Text>
+                </View>
+              ) : null}
               {current && !profile.requiresReauth ? (
                 <View testID="account-switch-current" style={styles.checked}>
                   <Ionicons name="checkmark" size={16} color={colors.onAccent} />
@@ -228,8 +338,11 @@ const makeStyles = () => StyleSheet.create({
   listContent: { paddingHorizontal: spacing.md },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderRadius: radius.control, paddingLeft: spacing.md, paddingRight: spacing.sm },
   selected: { backgroundColor: colors.tonalBg },
+  kbdFocused: { borderWidth: 1.5, borderColor: colors.accent, backgroundColor: colors.rowHover },
   hovered: { backgroundColor: colors.rowHover },
   rowPressed: { backgroundColor: colors.groupedRowPressed },
+  kbdBadge: { minWidth: 22, height: 22, paddingHorizontal: 5, borderRadius: radius.item, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.inputBg, alignItems: 'center', justifyContent: 'center', marginRight: spacing.xs },
+  kbdBadgeText: { color: colors.textMuted, fontSize: 11, fontWeight: '600', lineHeight: 14 },
   rowCopy: { flex: 1, minWidth: 0, gap: 2 },
   nameLine: { flexDirection: 'row', gap: spacing.sm, alignItems: 'baseline' },
   rowTitle: { flex: 1, minWidth: 0, color: colors.text, fontSize: 16, lineHeight: 21, fontWeight: '600' },
