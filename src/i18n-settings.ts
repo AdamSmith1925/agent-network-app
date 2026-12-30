@@ -323,6 +323,8 @@ const copy = [
   ['近期目标与 OKR', 'Recent goals & OKR'],
   // 末尾追加(编号按位置):#7015 高频切换账号快捷键。
   ['切回上个账号', 'Switch to previous account'],
+  // 末尾追加(编号按位置):设置 → 账号「退出账号」（保留账号记录与本地数据，区别于「移除当前账号」）。
+  ['退出账号', 'Sign out'],
 ] as const;
 export const settingsTranslations = Object.fromEntries(copy.map((pair, index) => [`settings.copy.${index}`, pair]));
 registerTranslations(settingsTranslations);

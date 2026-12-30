@@ -89,7 +89,7 @@ import LastCrashChip from './src/LastCrashChip';
 import WeakPasswordBanner from './src/WeakPasswordBanner';
 import { weakPasswordFlags } from './src/weak-password-flag';
 import type { HostSupervisorDaemon } from './src/api';
-import { clearConfig, listHubProfiles, loadConfig, loadHubProfile, loadLocalAvatars, loadOutbox, loadForwardOperations, saveForwardOperations, loadThemeMode, loadThemeStyle, loadThemeWhitePoint, loadUiScalePrefs, markHubProfileRequiresReauth, onDesktopThemeStorageChange, onDesktopThemeStyleStorageChange, onDesktopThemeWhitePointStorageChange, persistProfileNetworkId, onDesktopUiScaleStorageChange, removeHubProfile, saveConfig, saveLocalAvatars, saveOutbox, sessionIdOf, switchHubProfile, type HubProfile } from './src/storage';
+import { clearConfig, listHubProfiles, loadConfig, loadHubProfile, loadLocalAvatars, loadOutbox, loadForwardOperations, saveForwardOperations, loadThemeMode, loadThemeStyle, loadThemeWhitePoint, loadUiScalePrefs, markHubProfileRequiresReauth, onDesktopThemeStorageChange, onDesktopThemeStyleStorageChange, onDesktopThemeWhitePointStorageChange, persistProfileNetworkId, onDesktopUiScaleStorageChange, removeHubProfile, saveConfig, saveLocalAvatars, saveOutbox, sessionIdOf, signOutHubProfile, switchHubProfile, type HubProfile } from './src/storage';
 import { clearProfileUnauthorized, isCurrentProfileCredential, onProfileUnauthorized, profileUnauthorizedReason } from './src/profile-auth-state';
 import { initOutbox } from './src/outbox';
 import { createForwardPersistence, initForwardController } from './src/forward-controller';
@@ -983,6 +983,30 @@ function AppRoot() {
     return true;
   };
 
+  const signOutActiveProfile = async () => {
+    const gen = ++accountRestoreGenRef.current;
+    const curCfg = cfgRef.current;
+    const curId = sessionIdOf(curCfg);
+    setLastAccountSwitch(null);
+    clearChatConversationCache(curCfg?.profileId, curCfg?.serverUrl);
+    clearConditionalReads();
+    clearSwrMemoryCaches();
+    clearWarmResumeState();
+    if (curId) await signOutHubProfile(curId);
+    if (accountRestoreGenRef.current !== gen) return;
+    if (!(await hydrateProfileLocalState(null, gen)) || accountRestoreGenRef.current !== gen) return;
+    setCfg(null);
+    setReauthProfile(null);
+    setShowRemoteLogin(false);
+    setScreen({ name: 'login' });
+    if (settingsWindow || trayWindow) {
+      await notifySessionChanged(settingsWindow ? SETTINGS_WINDOW_LABEL : 'main');
+      if (settingsWindow) await closeSettingsWindow();
+    } else if (tauriDesktop) {
+      await notifySessionChanged();
+    }
+  };
+
   const removeActiveProfile = async () => {
     const gen = ++accountRestoreGenRef.current;
     setLastAccountSwitch(null);
@@ -1378,6 +1402,7 @@ function AppRoot() {
             // 独立设置窗不传 onClose:关窗走窗口自己的标题栏(Windows 原生 ×、macOS 红灯),
             // 侧栏左上角再画一个 ✕ 就是第二个关闭键(Vincent 2026-09-29「怎么有两个×」)。
             onLogout={removeActiveProfile}
+            onSignOut={signOutActiveProfile}
             onLocalDataDeleted={finishLocalDataDeletion}
             onAddAccount={() => { setReauthProfile(null); setScreen({ name: 'login' }); }}
             onSwitchProfile={activateProfile}
@@ -1403,7 +1428,7 @@ function AppRoot() {
       {/* 桌面主窗口这层让出底色：最外层的整窗渐变（window-glow-root.tsx）才能从窗口最顶上（含 macOS 红黄绿灯那条）透出来。 */}
       <SafeAreaView key={workspaceKey} edges={rootSafeEdges} style={[styles.root, rootInset, { backgroundColor: 'transparent' }]}>
         <StatusBar barStyle={themeMode() === 'light' ? 'dark-content' : 'light-content'} backgroundColor={colors.bg} />
-        <DesktopWorkspace mainWindow={trayWindow} newUser={newDesktopUser} cfg={cfg} screen={screen} setScreen={setScreen} onSelectAgentsTab={() => onNavPress('agents')} onLogout={removeActiveProfile} onLocalDataDeleted={finishLocalDataDeletion} onAddAccount={() => { setReauthProfile(null); setScreen({ name: 'login' }); }} onSwitchProfile={activateProfile} onReauthProfile={requestProfileReauth} onProfileEdited={reloadEditedProfile} initialDaemonFailure={cfg.profileId === LOCAL_HUB_PROFILE_ID ? localDaemonFailure : null} onClearDaemonFailure={() => setLocalDaemonFailure(null)} onToggleAccountSwitcher={() => { void toggleAccountSwitcher(); }} onQuickSwitchAccount={() => { void quickSwitchPreviousAccount(); }} accountSwitchToast={accountSwitchToast} accountProfiles={switcherProfiles} lastAccountSwitch={lastAccountSwitch} />
+        <DesktopWorkspace mainWindow={trayWindow} newUser={newDesktopUser} cfg={cfg} screen={screen} setScreen={setScreen} onSelectAgentsTab={() => onNavPress('agents')} onLogout={removeActiveProfile} onSignOut={signOutActiveProfile} onLocalDataDeleted={finishLocalDataDeletion} onAddAccount={() => { setReauthProfile(null); setScreen({ name: 'login' }); }} onSwitchProfile={activateProfile} onReauthProfile={requestProfileReauth} onProfileEdited={reloadEditedProfile} initialDaemonFailure={cfg.profileId === LOCAL_HUB_PROFILE_ID ? localDaemonFailure : null} onClearDaemonFailure={() => setLocalDaemonFailure(null)} onToggleAccountSwitcher={() => { void toggleAccountSwitcher(); }} onQuickSwitchAccount={() => { void quickSwitchPreviousAccount(); }} accountSwitchToast={accountSwitchToast} accountProfiles={switcherProfiles} lastAccountSwitch={lastAccountSwitch} />
         <AccountSwitcher
           visible={accountSwitcherOpen}
           variant="dialog"
@@ -1823,6 +1848,7 @@ function AppRoot() {
                       cfg={cfg}
                       onClose={() => setScreen({ name: 'agents' })}
                       onLogout={removeActiveProfile}
+                      onSignOut={signOutActiveProfile}
                       onAddAccount={() => { setReauthProfile(null); setScreen({ name: 'login' }); }}
                       onSwitchProfile={activateProfile}
                       onReauthProfile={requestProfileReauth}
@@ -1946,7 +1972,7 @@ const makeBootStyles = () => StyleSheet.create({
 let bootStyles = makeBootStyles();
 onThemeChange(() => { bootStyles = makeBootStyles(); });
 
-function DesktopWorkspace({ mainWindow, newUser, cfg, screen, setScreen, onSelectAgentsTab, onLogout, onLocalDataDeleted, onAddAccount, onSwitchProfile, onReauthProfile, onProfileEdited, initialDaemonFailure, onClearDaemonFailure, onToggleAccountSwitcher, onQuickSwitchAccount, accountSwitchToast, accountProfiles, lastAccountSwitch }: {
+function DesktopWorkspace({ mainWindow, newUser, cfg, screen, setScreen, onSelectAgentsTab, onLogout, onSignOut, onLocalDataDeleted, onAddAccount, onSwitchProfile, onReauthProfile, onProfileEdited, initialDaemonFailure, onClearDaemonFailure, onToggleAccountSwitcher, onQuickSwitchAccount, accountSwitchToast, accountProfiles, lastAccountSwitch }: {
   cfg: HubConfig;
   screen: Screen;
   setScreen: (screen: Screen) => void;
@@ -1955,6 +1981,7 @@ function DesktopWorkspace({ mainWindow, newUser, cfg, screen, setScreen, onSelec
   /** #5428: 从组织/定时等 tab 点回 Agent 时还原上次打开的会话，而非重置为空态。 */
   onSelectAgentsTab?: () => void;
   onLogout: () => void | Promise<void>;
+  onSignOut: () => void | Promise<void>;
   onLocalDataDeleted: () => void | Promise<void>;
   onAddAccount: () => void;
   onSwitchProfile: (profileId: string) => void | Promise<void>;
@@ -2153,7 +2180,7 @@ function DesktopWorkspace({ mainWindow, newUser, cfg, screen, setScreen, onSelec
   : screen.name === 'serverDaemon' ? <HubDaemonEntryScreen cfg={cfg} desktop onBack={() => setScreen({ name: 'server' })} onOpenDaemon={alias => setScreen(openDaemonFromHub(alias))} />
   : screen.name === 'serverNodes' ? <AgentsScreen cfg={cfg} filter={screen.filter} onOpenChat={alias => setScreen({ name: 'serverNodeDetail', alias })} onOpenPicker={() => setScreen({ name: 'picker' })} onOpenNodeDetail={alias => setScreen({ name: 'serverNodeDetail', alias })} />
   : screen.name === 'serverNodeDetail' ? <NodeDetailScreen cfg={cfg} alias={screen.alias} onBack={() => setScreen({ name: 'serverNodes' })} desktop onOpenScheduled={open => setScreen({ name: 'scheduled', open, back: screen })} onOpenChat={(a, net) => setScreen({ name: 'chat', alias: a, networkId: net })} onOpenHubProviders={() => setScreen({ name: 'hubProviders', back: screen })} />
-  : screen.name === 'settings' ? <SettingsScreen cfg={cfg} onLogout={onLogout} onLocalDataDeleted={onLocalDataDeleted} onAddAccount={onAddAccount} onSwitchProfile={onSwitchProfile} onReauthProfile={onReauthProfile} onProfileEdited={onProfileEdited} />
+  : screen.name === 'settings' ? <SettingsScreen cfg={cfg} onLogout={onLogout} onSignOut={onSignOut} onLocalDataDeleted={onLocalDataDeleted} onAddAccount={onAddAccount} onSwitchProfile={onSwitchProfile} onReauthProfile={onReauthProfile} onProfileEdited={onProfileEdited} />
   : screen.name === 'taskDetail' ? <TaskDetailScreen cfg={cfg} taskId={screen.taskId} onBack={() => setScreen({ name: 'tasks' })} desktop onOpenChat={alias => setScreen({ name: 'chat', alias })} />
   : screen.name === 'nodeDetail' ? <NodeDetailScreen cfg={cfg} alias={screen.alias} highlightCodexLogin={screen.focusCodexLogin} initialSection={screen.focusRules ? 'rules' : undefined} onBack={() => setScreen({ name: 'agents' })} desktop onOpenScheduled={open => setScreen({ name: 'scheduled', open, back: screen })} onOpenChat={(a, net) => setScreen({ name: 'chat', alias: a, networkId: net })} onOpenHubProviders={() => setScreen({ name: 'hubProviders', back: screen })} />
   : screen.name === 'nodeInfo' ? <NodeDetailScreen cfg={cfg} alias={screen.alias} onBack={() => setScreen(chatBackFromNodeInfo(screen))} readOnly desktop onOpenScheduled={open => setScreen({ name: 'scheduled', open, back: screen })} onOpenHubProviders={() => setScreen({ name: 'hubProviders', back: screen })} />

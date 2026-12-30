@@ -683,29 +683,71 @@ fn output_for(profile: &ProfileMetadata) -> Result<ProfileSessionOutput, String>
     })
 }
 
+fn find_matching_profile_id(
+    index: &ProfileIndex,
+    server_url: &str,
+    username: &str,
+) -> Option<String> {
+    let normalized_url = server_url.trim().trim_end_matches('/').to_ascii_lowercase();
+    let normalized_user = username.trim();
+    if normalized_url.is_empty() || normalized_user.is_empty() {
+        return None;
+    }
+    index
+        .profiles
+        .iter()
+        .find(|p| {
+            !local_hub::is_local_profile(&p.profile_id)
+                && p.server_url.trim().trim_end_matches('/').to_ascii_lowercase() == normalized_url
+                && p.username == normalized_user
+        })
+        .map(|p| p.profile_id.clone())
+}
+
+fn sign_out_profile_in_index(
+    index: &mut ProfileIndex,
+    profile_id: &str,
+    now: u64,
+) -> bool {
+    let mut found = false;
+    if let Some(profile) = index.profiles.iter_mut().find(|p| p.profile_id == profile_id) {
+        found = true;
+        if !local_hub::is_local_profile(profile_id) {
+            profile.requires_reauth = true;
+            profile.updated_at = now;
+        }
+    }
+    if index.active_profile_id.as_deref() == Some(profile_id) {
+        index.active_profile_id = None;
+    }
+    found
+}
+
 fn save_desktop_profile_unlocked(session_json: String) -> Result<String, String> {
     let input: ProfileSessionInput =
         serde_json::from_str(&session_json).map_err(|error| error.to_string())?;
+    let mut index = read_profile_index()?;
+    let normalized_url = input.server_url.trim_end_matches('/').to_owned();
+    let username = input.username.unwrap_or_default();
     let profile_id = input
         .profile_id
+        .or_else(|| find_matching_profile_id(&index, &normalized_url, &username))
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    let mut index = read_profile_index()?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|error| error.to_string())?
         .as_secs();
-    let created_at = index
-        .profiles
-        .iter()
-        .find(|p| p.profile_id == profile_id)
-        .map(|p| p.created_at)
-        .unwrap_or(now);
+    let existing = index.profiles.iter().find(|p| p.profile_id == profile_id);
+    let created_at = existing.map(|p| p.created_at).unwrap_or(now);
+    let display_name = input
+        .display_name
+        .or_else(|| existing.and_then(|p| p.display_name.clone()));
     let profile = ProfileMetadata {
         profile_id: profile_id.clone(),
-        server_url: input.server_url.trim_end_matches('/').to_owned(),
-        username: input.username.unwrap_or_default(),
+        server_url: normalized_url,
+        username,
         network_id: input.network_id,
-        display_name: input.display_name,
+        display_name,
         requires_reauth: false,
         created_at,
         updated_at: now,
@@ -815,6 +857,31 @@ fn remove_local_profile_data() -> Result<(), String> {
 }
 
 #[tauri::command]
+fn sign_out_desktop_profile(profile_id: String) -> Result<(), String> {
+    let _guard = PROFILE_STORE
+        .lock()
+        .map_err(|_| "profile registry lock poisoned")?;
+    sign_out_desktop_profile_unlocked(&profile_id)
+}
+
+fn sign_out_desktop_profile_unlocked(profile_id: &str) -> Result<(), String> {
+    let mut index = read_profile_index()?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| error.to_string())?
+        .as_secs();
+    if !local_hub::is_local_profile(profile_id) {
+        match profile_entry(profile_id)?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => {}
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+    sign_out_profile_in_index(&mut index, profile_id, now);
+    local_ipc::disconnect_all();
+    save_profile_index(&index)
+}
+
+#[tauri::command]
 fn mark_desktop_profile_requires_reauth(profile_id: String, required: bool) -> Result<(), String> {
     let _guard = PROFILE_STORE
         .lock()
@@ -898,6 +965,10 @@ fn load_active_desktop_profile() -> Result<Option<String>, String> {
                 .map(Some)
                 .map_err(|error| error.to_string());
         }
+    }
+    // Explicitly signed out while saved profiles remain: do not resurrect legacy single-session credentials.
+    if !index.profiles.is_empty() {
+        return Ok(None);
     }
     // One-time migration from v0.2.11+ single-session credential. The old
     // entry is deleted only after the new profile credential + index commit.
@@ -1156,6 +1227,86 @@ mod tests {
     }
 
     #[test]
+    fn sign_out_clears_active_and_marks_reauth_without_removing_profile() {
+        let make_profile = |profile_id: &str| ProfileMetadata {
+            profile_id: profile_id.into(),
+            server_url: format!("https://{profile_id}.example"),
+            username: "admin".into(),
+            network_id: Some("net_test".into()),
+            display_name: Some("Admin".into()),
+            requires_reauth: false,
+            created_at: 1,
+            updated_at: 1,
+        };
+        let mut index = ProfileIndex {
+            schema_version: 1,
+            active_profile_id: Some("profile-b".into()),
+            profiles: vec![
+                make_profile("profile-a"),
+                make_profile("profile-b"),
+                make_profile(local_hub::LOCAL_PROFILE_ID),
+            ],
+        };
+
+        assert!(sign_out_profile_in_index(&mut index, "profile-b", 42));
+        assert_eq!(index.profiles.len(), 3);
+        assert_eq!(index.active_profile_id, None);
+        assert!(!index.profiles[0].requires_reauth);
+        assert!(index.profiles[1].requires_reauth);
+        assert_eq!(index.profiles[1].updated_at, 42);
+        assert_eq!(index.profiles[1].display_name.as_deref(), Some("Admin"));
+
+        // Local workspace sign-out clears active_profile_id without marking requires_reauth.
+        index.active_profile_id = Some(local_hub::LOCAL_PROFILE_ID.into());
+        assert!(sign_out_profile_in_index(&mut index, local_hub::LOCAL_PROFILE_ID, 43));
+        assert_eq!(index.active_profile_id, None);
+        assert!(!index.profiles[2].requires_reauth);
+    }
+
+    #[test]
+    fn find_matching_profile_reuses_signed_out_account() {
+        let index = ProfileIndex {
+            schema_version: 1,
+            active_profile_id: None,
+            profiles: vec![
+                ProfileMetadata {
+                    profile_id: local_hub::LOCAL_PROFILE_ID.into(),
+                    server_url: "http://127.0.0.1:19311".into(),
+                    username: "admin".into(),
+                    network_id: None,
+                    display_name: None,
+                    requires_reauth: false,
+                    created_at: 1,
+                    updated_at: 1,
+                },
+                ProfileMetadata {
+                    profile_id: "prof-alice".into(),
+                    server_url: "https://Hub.Example.com/".into(),
+                    username: "alice".into(),
+                    network_id: Some("net_1".into()),
+                    display_name: Some("Alice".into()),
+                    requires_reauth: true,
+                    created_at: 1,
+                    updated_at: 2,
+                },
+            ],
+        };
+
+        assert_eq!(
+            find_matching_profile_id(&index, "https://hub.example.com", "alice").as_deref(),
+            Some("prof-alice")
+        );
+        assert_eq!(
+            find_matching_profile_id(&index, "https://hub.example.com", "bob"),
+            None
+        );
+        assert_eq!(
+            find_matching_profile_id(&index, "http://127.0.0.1:19311", "admin"),
+            None
+        );
+    }
+
+    #[test]
     fn profile_edit_updates_one_row_in_place() {
         let make_profile = |profile_id: &str| ProfileMetadata {
             profile_id: profile_id.into(),
@@ -1399,6 +1550,7 @@ pub fn run() {
             list_desktop_profiles,
             switch_desktop_profile,
             load_desktop_profile,
+            sign_out_desktop_profile,
             remove_desktop_profile,
             mark_desktop_profile_requires_reauth,
             update_desktop_profile,

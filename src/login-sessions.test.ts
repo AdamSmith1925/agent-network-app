@@ -171,7 +171,7 @@ const phone = read('src/SettingsPhonePages.tsx');
 const app = read('App.tsx');
 const account = SETTINGS_CATEGORIES.find(c => c.key === 'account')!;
 const keys = account.rows.map(r => r.key);
-ck('H1 account category has 登录设备 after 添加账号 and before 切换账号 / 移除当前账号', keys.indexOf('devices') === keys.indexOf('addAccount') + 1 && keys.indexOf('switchAccount') === keys.indexOf('logout') - 1, keys.join(','));
+ck('H1 account category has 登录设备 after 添加账号 and before 切换账号 / 退出账号 / 移除当前账号', keys.indexOf('devices') === keys.indexOf('addAccount') + 1 && keys.indexOf('switchAccount') >= 0 && keys.indexOf('signOut') === keys.indexOf('switchAccount') + 1 && keys.indexOf('logout') === keys.indexOf('signOut') + 1, keys.join(','));
 ck('H2 on every platform; searchable in both languages', ['android', 'ios', 'desktop', 'web'].every(pl => filterSettings('', {}, undefined, pl as any).some(c => c.rows.some(r => r.key === 'devices'))) && ['登录设备', '退出其他设备', 'sessions', 'signed-in'].every(q => filterSettings(q).some(c => c.rows.some(r => r.key === 'devices'))));
 ck('H3 phone: 三级页 under 账号, title translated', SETTINGS_DETAIL_PARENT.loginDevices === 'account' && SETTINGS_DETAIL_TITLE.loginDevices === '登录设备' && settingsText('登录设备') === '登录设备');
 ck('H4 phone: the entry is gated on the hub supporting it (old hub → no row)', /const devices = show\('account', 'devices'\) && ctx\.sessions\.available;/.test(phone) && phone.includes("onPress={() => ctx.openDetail('loginDevices')}"));

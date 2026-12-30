@@ -151,6 +151,7 @@ export default function SettingsScreen({
   cfg,
   onClose,
   onLogout,
+  onSignOut,
   onLocalDataDeleted,
   onAddAccount,
   onSwitchProfile,
@@ -166,6 +167,8 @@ export default function SettingsScreen({
   /** 桌面端:左上角关闭按钮。不传就不画(手机端设置是一个 tab,没有「关闭」)。 */
   onClose?: () => void;
   onLogout: () => void | Promise<void>;
+  /** 退出当前账号：清除登录状态回到登录页，保留账号记录与本地数据（区别于 onLogout 移除当前账号）。 */
+  onSignOut?: () => void | Promise<void>;
   onLocalDataDeleted: () => void | Promise<void>;
   onAddAccount: () => void;
   onSwitchProfile: (profileId: string) => void | Promise<void>;
@@ -293,6 +296,7 @@ export default function SettingsScreen({
     else closePage();
   };
   const [logoutConfirm, setLogoutConfirm] = useState(false);
+  const [signOutConfirm, setSignOutConfirm] = useState(false);
   // 切换账号面板(手机底部面板 / 宽屏对话框)。
   const [switcherOpen, setSwitcherOpen] = useState(false);
   // 每行账号的「复制」「编辑」(Vincent 2026-09-30「账号 支持一下复制 编辑」):编辑弹窗、手机的动作面板、「已复制」小条。
@@ -364,7 +368,7 @@ export default function SettingsScreen({
   // 子页的返回:安卓系统返回键/手势走 BackHandler(比 App.tsx 的返回处理晚注册 ⇒ 先被调用,
   // 同 ScheduledTasksScreen 的窄屏详情);网页(验收用的 web 导出)没有返回键,听 Esc。
   // 弹窗开着时让弹窗自己的 onRequestClose 处理(安卓的 Modal 会先吞掉返回键;网页的 Esc 两边都会收到)。
-  const dialogOpen = !!removeTarget || localDeleteVisible || guideVisible || logoutConfirm || switcherOpen || !!sessions.confirm || !!editTarget || !!sheetTarget || !!menuFor;
+  const dialogOpen = !!removeTarget || localDeleteVisible || guideVisible || logoutConfirm || signOutConfirm || switcherOpen || !!sessions.confirm || !!editTarget || !!sheetTarget || !!menuFor;
   const phoneUnderlayRef = useRef<ReactNode>(null);
   useEdgeSwipeBackBlock(dialogOpen);
   useEdgeSwipeBackOverride(!!subPage && !dialogOpen, () => goBack(), { renderUnderlay: () => phoneUnderlayRef.current });
@@ -1115,7 +1119,7 @@ export default function SettingsScreen({
               {!localHub ? <LocalTunnelCard cfg={cfg} /> : null}
               {show('account', 'avatar') ? <UserAvatarEditor cfg={cfg} /> : null}
               {show('account', 'goals') ? <UserGoalOkrEditor cfg={cfg} networkId={me.networkId || cfg.networkId} /> : null}
-              {(show('account', 'devices') && sessions.available) || show('account', 'switchAccount') || (show('account', 'changePassword') && canChangePassword) ? (
+              {(show('account', 'devices') && sessions.available) || show('account', 'switchAccount') || (show('account', 'signOut') && !!onSignOut) || (show('account', 'changePassword') && canChangePassword) ? (
                 <SettingsGroup title={tr('accounts.groupSecurity')} testID="settings-account-security">
                   {show('account', 'changePassword') && canChangePassword ? (
                     <SettingsRow
@@ -1141,6 +1145,9 @@ export default function SettingsScreen({
                   ) : null}
                   {show('account', 'switchAccount') ? (
                     <SettingsRow label={tr('accounts.switch')} icon="swap-horizontal" subtitle={tr('accounts.switchHint')} value={profiles.length > 1 ? tr('accounts.dataDirValue', { n: profiles.length }) : undefined} onPress={() => setSwitcherOpen(true)} accessibilityLabel={tr('accounts.switch')} testID="settings-switch-account-row" />
+                  ) : null}
+                  {show('account', 'signOut') && onSignOut ? (
+                    <SettingsRow label={tr('accounts.signOut')} icon="log-out-outline" subtitle={tr('accounts.signOutHint')} tone="danger" onPress={() => setSignOutConfirm(true)} accessibilityLabel={tr('accounts.signOut')} testID="settings-sign-out-row" />
                   ) : null}
                 </SettingsGroup>
               ) : null}
@@ -1663,6 +1670,27 @@ export default function SettingsScreen({
                 void activateLocalIpcScope(null);
                 void Promise.resolve(onLogout()).catch(error => setProfileError(String(error)));
               }}><Text style={styles.dangerText}>{tr('settings.copy.6')}</Text></Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+      <Modal visible={signOutConfirm} transparent animationType="fade" onRequestClose={() => setSignOutConfirm(false)}>
+        <View style={[styles.modalBackdrop, withBasePadding(dialogSafe, spacing.xl)]}>
+          <View style={styles.modalCard} testID="settings-sign-out-dialog">
+            <Text style={styles.modalTitle}>{tr('accounts.signOutConfirmTitle')}</Text>
+            <Text style={styles.modalBody}>
+              {cfg.profileId === LOCAL_HUB_PROFILE_ID
+                ? tr('accounts.signOutLocalConfirmBody')
+                : `${maskedHubHost(cfg.serverUrl)} · ${me.username ?? cfg.username ?? ''}\n${tr('accounts.signOutConfirmBody')}`}
+            </Text>
+            <View style={styles.modalActions}>
+              <Pressable style={styles.modalButton} onPress={() => setSignOutConfirm(false)}><Text style={styles.rowValue}>{tr('accounts.cancel')}</Text></Pressable>
+              <Pressable testID="settings-sign-out-confirm" style={[styles.modalButton, styles.modalDanger]} onPress={() => {
+                setSignOutConfirm(false);
+                clearAllChatProcessHistory();
+                void activateLocalIpcScope(null);
+                void Promise.resolve(onSignOut?.()).catch(error => setProfileError(String(error)));
+              }}><Text style={styles.dangerText}>{tr('accounts.signOut')}</Text></Pressable>
             </View>
           </View>
         </View>
