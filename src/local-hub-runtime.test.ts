@@ -7,7 +7,13 @@ const rust = fs.readFileSync(new URL('../src-tauri/src/local_hub.rs', import.met
 const appWorkflow = fs.readFileSync(new URL('../.github/workflows/release-desktop-auto-update.yml', import.meta.url), 'utf8');
 const migrationSeed = fs.readFileSync(new URL('../scripts/seed-previous-local-hub.mjs', import.meta.url), 'utf8');
 
+const dialog = fs.readFileSync(new URL('./InitialPasswordDialog.tsx', import.meta.url), 'utf8');
+const firstRun = app.slice(app.indexOf('onStartLocal={tauriDesktop'), app.indexOf('onCloudLogin={async'));
+
 const checks: Array<[string, boolean]> = [
+  ['only fresh registration returns a password', rust.includes('(!database_existed).then_some(password)') && rust.includes('result.initial_password = initial_password')],
+  ['first run waits for password acknowledgement before daemon setup', /if \(initialPassword\)[\s\S]*await new Promise<void>[\s\S]*await runFirstRunLocalDaemonSetup/.test(firstRun) && app.includes('setInitialLogin(null)')],
+  ['password is selectable with a one-time warning and explicit copy action', dialog.includes('onboarding.local.once') && dialog.includes('selectable testID="initial-password-value"') && dialog.includes('onPress={copyPassword}') && dialog.includes('navigator.clipboard.writeText(password)')],
   ['first run offers recommended local workspace', app.includes('创建本地工作区')],
   ['first run retains explicit remote-Hub path', app.includes('使用已有 Hub 登录')],
   ['first run reports preparing, starting and migrating stages', app.includes('正在准备本地工作区') && app.includes('正在启动本地服务') && app.includes('正在备份并迁移') && app.includes('status.requiresMigration')],

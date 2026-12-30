@@ -2,6 +2,16 @@
 import { registerTranslations } from './i18n';
 
 registerTranslations({
+  'onboarding.local.created': ['本地账号创建成功', 'Local account created'],
+  'onboarding.local.hub': ['Hub 地址（仅限本机）', 'Hub address (this computer only)'],
+  'onboarding.local.username': ['登录账号', 'Username'],
+  'onboarding.local.password': ['登录密码', 'Login password'],
+  'onboarding.local.once': ['密码只显示一次，请妥善保存。', 'This password is shown only once. Save it securely to sign in to this Hub from your phone.'],
+  'onboarding.local.copy': ['复制密码', 'Copy password'],
+  'onboarding.local.copied': ['已复制', 'Copied'],
+  'onboarding.local.copyFailed': ['复制失败，请手动选择并复制密码。', 'Copy failed. Select and copy the password manually.'],
+  'onboarding.local.saved': ['我已保存', 'I’ve saved it'],
+  'onboarding.local.close': ['关闭密码提示', 'Close password dialog'],
   'onboarding.cloud.title': ['欢迎使用 ANet', 'Welcome to ANet'],
   'onboarding.cloud.subtitle': ['无需配置，选一种方式立刻开始', 'No setup needed — choose how you want to start'],
   'onboarding.cloud.recommended': ['推荐新手', 'Recommended'],

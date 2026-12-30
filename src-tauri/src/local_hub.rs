@@ -58,6 +58,8 @@ struct LocalHubResult {
     requires_migration: bool,
     /// 本 app 捆绑的 Hub 版本(设置页「升级本地 Hub」按钮用它做标签)。
     expected_hub_version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    initial_password: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -361,11 +363,14 @@ fn recover_lost_local_credential(database: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn bootstrap(endpoint: &str, database_existed: bool) -> Result<ProfileSessionOutput, String> {
+fn bootstrap(
+    endpoint: &str,
+    database_existed: bool,
+) -> Result<(ProfileSessionOutput, Option<String>), String> {
     if database_existed {
         if let Some(session) = existing_local_session()? {
             if session.server_url == endpoint {
-                return Ok(session);
+                return Ok((session, None));
             }
             // A saved port can become occupied between launches. Preserve the
             // immutable profile and native token, but route it to the actual
@@ -381,7 +386,9 @@ fn bootstrap(endpoint: &str, database_existed: bool) -> Result<ProfileSessionOut
             let raw = save_desktop_profile_unlocked(
                 serde_json::to_string(&input).map_err(|error| error.to_string())?,
             )?;
-            return serde_json::from_str(&raw).map_err(|error| error.to_string());
+            return serde_json::from_str(&raw)
+                .map(|session| (session, None))
+                .map_err(|error| error.to_string());
         }
     }
     let password_entry = keyring::Entry::new(SESSION_SERVICE, LOCAL_PASSWORD_ACCOUNT)
@@ -437,7 +444,9 @@ fn bootstrap(endpoint: &str, database_existed: bool) -> Result<ProfileSessionOut
     let raw = save_desktop_profile_unlocked(
         serde_json::to_string(&input).map_err(|error| error.to_string())?,
     )?;
-    serde_json::from_str(&raw).map_err(|error| error.to_string())
+    let session = serde_json::from_str(&raw).map_err(|error| error.to_string())?;
+    // Only the successful registration response carries the secret, never the saved session.
+    Ok((session, (!database_existed).then_some(password)))
 }
 
 fn running_result(
@@ -458,6 +467,7 @@ fn running_result(
             .unwrap_or_default(),
         requires_migration: false,
         expected_hub_version: EXPECTED_HUB_VERSION.into(),
+        initial_password: None,
     }
 }
 
@@ -555,7 +565,7 @@ pub fn start_local_hub() -> Result<String, String> {
             let session = match existing_local_session()? {
                 Some(session) => session,
                 // Hub 还在跑、钥匙串里的 profile token 没了:用引导密码重新登录补回来。
-                None => bootstrap(&config.endpoint, true)?,
+                None => bootstrap(&config.endpoint, true)?.0,
             };
             return serde_json::to_string(&running_result(managed, &config, Some(session)))
                 .map_err(|error| error.to_string());
@@ -620,7 +630,7 @@ pub fn start_local_hub() -> Result<String, String> {
                 .unwrap_or_else(|| endpoint.clone());
             let session = match existing_local_session()? {
                 Some(session) => Some(session),
-                None => Some(bootstrap(&external_endpoint, true)?),
+                None => Some(bootstrap(&external_endpoint, true)?.0),
             };
             let result = LocalHubResult {
                 state: "running_external".into(),
@@ -633,6 +643,7 @@ pub fn start_local_hub() -> Result<String, String> {
                 logs_path: logs_dir.display().to_string(),
                 requires_migration: false,
                 expected_hub_version: EXPECTED_HUB_VERSION.into(),
+                initial_password: None,
             };
             return serde_json::to_string(&result).map_err(|error| error.to_string());
             }
@@ -775,7 +786,7 @@ pub fn start_local_hub() -> Result<String, String> {
         }
         return Err(error);
     }
-    let session = match bootstrap(&endpoint, database_existed) {
+    let (session, initial_password) = match bootstrap(&endpoint, database_existed) {
         Ok(session) => session,
         Err(error) => {
             terminate_child(&mut child, &lock_path);
@@ -794,7 +805,8 @@ pub fn start_local_hub() -> Result<String, String> {
         lock_path,
         generation: generation.clone(),
     };
-    let result = running_result(&managed, &config, Some(session));
+    let mut result = running_result(&managed, &config, Some(session));
+    result.initial_password = initial_password;
     *guard = Some(managed);
     drop(guard);
     monitor_local_hub(generation);
@@ -825,6 +837,7 @@ pub fn local_hub_status() -> Result<String, String> {
                 logs_path: local_root()?.join("logs").display().to_string(),
                 requires_migration: config.hub_version != EXPECTED_HUB_VERSION,
                 expected_hub_version: EXPECTED_HUB_VERSION.into(),
+                initial_password: None,
             },
         },
         (_, Some(config)) => LocalHubResult {
@@ -838,6 +851,7 @@ pub fn local_hub_status() -> Result<String, String> {
             logs_path: local_root()?.join("logs").display().to_string(),
             requires_migration: config.hub_version != EXPECTED_HUB_VERSION,
             expected_hub_version: EXPECTED_HUB_VERSION.into(),
+            initial_password: None,
         },
         _ => LocalHubResult {
             state: "not_provisioned".into(),
@@ -850,6 +864,7 @@ pub fn local_hub_status() -> Result<String, String> {
             logs_path: local_root()?.join("logs").display().to_string(),
             requires_migration: false,
             expected_hub_version: EXPECTED_HUB_VERSION.into(),
+            initial_password: None,
         },
     };
     serde_json::to_string(&result).map_err(|error| error.to_string())
@@ -900,6 +915,16 @@ pub fn packaged_smoke() -> Result<(), String> {
         let first_raw = start_local_hub()?;
         let first: serde_json::Value =
             serde_json::from_str(&first_raw).map_err(|error| error.to_string())?;
+        let initial = first["initialPassword"]
+            .as_str()
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| "first start omitted initial password".to_string())?;
+        if first["session"].to_string().contains(initial)
+            || local_hub_status()?.contains(initial)
+            || start_local_hub()?.contains(initial)
+        {
+            return Err("initial password leaked beyond registration".into());
+        }
         let endpoint = first["endpoint"]
             .as_str()
             .ok_or_else(|| "first start omitted endpoint".to_string())?;
@@ -1044,6 +1069,9 @@ pub fn packaged_smoke() -> Result<(), String> {
         let second_raw = start_local_hub()?;
         let second: serde_json::Value =
             serde_json::from_str(&second_raw).map_err(|error| error.to_string())?;
+        if second.get("initialPassword").is_some() {
+            return Err("restart returned initial password".into());
+        }
         let second_session = second["session"]
             .as_object()
             .ok_or_else(|| "restart omitted session".to_string())?;

@@ -9,6 +9,8 @@ export interface LocalHubResult {
   hubVersion: string;
   pid?: number | null;
   session?: HubConfig | null;
+  /** Only present on successful local registration. Never persist with the session. */
+  initialPassword?: string;
   error?: string | null;
   logsPath: string;
   requiresMigration: boolean;
