@@ -1,5 +1,6 @@
 import { POPOUT_TRAFFIC_LIGHT_X, POPOUT_TRAFFIC_LIGHT_Y, chatPopoutDecorations, tauriShellPlatform } from './window-shell';
 import { maskedHubHost } from './mask-hub-address';
+import { canonicalHubKey, disambiguatedAccountTag } from './account-mru';
 
 const PIN_KEY = 'anet_chat_pin_v1';
 const pinKey = (profileId?: string) => profileId ? `${PIN_KEY}:${profileId}` : PIN_KEY;
@@ -19,24 +20,71 @@ export function savePinnedChats(aliases: string[], profileId?: string): void {
   localStorage.setItem(pinKey(profileId), JSON.stringify([...new Set(aliases)]));
 }
 
-/** 别的 profile 下有没有置顶(localStorage 按 profileId 分 key)。
- *  为什么问:切换账号/换 Hub 后置顶"看起来丢了"——其实是存在另一个 key 下。
- *  admin 2026-10-28 转来的用户反馈「置顶过一段时间就会掉」就属于这一类观感问题。 */
-export function otherProfilePins(currentProfileId?: string): { profileId: string | null; aliases: string[] } | null {
+export interface PinCarryProfile {
+  profileId: string;
+  serverUrl: string;
+  username: string;
+  displayName?: string;
+}
+
+export interface PinCarryCandidate {
+  profileId: string;
+  aliases: string[];
+  sourceProfile: PinCarryProfile;
+}
+
+export interface AccountSwitchOrigin {
+  fromProfileId: string;
+  fromServerUrl: string;
+  toProfileId?: string;
+  toServerUrl?: string;
+}
+
+/**
+ * #7016: 仅在绑定本次切换来源（from -> to）且同一 Hub（规范化 serverUrl 相同）的已保存账号间提示沿用置顶。
+ * 跨 Hub 切换（即使目标 Hub 另存第三账号有置顶）、冷启动无来源、或孤立/未知 UUID 键均保持静默。
+ */
+export function sameHubOtherProfilePins(
+  current: Pick<PinCarryProfile, 'profileId' | 'serverUrl'>,
+  allProfiles: readonly PinCarryProfile[] | undefined,
+  isDismissed?: (sourceProfileId: string) => boolean,
+  switchOrigin?: AccountSwitchOrigin | null,
+): PinCarryCandidate | null {
   if (typeof localStorage === 'undefined') return null;
-  const mine = pinKey(currentProfileId);
-  try {
-    for (let i = 0; i < localStorage.length; i += 1) {
-      const key = localStorage.key(i);
-      if (!key || key === mine || !key.startsWith(PIN_KEY)) continue;
-      const parsed = JSON.parse(localStorage.getItem(key) ?? '[]');
-      if (Array.isArray(parsed) && parsed.length) {
-        const suffix = key === PIN_KEY ? null : key.slice(PIN_KEY.length + 1);
-        return { profileId: suffix, aliases: parsed.filter((v): v is string => typeof v === 'string') };
-      }
-    }
-  } catch { /* 读不动就当没有 */ }
-  return null;
+  const curHub = canonicalHubKey(current.serverUrl);
+  if (!curHub || !allProfiles?.length) return null;
+  if (!switchOrigin?.fromProfileId || !switchOrigin.fromServerUrl) return null;
+  if (switchOrigin.toProfileId && switchOrigin.toProfileId !== current.profileId) return null;
+  if (switchOrigin.toServerUrl && canonicalHubKey(switchOrigin.toServerUrl) !== curHub) return null;
+  if (canonicalHubKey(switchOrigin.fromServerUrl) !== curHub) return null;
+  if (switchOrigin.fromProfileId === current.profileId) return null;
+  if (isDismissed?.(switchOrigin.fromProfileId)) return null;
+  const source = allProfiles.find(
+    p => p.profileId === switchOrigin.fromProfileId && canonicalHubKey(p.serverUrl) === curHub,
+  );
+  if (!source) return null;
+  const aliases = loadPinnedChats(source.profileId);
+  if (!aliases.length) return null;
+  return { profileId: source.profileId, aliases, sourceProfile: source };
+}
+
+/**
+ * #7016: 格式化 pinCarry 来源账号展示文案。
+ * 仅截断过长用户名，完整保留脱敏主机与碰撞区分 `#xxxx` 标识，避免 860px 窄窗裁掉标识或询问动作。
+ */
+export function formatPinCarrySourceLabel(
+  profile: PinCarryProfile,
+  allProfiles?: readonly PinCarryProfile[],
+  maxUsernameChars = 16,
+): string {
+  const rawName = (profile.username || profile.displayName || '?').trim() || '?';
+  const chars = [...rawName];
+  const shortName = chars.length > maxUsernameChars
+    ? `${chars.slice(0, Math.max(1, maxUsernameChars - 1)).join('')}…`
+    : rawName;
+  const host = maskedHubHost(profile.serverUrl);
+  const tag = disambiguatedAccountTag(profile, allProfiles);
+  return tag ? `${shortName} @ ${host} ${tag}` : `${shortName} @ ${host}`;
 }
 
 export function chatWindowLabel(alias: string, profileId = ''): string {
