@@ -17,7 +17,7 @@ export interface MessageMenuItem {
   readonly danger?: boolean;
 }
 
-export type MessageMenuKey = 'copySelection' | 'copy' | 'selectText' | 'quote' | 'reedit' | 'forward' | 'multiSelect' | 'expand' | 'recall' | 'delete';
+export type MessageMenuKey = 'copySelection' | 'copy' | 'selectText' | 'quote' | 'reedit' | 'forward' | 'sideThread' | 'multiSelect' | 'expand' | 'recall' | 'delete';
 
 export type MessageMenuGroup = readonly MessageMenuItem[];
 
@@ -38,6 +38,8 @@ export interface MessageMenuContext {
    * 不补这一项的话,用户拖选完右键只能复制整条 —— 正是 Vincent 要解决的那件事。
    */
   readonly selectedText?: string;
+  /** 具备精确 thread_id / turn_id 边界的消息允许「从此处开支线讨论」（BTW 旁路线程）。 */
+  readonly canSideThread?: boolean;
   /** 自己发出且含可编辑正文的消息允许「重新编辑」（一键填入输入框）。 */
   readonly canReedit?: boolean;
   /** #5502 —— 自己发出且尚未回复的排队/可中断任务允许「撤回」。 */
@@ -59,6 +61,7 @@ export function messageMenuGroups(ctx: MessageMenuContext): MessageMenuGroup[] {
     ],
     [
       ...(canForward ? [{ key: 'forward' as const, label: '转发…' }] : []),
+      ...(ctx.canSideThread ? [{ key: 'sideThread' as const, label: '从此处开支线讨论' }] : []),
       ...(ctx.selectionMode ? [] : [{ key: 'multiSelect' as const, label: '多选' }]),
       ...(ctx.hasText ? [{ key: 'expand' as const, label: '放大阅读' }] : []),
     ],

@@ -637,6 +637,7 @@ export const chatTranslations = {
   'chat.menu.quote': ['引用', 'Quote'],
   'chat.menu.reedit': ['重新编辑', 'Re-edit'],
   'chat.menu.forward': ['转发…', 'Forward…'],
+  'chat.menu.sideThread': ['从此处开支线讨论', 'Side thread from here'],
   'chat.menu.multiSelect': ['多选', 'Select messages'],
   'chat.menu.expand': ['放大阅读', 'Expand message'],
   'chat.menu.recall': ['撤回', 'Recall'],
@@ -647,6 +648,7 @@ export const chatTranslations = {
   'chat.select.forward': ['转发', 'Forward'],
   'chat.select.quote': ['引用', 'Quote'],
   'chat.select.reedit': ['重新编辑', 'Re-edit'],
+  'chat.select.sideThread': ['开支线', 'Side thread'],
   'chat.select.multiSelect': ['多选', 'Multi-select'],
   'chat.select.selectText': ['选择文本', 'Select text'],
   'chat.select.expand': ['放大阅读', 'Expand'],
@@ -655,6 +657,7 @@ export const chatTranslations = {
   // #5502 撤回与重新编辑
   'chat.recalled': ['你撤回了一条消息', 'You recalled a message'],
   'chat.recalled.reedit': ['重新编辑', 'Re-edit'],
+  'chat.sideThread.branchFrom': ['从此处分支：{preview}', 'Branched from: {preview}'],
   'chat.recall.alreadyTerminal': ['对方已回复或任务已结束，无法撤回', 'Already answered; cannot recall'],
   'chat.recall.unsupported': ['当前 Hub 版本暂不支持撤回', 'Hub does not support recall yet'],
   'chat.recall.failed': ['撤回失败，请重试', 'Failed to recall'],

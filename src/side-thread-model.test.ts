@@ -1,5 +1,5 @@
 import type { SideThreadRecord } from './side-thread-api';
-import { mergeSideThreadRecords, sideThreadActionAvailability, sideThreadCardFromRecord, upsertSideThreadRecord } from './side-thread-model';
+import { mergeSideThreadRecords, sideThreadActionAvailability, sideThreadCardFromRecord, sideThreadScopeForMessage, upsertSideThreadRecord } from './side-thread-model';
 
 let passed = 0;
 let total = 0;
@@ -91,6 +91,20 @@ check('只有 completed receipt 恢复 broughtBack', sideThreadCardFromRecord(br
 
 const reopened = mergeSideThreadRecords([], [record('side-a', '问题 A', 'completed', 40, '答案 A'), record('side-b', '问题 B', 'completed', 30, '答案 B')]);
 check('关闭重开恢复同一 question/result', JSON.stringify(reopened.map(card => [card.id, card.question, card.result])) === JSON.stringify(aSecond.map(card => [card.id, card.question, card.result])));
+
+const exactBoundary = sideThreadScopeForMessage({ thread_id: ' thread-1 ', turn_id: ' turn-9 ' });
+check('sideThreadScopeForMessage 解析并裁剪精确 thread_id/turn_id 边界',
+  exactBoundary?.sourceThreadId === 'thread-1'
+  && exactBoundary?.boundary.kind === 'through'
+  && exactBoundary?.boundary.turnId === 'turn-9');
+
+check('sideThreadScopeForMessage 拒绝缺少边界、本地回显、主动消息、出站行或已撤回消息',
+  sideThreadScopeForMessage({ thread_id: 'thread-1', turn_id: '' }) === undefined
+  && sideThreadScopeForMessage({ thread_id: '', turn_id: 'turn-1' }) === undefined
+  && sideThreadScopeForMessage({ thread_id: 'thread-1', turn_id: 'turn-1', _localId: 'loc-1' }) === undefined
+  && sideThreadScopeForMessage({ thread_id: 'thread-1', turn_id: 'turn-1', _proactive: true }) === undefined
+  && sideThreadScopeForMessage({ thread_id: 'thread-1', turn_id: 'turn-1' }, { isOutgoing: true }) === undefined
+  && sideThreadScopeForMessage({ thread_id: 'thread-1', turn_id: 'turn-1' }, { isRecalled: true }) === undefined);
 
 console.log(`\n${passed}/${total} passed`);
 process.exit(passed === total ? 0 : 1);
