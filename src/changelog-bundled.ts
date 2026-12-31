@@ -5,6 +5,14 @@
 export const BUNDLED_RELEASE_BODY: string = [
   "ANet 桌面版有 macOS（Apple Silicon）与 Windows（x64）安装包；Ubuntu 24.04 在提供安装包的版本里才会出现。",
   "",
+  "What's new in 0.2.839:",
+  "- **应用内 AI 助手悬浮窗与外观开关（#2615）**：全端新增可拖拽贴边的应用内 AI 助手悬浮球与对话面板，支持用户配置自己的 OpenAI / Anthropic / 本地 Ollama API 自由问答 ANet 用法，并通过安全确认卡片一键处理客户端配置（0 节点亦可用内置向导）；关软件或切后台自动消失不占屏，可在「设置 → 外观」自由开关（默认开启）。",
+  "- **In-app AI Assistant floating window & Appearance toggle (#2615)**: Added a draggable in-app AI Assistant floating orb and expandable chat/config panel across all platforms, supporting self-configured OpenAI / Anthropic / local Ollama APIs, 0-node built-in ANet guide, and one-click confirmation cards for client settings; hides automatically when closed or backgrounded, with a default-on toggle in Settings → Appearance.",
+  "- **修复：紧凑宽度下 Token 排名头像与名称间距优化（#2616）**：优化桌面紧凑表格下 Token 用量排名行的头像与名称布局空间，避免窄宽表格中节点名称被过度挤压。",
+  "- **Fix: Compact Token ranking table layout beside avatars (#2616)**: Adjusted column spacing next to ranking avatars on compact desktop tables so node names remain cleanly readable.",
+  "- **修复：模型不支持思考档位时隐藏误导性入口（#2618）**：当模型明确不支持思考档位时，自动隐藏聊天输入框的思考档位入口并在弹窗内明确提示当前模型无思考档位（不再诱导「点击重新读取」）；真正读取失败或未获取到时的重试与档位恢复路径完整保留。",
+  "- **Fix: Hide misleading thinking-variant trigger when unsupported (#2618)**: Automatically hide the composer's thinking-variant entry when a model explicitly does not support variants and clarify this in the modal instead of prompting a retry, while preserving retry and recovery paths for genuine fetch failures.",
+  "",
   "What's new in 0.2.838:",
   "- **Token 排名头像与视觉优化（#2611）**：Token 用量排名页为节点排行展示真实 Agent 头像（含 Hub 自定义头像水合与展开详情头像标识），为团队/组织排行展示组内高消耗前 3 名成员头像叠层；同步美化 Top 1/2/3 明暗双主题金/银/铜名次勋章、头像光环、左侧细高亮条与占比条层次。",
   "- **Avatars & polished visuals in Token ranking (#2611)**: Added real Agent avatars (with Hub avatar hydration and expanded detail identity row) to node Token rankings and overlapping top-3 member avatar stacks to team/organization rankings, along with light/dark gold/silver/bronze Top 3 medal badges, avatar rings, accent borders, and refined alignment.",
@@ -3647,6 +3655,7 @@ export const BUNDLED_RELEASE_BODY: string = [
 
 /** Release date (published_at) per version, as far as it was known when this file was generated. */
 export const BUNDLED_RELEASE_DATES: Record<string, string> = {
+  "0.2.838": "2026-12-31T12:22:08Z",
   "0.2.836": "2026-12-31T09:05:29Z",
   "0.2.835": "2026-12-31T08:32:22Z",
   "0.2.833": "2026-12-31T06:52:15Z",
