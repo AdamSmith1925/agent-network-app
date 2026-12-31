@@ -72,6 +72,14 @@ function fixtureScript() {
       delete o.modelVariant;
       return o;
     })()),
+    NoLevels: makeNode('通信无档位', 'n_no_levels', {
+      model: 'minimax/MiniMax-M4',
+      model_effective: 'minimax/MiniMax-M4',
+      modelVariant: undefined,
+      opencode_variant_config_capable: false,
+      opencode_catalog: ['minimax/MiniMax-M4'],
+      opencode_catalog_variants: [],
+    }),
     Unavail: makeNode('通信旧版', 'n_unavail', {
       opencode_generation: 'v1',
       opencode_variant_config_capable: false,
@@ -816,6 +824,21 @@ try {
     await page.waitForFunction(prev => window.__vConfigReads > prev
       && (document.querySelector('[data-testid="composer-variant"]')?.textContent || '').trim() === '思考 · 未获取', readsBeforeMissing, { timeout: 10000 });
     ck('1280 missing modelVariant renders 思考 · 未获取 (never infers default)', (await variantText(page)).trim() === '思考 · 未获取', await variantText(page));
+
+    // #17: only the second read explicitly rules out levels, while the picker is open.
+    await page.evaluate(() => {
+      delete window.__vNodes.NoLevels.opencode_variant_config_capable;
+      window.__anetLayoutSweep.setScreen({ name: 'chat', alias: '通信无档位' });
+    });
+    await page.waitForFunction(() => document.querySelector('[data-testid="composer-model"]')?.textContent.includes('MiniMax-M4')
+      && document.querySelector('[data-testid="composer-variant"]')?.textContent.includes('未获取'));
+    await page.evaluate(() => { window.__vNodes.NoLevels.opencode_variant_config_capable = false; });
+    await page.getByTestId('composer-variant-entry').click();
+    await page.getByText('当前模型不支持切换思考档位', { exact: true }).waitFor();
+    ck('OpenCode v2 without thinking levels hides the entry and stops offering retries',
+      await page.getByTestId('variant-picker-reload').count() === 0
+      && await page.getByTestId('composer-variant-entry').count() === 0);
+    await page.getByTestId('variant-picker-close').click();
 
     await page.evaluate(() => window.__anetLayoutSweep.setScreen({ name: 'chat', alias: '通信旧版' }));
     await page.waitForTimeout(300);

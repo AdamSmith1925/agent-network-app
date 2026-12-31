@@ -48,6 +48,8 @@ export interface ComposerVariantPickerProps {
   choices: VariantChoices;
   /** 是否正在补拉当前模型可选档位。 */
   loadingOptions: boolean;
+  /** The picker may already be open when config or catalog reads finish. */
+  unavailable: boolean;
   /** 当前是否可写（已授权唯一目标 + variantWritable.ok）。 */
   writable: boolean;
   /** 是否明确无授权或未绑定节点。 */
@@ -109,6 +111,7 @@ export default function ComposerVariantPicker({
   currentVariant,
   choices,
   loadingOptions,
+  unavailable,
   writable,
   unauthorized,
   writeLocked,
@@ -132,7 +135,7 @@ export default function ComposerVariantPicker({
   selectRef.current = onSelect;
 
   const displayedVariant = writeState.kind === 'pending' ? writeState.requestedVariant : currentVariant;
-  const canShowWritableOptions = writable && !unauthorized && choices.kind === 'list';
+  const canShowWritableOptions = writable && !unauthorized && !unavailable && choices.kind === 'list';
   const showUnconfirmedBanner = writeState.kind === 'unconfirmed' || unconfirmedLocked;
   const optionsDisabled = writeLocked || writeState.kind === 'pending' || showUnconfirmedBanner;
 
@@ -218,6 +221,7 @@ export default function ComposerVariantPicker({
 
   const readOnlyReason = (() => {
     if (unauthorized) return t('chat.variantPicker.unauthorizedHint');
+    if (unavailable) return t('chat.variantPicker.noOptionsHint');
     if (currentVariant === undefined && !loadingOptions) return t('chat.variantPicker.unfetchedHint');
     if (!writable) return t('chat.variantPicker.readOnlyHint');
     if (choices.kind === 'none') return t('chat.variantPicker.noOptionsHint');
@@ -379,7 +383,7 @@ export default function ComposerVariantPicker({
               {readOnlyReason}
             </Text>
           ) : null}
-          {!unauthorized && (currentVariant === undefined || stale) ? (
+          {!unauthorized && !unavailable && (currentVariant === undefined || stale) ? (
             <Pressable
               testID="variant-picker-reload"
               accessibilityRole="button"

@@ -1,7 +1,7 @@
 // ck-style（scripts/run-tests.mjs 执行）—— #6159 思考档位即时回显、会话保鲜、乐观确认状态机与 10 组主题对比度。
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
-import { setLanguagePreference } from './i18n';
+import { setLanguagePreference, t } from './i18n';
 import {
   composerModelShortLabel,
   composerVariantOptionMeta,
@@ -33,7 +33,7 @@ import {
   type ModelWriteState,
   type VariantWriteState,
 } from './composer-variant-state';
-import { updateNodeConfig, type HubConfig, type NodeConfigRead } from './api';
+import { fetchNodeConfig, updateNodeConfig, type HubConfig, type NodeConfigRead } from './api';
 
 setLanguagePreference('zh');
 let n = 0;
@@ -159,6 +159,42 @@ ck('explicitly unsupported renders 思考 · 不可用 without chevron',
   && composerVariantPillText(pillUnavailable) === '思考 · 不可用'
   && !composerVariantPillHasChevron(pillUnavailable));
 
+// #17: a model without selectable levels is not a failed read.
+const miniModel = 'minimax/MiniMax-M4';
+const miniConfig = {
+  ...cfgA, model: miniModel, model_effective: miniModel, modelVariant: undefined,
+  opencode_variant_config_capable: false,
+};
+const unsupported = applyScopedConfigReadback(state0, scopeA, 'n_dash', miniConfig);
+type PillInput = Parameters<typeof resolveComposerVariantPillState>[0];
+const miniPill = (overrides: Partial<PillInput> = {}) => resolveComposerVariantPillState({
+  configState: unsupported, scope: scopeA, effectiveModel: miniModel, runtime: 'opencode-sdk',
+  choices: { kind: 'unknown', options: [] }, writeState: { kind: 'idle' },
+  hasTargetNode: true, targetLoadPending: false, ...overrides,
+});
+ck('explicit false without catalog variants is unavailable, even when the model has no catalog row',
+  miniPill().kind === 'unavailable' && !composerVariantPillHasChevron(miniPill()));
+ck('config, target and catalog loads do not conclude that levels are unsupported',
+  miniPill({ configState: { ...state0, status: 'loading' }, choices: { kind: 'none', options: [] } }).kind === 'loading'
+  && miniPill({ targetLoadPending: true }).kind === 'loading'
+  && miniPill({ loadingOptions: true }).kind === 'loading');
+ck('failed reads, missing snapshots, and another scope or model still allow retry',
+  miniPill({ configState: applyScopedConfigFailure(unsupported, scopeA, new Error('offline')) }).kind === 'unfetched'
+  && miniPill({ configState: { ...state0, status: 'error' } }).kind === 'unfetched'
+  && miniPill({ configState: { ...state0, status: 'ready' }, choices: { kind: 'none', options: [] } }).kind === 'unfetched'
+  && miniPill({ scope: scopeB }).kind === 'unfetched'
+  && miniPill({ effectiveModel: 'other/model' }).kind === 'unfetched');
+const restored = miniPill({ choices: choices6, configState: applyScopedConfigReadback(unsupported, scopeA, 'n_dash', {
+  ...miniConfig, opencode_variant_config_capable: true, modelVariant: 'high',
+}) });
+ck('newly reported options restore the entry and a capable node can switch again',
+  miniPill({ choices: choices6 }).kind !== 'unavailable'
+  && restored.kind === 'value' && restored.value === 'high' && !restored.readOnly);
+ck('unavailable hint explains the model limitation in Chinese', t('chat.variantPicker.noOptionsHint') === '当前模型不支持切换思考档位');
+setLanguagePreference('en');
+ck('unavailable hint explains the model limitation in English', t('chat.variantPicker.noOptionsHint') === 'This model does not support switching thinking levels.');
+setLanguagePreference('zh');
+
 // ── 4. 乐观切换确认状态机：pending / confirmed / rejected / unconfirmed + 迟到回执 ──
 const pendingWs: VariantWriteState = {
   kind: 'pending', scope: scopeA, nodeId: 'n_dash', model: 'openai/gpt-6.3-astra',
@@ -237,6 +273,13 @@ for (const row of contrastRows) {
   const realFetch = globalThis.fetch;
   const mockCfg: HubConfig = { serverUrl: 'https://fixture.invalid', token: 'utok_fixture', networkId: 'net_fixture' };
   try {
+    for (const capability of [undefined, false, true]) {
+      globalThis.fetch = (async () => Response.json({ ...miniConfig, opencode_variant_config_capable: capability })) as typeof fetch;
+      const config = await fetchNodeConfig(mockCfg, 'n_dash');
+      const pill = miniPill({ configState: applyScopedConfigReadback(state0, scopeA, 'n_dash', config) });
+      ck(`config preserves explicit vs omitted capability (${capability})`,
+        config?.opencode_variant_config_capable === capability && pill.kind === (capability === false ? 'unavailable' : 'unfetched'));
+    }
     // HTTP 502 / 503 / 504 / 408 / 网络异常 / 空响应体 → uncertain: true（绝不误判明确拒绝）
     for (const status of [502, 503, 504, 408]) {
       globalThis.fetch = (async () => new Response('Bad Gateway', { status })) as unknown as typeof fetch;

@@ -3935,6 +3935,8 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   }, [targetNode, footerModel]);
   const activeVariantChoices = useMemo<VariantChoices>(() => {
     if (lazyVariantChoices && lazyVariantChoices.scope === effectiveScope && lazyVariantChoices.model === footerModel && lazyVariantChoices.choices.kind !== 'unknown') {
+      // A newly reported list supersedes a previously empty catalog for this model.
+      if (lazyVariantChoices.choices.kind === 'none' && reportedVariantChoices.kind === 'list') return reportedVariantChoices;
       return lazyVariantChoices.choices;
     }
     return reportedVariantChoices;
@@ -4109,7 +4111,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
         if (live) setLoadingVariantOptions(false);
       }
     })();
-    return () => { live = false; };
+    return () => { live = false; setLoadingVariantOptions(false); };
   }, [variantPickerOpen, targetNode, footerModel, activeVariantChoices.kind, cfg, effectiveScope]);
 
   // 账号/网络身份一变，就作废旧作用域（下一帧起 targetNode 为 null，不展示旧节点）。
@@ -4529,12 +4531,6 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   const controlFlagGen = controlSession?.config_snapshot?.flags?.opencodeGeneration;
   const resolvedRuntime = nodeRuntimeMeta.runtime ?? reportedValue?.runtime ?? controlSession?.runtime ?? targetNode?.runtime ?? null;
   const resolvedGeneration = nodeRuntimeMeta.generation ?? controlSession?.opencode_generation ?? targetNode?.opencode_generation ?? (typeof controlFlagGen === 'string' ? controlFlagGen : null);
-  const showVariantControl = composerShowsVariantControl({
-    runtime: resolvedRuntime,
-    agent: controlSession?.agent,
-    generation: resolvedGeneration,
-    variant: footerVariant,
-  });
   const activeWrite = activeVariantWriteState(variantWriteState, effectiveScope);
   const activeAgentWrite = activeAgentWriteState(agentWriteState, effectiveScope);
   const codexMutexScopeKey = wantedNodeId ? codexModelSourceScopeKey(cfg, wantedNodeId) : '';
@@ -4561,6 +4557,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     runtime: resolvedRuntime,
     generation: resolvedGeneration,
     choices: activeVariantChoices,
+    loadingOptions: loadingVariantOptions,
     writeState: variantWriteState,
     hasTargetNode: !!targetNode,
     targetLoadPending: controlLoad === 'loading'
@@ -4568,6 +4565,12 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       || (authorizedTarget.scope === scopeToken && authorizedTarget.status === 'loading')
       || (!!targetNode && scopedConfigState.scope !== effectiveScope),
   });
+  const showVariantControl = composerShowsVariantControl({
+    runtime: resolvedRuntime,
+    agent: controlSession?.agent,
+    generation: resolvedGeneration,
+    variant: footerVariant,
+  }) && variantPillState.kind !== 'unavailable';
   const variantInlineNotice = resolveVariantInlineNotice({
     scope: effectiveScope,
     writeState: variantWriteState,
@@ -6803,6 +6806,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       currentVariant={footerVariant}
       choices={activeVariantChoices}
       loadingOptions={loadingVariantOptions}
+      unavailable={variantPillState.kind === 'unavailable'}
       writable={variantGate.ok}
       unauthorized={authorizedTarget.scope === scopeToken && authorizedTarget.status === 'unauthorized'}
       writeLocked={nodeWriteBlocked}
@@ -8207,21 +8211,20 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={composerVariantPillA11y(variantPillState)}
-                  accessibilityState={{ expanded: variantPickerOpen, busy: activeWrite.kind === 'pending', disabled: variantPillState.kind === 'unavailable' }}
-                  disabled={variantPillState.kind === 'unavailable'}
+                  accessibilityState={{ expanded: variantPickerOpen, busy: activeWrite.kind === 'pending' }}
                   testID="composer-variant-entry"
                   onPress={openVariantPicker}
                   style={({ pressed }: any) => [styles.desktopVariantTouch, pressed && { opacity: 0.7 }]}
                 >
                   {({ hovered }: any) => (
-                    <View style={[styles.desktopVariantPill, hovered && variantPillState.kind !== 'unavailable' && styles.desktopChipHover]}>
+                    <View style={[styles.desktopVariantPill, hovered && styles.desktopChipHover]}>
                       {activeWrite.kind === 'pending' ? (
                         <ActivityIndicator size={12} color={pillAccentColor} testID="composer-variant-spinner" />
                       ) : null}
                       <Text
                         style={[
                           styles.desktopVariantPillText,
-                          (variantPillState.kind === 'loading' || variantPillState.kind === 'unfetched' || variantPillState.kind === 'unavailable') && styles.composerPillMuted,
+                          (variantPillState.kind === 'loading' || variantPillState.kind === 'unfetched') && styles.composerPillMuted,
                         ]}
                         numberOfLines={1}
                         testID="composer-variant"
@@ -8426,8 +8429,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={composerVariantPillA11y(variantPillState)}
-            accessibilityState={{ expanded: variantPickerOpen, busy: activeWrite.kind === 'pending', disabled: variantPillState.kind === 'unavailable' }}
-            disabled={variantPillState.kind === 'unavailable'}
+            accessibilityState={{ expanded: variantPickerOpen, busy: activeWrite.kind === 'pending' }}
             onPress={openVariantPicker}
             style={({ pressed }) => [styles.composerVariantTouch, pressed && { opacity: 0.65 }]}
             testID="composer-variant-entry"
@@ -8439,7 +8441,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
               <Text
                 style={[
                   styles.composerVariantPillText,
-                  (variantPillState.kind === 'loading' || variantPillState.kind === 'unfetched' || variantPillState.kind === 'unavailable') && styles.composerPillMuted,
+                  (variantPillState.kind === 'loading' || variantPillState.kind === 'unfetched') && styles.composerPillMuted,
                 ]}
                 numberOfLines={1}
                 testID="composer-variant"

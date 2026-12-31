@@ -511,6 +511,7 @@ export function resolveComposerVariantPillState(input: {
   generation?: string | null;
   choices: VariantChoices;
   writeState: VariantWriteState;
+  loadingOptions?: boolean;
   hasTargetNode: boolean;
   targetLoadPending: boolean;
 }): ComposerVariantPillState {
@@ -527,18 +528,7 @@ export function resolveComposerVariantPillState(input: {
     return { kind: 'value', value: ws.requestedVariant, pending: true };
   }
 
-  // 2) 明确不支持（如明确无可选档位且无值、或非 V2/v1 无值且已确认不支持）
-  if (input.generation === 'v1' && confirmedVariant === undefined) {
-    return { kind: 'unavailable' };
-  }
-  if (input.choices.kind === 'none' && confirmedVariant === undefined) {
-    return { kind: 'unavailable' };
-  }
-  if (entry && !entry.hasVariantField && !entry.variantCapable && input.choices.kind === 'none') {
-    return { kind: 'unavailable' };
-  }
-
-  // 3) 已有同域确认值（含 null=默认、六档、或未知枚举原词）→ 始终展示，35s/60s 不清空
+  // 2) 已有同域确认值（含 null=默认、六档、或未知枚举原词）→ 始终展示，35s/60s 不清空
   if (confirmedVariant !== undefined) {
     const readOnly = !input.hasTargetNode || !gate.ok || input.choices.kind !== 'list';
     return {
@@ -549,13 +539,20 @@ export function resolveComposerVariantPillState(input: {
     };
   }
 
-  // 4) 首读中
-  const loading = input.targetLoadPending || (input.configState?.scope === input.scope && input.configState.status === 'loading');
-  if (loading) {
+  if (input.generation === 'v1') return { kind: 'unavailable' };
+  if (input.targetLoadPending || input.loadingOptions
+      || (input.configState?.scope === input.scope && input.configState.status === 'loading')) {
     return { kind: 'loading' };
   }
 
-  // 5) 缺字段 / 读取失败无缓存 / 失权 → 未获取（点按重读）
+  // 只有当前模型的成功读回能判定不支持。旧节点缺字段、刷新失败仍可重试。
+  if (entry && !entry.stale && input.configState?.status === 'ready' && input.hasTargetNode
+      && (!entry.model || entry.model === input.effectiveModel.trim()) && input.choices.kind !== 'list') {
+    const explicitlyDisabled = !entry.variantCapable && (entry.config.opencode_variant_config_capable === false
+      || entry.config.variant_capable === false);
+    if (input.choices.kind === 'none' || explicitlyDisabled) return { kind: 'unavailable' };
+  }
+
   return { kind: 'unfetched' };
 }
 

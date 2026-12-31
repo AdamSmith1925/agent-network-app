@@ -62,7 +62,7 @@ const tables: TranslationTable = {
   'chat.variantPicker.readOnlyHint': ['当前仅支持查看，暂不能修改思考档位', 'View only; thinking level cannot be changed here'],
   'chat.variantPicker.unfetchedHint': ['暂未获取到当前档位，点击重新读取', 'Current level not loaded yet; select to reload'],
   'chat.variantPicker.optionsUnknownHint': ['当前模型未上报可选档位，暂不能切换', 'Available levels are unknown for this model'],
-  'chat.variantPicker.noOptionsHint': ['当前模型没有可选思考档位', 'This model has no selectable thinking levels'],
+  'chat.variantPicker.noOptionsHint': ['当前模型不支持切换思考档位', 'This model does not support switching thinking levels.'],
   'chat.variantPicker.unauthorizedHint': ['当前账号暂不能修改此节点的思考档位', 'Not authorized to change this node’s thinking level'],
   'chat.variantPicker.loadingOptions': ['正在读取可选档位…', 'Loading available levels…'],
   'chat.variantPicker.pendingHint': ['等待节点确认，当前聊天可正常发送', 'Waiting for node confirmation; you can keep chatting'],
