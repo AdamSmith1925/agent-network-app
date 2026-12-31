@@ -649,6 +649,10 @@ jobs:
           releaseBody: |-
             ANet 桌面版有 macOS（Apple Silicon）与 Windows（x64）安装包；Ubuntu 24.04 在提供安装包的版本里才会出现。
 
+            What's new in 0.2.838:
+            - **Token 排名头像与视觉优化（#2611）**：Token 用量排名页为节点排行展示真实 Agent 头像（含 Hub 自定义头像水合与展开详情头像标识），为团队/组织排行展示组内高消耗前 3 名成员头像叠层；同步美化 Top 1/2/3 明暗双主题金/银/铜名次勋章、头像光环、左侧细高亮条与占比条层次。
+            - **Avatars & polished visuals in Token ranking (#2611)**: Added real Agent avatars (with Hub avatar hydration and expanded detail identity row) to node Token rankings and overlapping top-3 member avatar stacks to team/organization rankings, along with light/dark gold/silver/bronze Top 3 medal badges, avatar rings, accent borders, and refined alignment.
+
             What's new in 0.2.837:
             - **组织全网总目标入口（#2610）**：组织页左侧「部门」下方、「未归属」上方新增顶层节点「整个组织（全部）」（桌面与移动端均适配），点击后右侧直接查看和编辑全网总目标及全网总览，与「未归属」彻底解耦；保存组织/部门目标后新增清晰反馈提示。
             - **Whole-organization root goal entry (#2610)**: Added a top-level "Whole organization (All)" node above "Unassigned" in the organization sidebar (desktop & mobile) so users can directly view and edit the org-wide root goal and full-network overview, decoupled from "Unassigned", with clear save feedback notices.
@@ -1993,23 +1997,6 @@ jobs:
             What's new in 0.2.595:
             - Antigravity / Grok 这类 ACP 节点，现在可以直接在 App 的「选择模型」面板里输入模型名并保存（不用再开终端跑 anet node edit）。
             - 保存后需要重启节点才生效；面板会明确说明「这里只确认配置写入，没有做运行时读回」。
-
-            What's new in 0.2.594:
-            - 节点列表里，头像旁边会显示这台机器的名字：在 Hub 上给机器设过别名就显示别名，没设就显示 hostname。
-            - 节点详情新增「机器别名」：可以给一台机器起个好认的名字（同一台机器上的节点共用），改完立刻生效。
-
-            What's new in 0.2.593:
-            - 主窗口里点聊天页头的「头像 / 名字」也能打开聊天信息面板（「所属部门」就在里面），不用再找右上角「⋯」。
-            - 分离出来的聊天窗口保持原来的行为：页头那一行仍然是拖动/双击最大化的标题栏。
-
-            What's new in 0.2.592:
-            - 「/」草稿菜单里出现节点技能时会说明一句：技能是写给 Agent 的提示，不是 Runtime 原生命令，发送后由 Agent 决定怎么用。
-
-            What's new in 0.2.591:
-            - 定时任务页的报错不再把接口地址和 network_id 露给用户，改成边框卡片样式，只说明原因并给重试。
-
-            What's new in 0.2.590:
-            - 模型选择面板等待超过 4 秒时，会显示「再等最多多少秒」；超时会给出原因和「重试」，不再让人对着一句话干等。
           releaseDraft: true
           prerelease: false
           updaterJsonPreferNsis: true

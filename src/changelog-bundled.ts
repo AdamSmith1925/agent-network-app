@@ -5,6 +5,10 @@
 export const BUNDLED_RELEASE_BODY: string = [
   "ANet 桌面版有 macOS（Apple Silicon）与 Windows（x64）安装包；Ubuntu 24.04 在提供安装包的版本里才会出现。",
   "",
+  "What's new in 0.2.838:",
+  "- **Token 排名头像与视觉优化（#2611）**：Token 用量排名页为节点排行展示真实 Agent 头像（含 Hub 自定义头像水合与展开详情头像标识），为团队/组织排行展示组内高消耗前 3 名成员头像叠层；同步美化 Top 1/2/3 明暗双主题金/银/铜名次勋章、头像光环、左侧细高亮条与占比条层次。",
+  "- **Avatars & polished visuals in Token ranking (#2611)**: Added real Agent avatars (with Hub avatar hydration and expanded detail identity row) to node Token rankings and overlapping top-3 member avatar stacks to team/organization rankings, along with light/dark gold/silver/bronze Top 3 medal badges, avatar rings, accent borders, and refined alignment.",
+  "",
   "What's new in 0.2.837:",
   "- **组织全网总目标入口（#2610）**：组织页左侧「部门」下方、「未归属」上方新增顶层节点「整个组织（全部）」（桌面与移动端均适配），点击后右侧直接查看和编辑全网总目标及全网总览，与「未归属」彻底解耦；保存组织/部门目标后新增清晰反馈提示。",
   "- **Whole-organization root goal entry (#2610)**: Added a top-level \"Whole organization (All)\" node above \"Unassigned\" in the organization sidebar (desktop & mobile) so users can directly view and edit the org-wide root goal and full-network overview, decoupled from \"Unassigned\", with clear save feedback notices.",
