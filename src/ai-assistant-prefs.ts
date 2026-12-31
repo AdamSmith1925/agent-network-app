@@ -1,12 +1,19 @@
 // Persistence & cross-window synchronization for:
-//   1. Floating AI Assistant visibility toggle (Settings → Appearance, default ON)
+//   1. Floating AI Assistant visibility toggle (Settings → Appearance, default OFF)
 //   2. User self-configured model API settings (SecureStore on iOS/Android, harmonyKv on HarmonyOS, localStorage on Web/Desktop)
 import { useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as SecureStore from 'expo-secure-store';
 import { harmonyKv, isHarmonyShell } from './harmony-bridge';
-import { normalizeAssistantApiConfig, type AiAssistantApiConfig } from './ai-assistant-model';
+import {
+  DEFAULT_AI_ASSISTANT_ENABLED,
+  normalizeAssistantApiConfig,
+  parseStoredAiAssistantEnabled,
+  type AiAssistantApiConfig,
+} from './ai-assistant-model';
+
+export { DEFAULT_AI_ASSISTANT_ENABLED };
 
 const ENABLED_KEY = 'anet.aiAssistant.enabled.v1';
 const ENABLED_EVENT = 'anet-ai-assistant-enabled-changed';
@@ -19,13 +26,11 @@ const enabledFilePath = () => FileSystem.documentDirectory + 'ai_assistant_enabl
 const enabledListeners = new Set<() => void>();
 const apiListeners = new Set<() => void>();
 
-function readWebBool(key: string, fallback: boolean): boolean {
+function readWebEnabled(): boolean {
   try {
-    const raw = globalThis.localStorage?.getItem(key);
-    if (raw === 'true') return true;
-    if (raw === 'false') return false;
+    return parseStoredAiAssistantEnabled(globalThis.localStorage?.getItem(ENABLED_KEY));
   } catch { /* storage disabled */ }
-  return fallback;
+  return DEFAULT_AI_ASSISTANT_ENABLED;
 }
 
 function parseStoredApiConfig(raw: string | null | undefined): AiAssistantApiConfig | null {
@@ -47,7 +52,7 @@ function readWebApiConfig(): AiAssistantApiConfig | null {
   }
 }
 
-let enabledState: boolean = isWeb && !isHarmonyShell() ? readWebBool(ENABLED_KEY, true) : true;
+let enabledState: boolean = isWeb && !isHarmonyShell() ? readWebEnabled() : DEFAULT_AI_ASSISTANT_ENABLED;
 let apiConfigState: AiAssistantApiConfig | null = isWeb && !isHarmonyShell() ? readWebApiConfig() : null;
 let loadedPromise: Promise<void> | undefined;
 let writingEnabled = Promise.resolve();
@@ -70,7 +75,7 @@ function applyApiConfig(next: AiAssistantApiConfig | null) {
 
 function refreshWebEnabled() {
   if (!isWeb || isHarmonyShell()) return;
-  applyEnabled(readWebBool(ENABLED_KEY, true));
+  applyEnabled(readWebEnabled());
 }
 
 function refreshWebApiConfig() {
@@ -153,7 +158,7 @@ export function loadAiAssistantPrefs(): Promise<void> {
           if (enabledState === beforeEnabled && typeof parsed?.enabled === 'boolean') {
             applyEnabled(parsed.enabled);
           }
-        } catch { /* missing or corrupt -> default true */ }
+        } catch { /* missing or corrupt -> default false */ }
       }
       try {
         const rawApi = await SecureStore.getItemAsync(API_CONFIG_KEY);

@@ -1,6 +1,6 @@
 // @ts-nocheck -- repository test scripts run directly under Bun.
-// #13: In-app floating AI Assistant (self-configured API, offline ANet guide, client config actions,
-// Settings → Appearance default-ON toggle, and cross-platform background-hide lifecycle).
+// #13 / #29: In-app floating AI Assistant (self-configured API, offline ANet guide, client config actions,
+// Settings → Appearance default-OFF toggle, and cross-platform background-hide lifecycle).
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -8,6 +8,7 @@ import {
   AI_ASSISTANT_PRESETS,
   ASSISTANT_MAX_HISTORY,
   ASSISTANT_ORB_SIZE,
+  DEFAULT_AI_ASSISTANT_ENABLED,
   assistantActionLabelKey,
   assistantActionRequiresSignIn,
   assistantPanelRect,
@@ -17,6 +18,7 @@ import {
   matchLocalAssistantResponse,
   normalizeAssistantApiConfig,
   parseAssistantReply,
+  parseStoredAiAssistantEnabled,
   validateAssistantAction,
   type AssistantContextInfo,
 } from './ai-assistant-model';
@@ -235,7 +237,18 @@ const sampleCtx: AssistantContextInfo = {
   const phonePagesSrc = readNorm('SettingsPhonePages.tsx');
   const appSrc = readNorm('../App.tsx');
 
-  assert.ok(prefsSrc.includes("readWebBool(ENABLED_KEY, true) : true"), 'AI Assistant floating window defaults to ON');
+  assert.equal(DEFAULT_AI_ASSISTANT_ENABLED, false, 'AI Assistant floating window defaults to OFF');
+  assert.equal(parseStoredAiAssistantEnabled(null), false);
+  assert.equal(parseStoredAiAssistantEnabled(undefined), false);
+  assert.equal(parseStoredAiAssistantEnabled(''), false);
+  assert.equal(parseStoredAiAssistantEnabled('unexpected'), false);
+  assert.equal(parseStoredAiAssistantEnabled('true'), true);
+  assert.equal(parseStoredAiAssistantEnabled(true), true);
+  assert.equal(parseStoredAiAssistantEnabled('false'), false);
+  assert.equal(parseStoredAiAssistantEnabled(false), false);
+
+  assert.ok(prefsSrc.includes('readWebEnabled() : DEFAULT_AI_ASSISTANT_ENABLED'), 'AI Assistant floating window defaults to OFF');
+  assert.ok(prefsSrc.includes('applyEnabled(readWebEnabled())'), 'Web storage refresh falls back to DEFAULT_AI_ASSISTANT_ENABLED');
   assert.ok(prefsSrc.includes('SecureStore.setItemAsync(API_CONFIG_KEY'), 'Native API key stored in SecureStore');
   assert.ok(floatingSrc.includes("AppState.addEventListener('change'") && floatingSrc.includes("addEventListener('visibilitychange'"),
     'FloatingAiAssistant hides automatically when backgrounded or hidden');

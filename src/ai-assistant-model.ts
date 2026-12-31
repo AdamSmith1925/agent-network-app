@@ -10,6 +10,13 @@ import { pillPlayableRect, type FloatingPillBounds, type FloatingPillPosition } 
 
 export const ASSISTANT_ORB_SIZE = 52;
 export const ASSISTANT_MAX_HISTORY = 12;
+export const DEFAULT_AI_ASSISTANT_ENABLED = false;
+
+export function parseStoredAiAssistantEnabled(raw: string | boolean | null | undefined): boolean {
+  if (raw === true || raw === 'true') return true;
+  if (raw === false || raw === 'false') return false;
+  return DEFAULT_AI_ASSISTANT_ENABLED;
+}
 
 export interface AiAssistantApiConfig {
   protocol: HubProviderProtocol;
