@@ -5,6 +5,7 @@ import { Text, TextInput } from './ui-text';
 import type { RefObject } from 'react';
 import { useModalSafePadding } from './safe-area-runtime';
 import { Ionicons } from './icons';
+import { t } from './i18n';
 import type { HubConfig } from './api';
 import MarkdownMessage from './MarkdownMessage';
 import { shouldSubmitBtwOnEnter } from './btw-command';
@@ -36,6 +37,10 @@ export interface SideThreadLaunch {
   id: number;
   prompt?: string;
   attachments?: Array<{ fileId: string }>;
+  /** 从指定历史消息右键发起支线时锁定该消息的精确边界，而非默认最新一轮。 */
+  scope?: Pick<SideThreadCreationContext, 'sourceThreadId' | 'boundary'>;
+  /** 锚定消息简短摘要，展示在抽屉顶栏下方提示分支起点。 */
+  anchorPreview?: string;
 }
 
 interface Props {
@@ -95,7 +100,8 @@ export default function SideThreadDrawer({ cfg, alias, desktop, launch, scope, r
   const [refreshing, setRefreshing] = useState(false);
   const [createError, setCreateError] = useState('');
   const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
-  const scopeKey = `${cfg.profileId ?? ''}\u0000${cfg.serverUrl}\u0000${cfg.networkId ?? ''}\u0000${alias}\u0000${scope?.sourceThreadId ?? ''}\u0000${scope?.boundary.kind ?? ''}\u0000${scope?.boundary.turnId ?? ''}`;
+  const effectiveScope = launch?.scope ?? scope;
+  const scopeKey = `${cfg.profileId ?? ''}\u0000${cfg.serverUrl}\u0000${cfg.networkId ?? ''}\u0000${alias}\u0000${effectiveScope?.sourceThreadId ?? ''}\u0000${effectiveScope?.boundary.kind ?? ''}\u0000${effectiveScope?.boundary.turnId ?? ''}`;
   const scopeGateRef = useRef<ReturnType<typeof createSideThreadScopeGate> | null>(null);
   if (!scopeGateRef.current) scopeGateRef.current = createSideThreadScopeGate();
   const scopeGate = scopeGateRef.current;
@@ -131,7 +137,7 @@ export default function SideThreadDrawer({ cfg, alias, desktop, launch, scope, r
     try {
       const records = await client.list(alias, nodeId);
       if (!requestIsCurrent(request)) return;
-      setCards(current => mergeSideThreadRecords(current, recordsForScope(records, scope)));
+      setCards(current => mergeSideThreadRecords(current, recordsForScope(records, effectiveScope)));
     } catch (error) {
       if (!requestIsCurrent(request)) return;
       const view = capabilityFailure(error);
@@ -140,18 +146,18 @@ export default function SideThreadDrawer({ cfg, alias, desktop, launch, scope, r
     } finally {
       if (requestIsCurrent(request) && showSpinner) setRefreshing(false);
     }
-  }, [alias, client, scope, scopeKey]);
+  }, [alias, client, effectiveScope, scopeKey]);
 
   const checkCapability = useCallback(async () => {
     const request = beginRequest('capability');
     setCapability({ kind: 'checking' });
     setCreateError('');
-    if (!scope) {
+    if (!effectiveScope) {
       setCapability({ kind: 'unsupported', title: '当前会话没有精确旁路边界', detail: 'Hub 尚未提供 sourceThreadId/turnId，BTW 不会降级为普通发送。' });
       return;
     }
     try {
-      const value = await client.capability(alias, scope);
+      const value = await client.capability(alias, effectiveScope);
       if (!requestIsCurrent(request)) return;
       if (!value.enabled) {
         setCapability({ kind: 'unsupported', title: 'BTW 尚未开放', detail: value.reason || '当前 Hub 没有开启旁路线程功能。' });
@@ -166,12 +172,12 @@ export default function SideThreadDrawer({ cfg, alias, desktop, launch, scope, r
       // contract (attachments, operations and bringBacks included).
       const records = await client.list(alias, value.context.nodeId);
       if (!requestIsCurrent(request)) return;
-      setCards(current => mergeSideThreadRecords(current, recordsForScope(records, scope)));
+      setCards(current => mergeSideThreadRecords(current, recordsForScope(records, effectiveScope)));
       setCapability({ kind: 'ready', value });
     } catch (error) {
       if (requestIsCurrent(request)) setCapability(capabilityFailure(error));
     }
-  }, [alias, client, refreshCards, scope, scopeKey]);
+  }, [alias, client, refreshCards, effectiveScope, scopeKey]);
 
   useEffect(() => {
     setVisible(false);
@@ -273,7 +279,7 @@ export default function SideThreadDrawer({ cfg, alias, desktop, launch, scope, r
       alias,
       records => {
         if (!scopeGate.isCurrent(subscriptionToken)) return;
-        setCards(current => mergeSideThreadRecords(current, recordsForScope(records, scope)));
+        setCards(current => mergeSideThreadRecords(current, recordsForScope(records, effectiveScope)));
       },
       error => {
         if (!scopeGate.isCurrent(subscriptionToken)) return;
@@ -283,7 +289,7 @@ export default function SideThreadDrawer({ cfg, alias, desktop, launch, scope, r
       2500,
       capability.value.context?.nodeId,
     );
-  }, [visible, capability, client, alias, scope, scopeKey]);
+  }, [visible, capability, client, alias, effectiveScope, scopeKey]);
 
   useEffect(() => {
     actionController.reconcile(cards);
@@ -357,6 +363,14 @@ export default function SideThreadDrawer({ cfg, alias, desktop, launch, scope, r
               <Ionicons name="close" size={24} color={colors.textSecondary} />
             </Pressable>
           </View>
+          {launch?.scope && launch?.anchorPreview ? (
+            <View style={styles.anchorBar} testID="btw-anchor-preview">
+              <Ionicons name="git-branch-outline" size={14} color={colors.accent} />
+              <Text style={styles.anchorText} numberOfLines={1}>
+                {t('chat.sideThread.branchFrom', { preview: launch.anchorPreview })}
+              </Text>
+            </View>
+          ) : null}
 
           {capability.kind === 'checking' ? (
             <View style={styles.center} accessibilityState={{ busy: true }}><ActivityIndicator color={colors.accent} /><Text accessibilityLiveRegion="polite" style={styles.muted}>正在验证独立旁路能力…</Text></View>
@@ -452,6 +466,8 @@ const makeStyles = (colors = appColors) => StyleSheet.create({
   headerCopy: { flex: 1, minWidth: 0 },
   title: { color: colors.text, fontSize: 17, fontWeight: '600' },
   subtitle: { color: colors.textMuted, fontSize: 11, marginTop: 2 },
+  anchorBar: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, backgroundColor: colors.subtleFill, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  anchorText: { flex: 1, color: colors.textSecondary, fontSize: 12, lineHeight: 16 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.md, padding: spacing.xl },
   notice: { margin: spacing.lg, padding: spacing.xl, alignItems: 'center', gap: spacing.md, borderRadius: radius.surface, backgroundColor: colors.card, ...elevated('raised') },
   noticeTitle: { color: colors.text, fontSize: 16, fontWeight: '600', textAlign: 'center' },

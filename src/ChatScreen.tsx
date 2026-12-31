@@ -426,6 +426,7 @@ import { isTerminal, nextPollDelayMs, requestIdToFollow, resultProblem } from '.
 import { SHOW_BOLT_ENTRY, SHOW_BTW_ENTRY, SHOW_CHAT_TOOL_RAIL, showHeaderCallEntry } from './chat-entry-flags';
 import { layoutGeneration, releaseOnUnmount, takeHandoff } from './layout-handoff';
 import SideThreadDrawer, { type SideThreadLaunch } from './SideThreadDrawer';
+import { sideThreadScopeForMessage } from './side-thread-model';
 import { nextPlusPanel, plusPanelHeight, plusPanelItems, plusPanelLayout, type PlusItemKey, type PlusPanelEvent } from './composer-plus-panel';
 import { useVoiceInput } from './useVoiceInput';
 import { afterRecognized, showVoiceDraftCard, toggleComposerInputMode, type ComposerInputMode, type ComposerModeTransition } from './voice-input-model';
@@ -2518,6 +2519,23 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     setDraft(next);
     mainComposerRef.current?.focus?.();
   };
+  const sideThreadScopeFor = (sel: MessageSelection | null | undefined) => {
+    if (!sel) return undefined;
+    return sideThreadScopeForMessage(sel.item, {
+      isOutgoing: isOutgoingRow(sel.item, alias),
+      isRecalled: isRecalledTask(sel.item),
+    });
+  };
+  const launchSideThreadFromSelection = (selection: MessageSelection) => {
+    const anchorScope = sideThreadScopeFor(selection);
+    if (!anchorScope) return;
+    const preview = compactQuoteText(selection.text, 48);
+    setBtwLaunch(current => ({
+      id: (current?.id ?? 0) + 1,
+      scope: anchorScope,
+      anchorPreview: preview || undefined,
+    }));
+  };
   const recallMessage = async (selection: MessageSelection) => {
     const check = recallCheckFor(selection);
     if (!check.allowed || !selection.item.task_id) return;
@@ -2539,7 +2557,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     );
   };
   const menuGroups = useMemo(
-    () => messageMenuGroups({ hasText: !!menuFor?.text, selectionMode, canForward: true, touch: !pointer, selectedText: menuFor?.selectedText, canReedit: canReeditFor(menuFor), canRecall: recallCheckFor(menuFor).allowed }),
+    () => messageMenuGroups({ hasText: !!menuFor?.text, selectionMode, canForward: true, touch: !pointer, selectedText: menuFor?.selectedText, canReedit: canReeditFor(menuFor), canSideThread: !!sideThreadScopeFor(menuFor), canRecall: recallCheckFor(menuFor).allowed }),
     [menuFor, selectionMode, pointer, currentUsername, alias, turnCaps.interrupt],
   );
   const onMenuAction = (key: MessageMenuKey) => {
@@ -2556,6 +2574,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     if (key === 'reedit') { setMenuFor(null); fillComposerForReedit(selection.text); return; }
     if (key === 'recall') { setMenuFor(null); void recallMessage(selection); return; }
     if (key === 'forward') { void openForwardPicker(selection); return; }
+    if (key === 'sideThread') { setMenuFor(null); launchSideThreadFromSelection(selection); return; }
     if (key === 'multiSelect') {
       setMenuFor(null);
       setSelectionMode(true);
@@ -2582,6 +2601,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       return;
     }
     if (key === 'reedit') { fillComposerForReedit(selection.text); return; }
+    if (key === 'sideThread') { launchSideThreadFromSelection(selection); return; }
     if (key === 'recall') { void recallMessage(selection); return; }
     if (key === 'multiSelect') { setSelectionMode(true); setSelectedKeys([msgKey(selection.item)]); return; }
     // 'selectText' 由浮层自己就地切到划选(#650),不会传到这里;不再开全屏「选择文本」页。
@@ -8016,6 +8036,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
         target={selectFor}
         selectionMode={selectionMode}
         canReedit={canReeditFor(selectFor?.selection)}
+        canSideThread={!!sideThreadScopeFor(selectFor?.selection)}
         canRecall={recallCheckFor(selectFor?.selection).allowed}
         onAction={onSelectAction}
         onClose={() => setSelectFor(null)}

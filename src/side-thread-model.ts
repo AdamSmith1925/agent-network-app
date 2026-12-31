@@ -191,3 +191,33 @@ export const SIDE_THREAD_STATE_LABELS: Record<SideThreadCardState, string> = {
   cancelled: '已取消',
   archived: '已归档',
 };
+
+export interface SideThreadAnchorCandidate {
+  thread_id?: string | null;
+  turn_id?: string | null;
+  _localId?: string;
+  _proactive?: boolean;
+}
+
+export interface SideThreadBoundaryScope {
+  readonly sourceThreadId: string;
+  readonly boundary: { readonly kind: 'through'; readonly turnId: string };
+}
+
+/**
+ * 从单条聊天消息解析精确的旁路线程边界（供消息右键 / 长按菜单「从此处开支线讨论」使用）。
+ * 必须同时具备非空 thread_id 与 turn_id，且不能是本地未入库回显、主动通知、出站行或已撤回消息。
+ */
+export function sideThreadScopeForMessage(
+  item?: SideThreadAnchorCandidate | null,
+  opts?: { isOutgoing?: boolean; isRecalled?: boolean },
+): SideThreadBoundaryScope | undefined {
+  if (!item || item._localId || item._proactive || opts?.isOutgoing || opts?.isRecalled) return undefined;
+  const sourceThreadId = typeof item.thread_id === 'string' ? item.thread_id.trim() : '';
+  const turnId = typeof item.turn_id === 'string' ? item.turn_id.trim() : '';
+  if (!sourceThreadId || !turnId) return undefined;
+  return {
+    sourceThreadId,
+    boundary: { kind: 'through', turnId },
+  };
+}

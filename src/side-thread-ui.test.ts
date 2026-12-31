@@ -1,4 +1,7 @@
 import fs from 'node:fs';
+import { selectMenuItems } from './message-select-model';
+import { setLanguagePreference, t as translate } from './i18n';
+import './i18n-chat';
 
 let passed = 0;
 let total = 0;
@@ -43,6 +46,28 @@ check('/btw 附件上传后显式传 SideThread 并清 composer', chat.includes(
 check('行为 controller 无 React Native 依赖', !actionController.includes("from 'react-native'") && !actionController.includes("from 'react'"));
 check('Modal focus/restore/keyboard/safe-area 已接入', drawer.includes('questionInputRef.current?.focus()') && drawer.includes('restoreFocusRef?.current?.focus()') && drawer.includes('<ModalKeyboardAvoider') && drawer.includes("useModalSafePadding('overlay')") && drawer.includes('safe.paddingBottom'));
 check('dialog/state/live region 无障碍语义已接入', drawer.includes('role="dialog"') && drawer.includes('accessibilityState={{ busy:') && drawer.includes('accessibilityLiveRegion="polite"') && drawer.includes('accessibilityLiveRegion="assertive"'));
+check('消息右键与长按菜单接入「从此处开支线讨论」并传递精确消息边界',
+  chat.includes('sideThreadScopeForMessage(')
+  && chat.includes('canSideThread: !!sideThreadScopeFor(menuFor)')
+  && chat.includes("if (key === 'sideThread') { setMenuFor(null); launchSideThreadFromSelection(selection); return; }")
+  && chat.includes('canSideThread={!!sideThreadScopeFor(selectFor?.selection)}')
+  && drawer.includes('const effectiveScope = launch?.scope ?? scope;')
+  && drawer.includes('testID="btw-anchor-preview"'));
+check('移动端长按菜单仅在 menu 阶段且 canSideThread=true 时展示开支线',
+  selectMenuItems({ hasText: true, phase: 'menu', canSideThread: true }).some(i => i.key === 'sideThread')
+  && !selectMenuItems({ hasText: true, phase: 'menu', canSideThread: false }).some(i => i.key === 'sideThread')
+  && !selectMenuItems({ hasText: true, phase: 'select', canSideThread: true }).some(i => i.key === 'sideThread'));
+setLanguagePreference('zh');
+const stZh = [translate('chat.menu.sideThread'), translate('chat.select.sideThread'), translate('chat.sideThread.branchFrom', { preview: '示例' })];
+setLanguagePreference('en');
+const stEn = [translate('chat.menu.sideThread'), translate('chat.select.sideThread'), translate('chat.sideThread.branchFrom', { preview: 'sample' })];
+setLanguagePreference('zh');
+check('支线菜单与分支提示在中英文文案表均已配置',
+  stZh[0] === '从此处开支线讨论'
+  && stZh[1] === '开支线'
+  && stZh[2].includes('示例')
+  && !/[\u4e00-\u9fff]/.test(stEn.join(' '))
+  && stEn[2].includes('sample'));
 
 console.log(`\n${passed}/${total} passed`);
 process.exit(passed === total ? 0 : 1);

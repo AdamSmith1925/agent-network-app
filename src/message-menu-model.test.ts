@@ -24,6 +24,10 @@ ck('任何输入都不产出空组', [full, { ...full, canReedit: true }, { hasT
 ck('canReedit=true 在第一组引用之后加入重新编辑，danger 仍在删除',
   JSON.stringify(messageMenuGroups({ ...full, canReedit: true })[0].map(i => i.key)) === JSON.stringify(['copy', 'quote', 'reedit'])
   && messageMenuGroups({ ...full, canReedit: true }).flat().filter(i => i.danger).map(i => i.key).join() === 'delete');
+ck('canSideThread=true 在第二组转发之后加入从此处开支线讨论，danger 仍在删除',
+  JSON.stringify(messageMenuGroups({ ...full, canSideThread: true })[1].map(i => i.key)) === JSON.stringify(['forward', 'sideThread', 'multiSelect', 'expand'])
+  && !messageMenuKeys({ ...full, canSideThread: false }).includes('sideThread')
+  && messageMenuGroups({ ...full, canSideThread: true }).flat().filter(i => i.danger).map(i => i.key).join() === 'delete');
 
 // ── 可用性 ────────────────────────────────────────────────
 ck('无正文时没有复制/引用/转发/放大阅读', JSON.stringify(messageMenuKeys({ hasText: false })) === JSON.stringify(['multiSelect', 'delete']));
