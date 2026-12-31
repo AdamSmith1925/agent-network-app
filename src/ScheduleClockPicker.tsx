@@ -11,6 +11,8 @@ import { useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from './ui-text';
 import { fieldStyles } from './TaskCreateDialog';
+import { useTranslation } from './i18n-react';
+import './i18n-schedules';
 import { useModalSafePadding } from './safe-area-runtime';
 import { CLOCK_SHORTCUTS, formatClock, hourOptions, minuteOptions, parseClock, type ClockParts } from './schedule-clock';
 import { colors, radius, spacing, type as typeScale, weight } from './theme';
@@ -25,6 +27,7 @@ export default function ScheduleClockPicker({ value, onChange, idBase, sheet = t
   /** 手机 = 底部面板；桌面 = 居中弹层。 */
   sheet?: boolean;
 }) {
+  const { t } = useTranslation();
   const f = fieldStyles();
   const safe = useModalSafePadding('fullScreen');
   const parsed = parseClock(value);
@@ -45,7 +48,7 @@ export default function ScheduleClockPicker({ value, onChange, idBase, sheet = t
   const body = (
     <View style={{ gap: spacing.md }}>
       <View style={{ gap: spacing.xs }}>
-        <Text style={styles.caption}>小时</Text>
+        <Text style={styles.caption}>{t('schedules.clock.hour')}</Text>
         <View style={styles.grid}>
           {hourOptions().map(h => {
             const on = draft.hh === h;
@@ -53,7 +56,7 @@ export default function ScheduleClockPicker({ value, onChange, idBase, sheet = t
               <Pressable
                 key={`h${h}`}
                 accessibilityRole="button"
-                accessibilityLabel={`${pad(h)} 点`}
+                accessibilityLabel={t('schedules.clock.hourA11y', { hh: pad(h) })}
                 accessibilityState={{ selected: on }}
                 onPress={() => setDraft(d => ({ ...d, hh: h }))}
                 style={({ pressed }: any) => [styles.cell, on && styles.cellOn, pressed && { opacity: 0.7 }]}
@@ -66,7 +69,7 @@ export default function ScheduleClockPicker({ value, onChange, idBase, sheet = t
         </View>
       </View>
       <View style={{ gap: spacing.xs }}>
-        <Text style={styles.caption}>分钟</Text>
+        <Text style={styles.caption}>{t('schedules.clock.minute')}</Text>
         <ScrollView style={styles.minuteScroll} testID={`${idBase}-minutes`}>
           <View style={styles.grid}>
             {minuteOptions().map(m => {
@@ -75,7 +78,7 @@ export default function ScheduleClockPicker({ value, onChange, idBase, sheet = t
                 <Pressable
                   key={`m${m}`}
                   accessibilityRole="button"
-                  accessibilityLabel={`${m} 分`}
+                  accessibilityLabel={t('schedules.clock.minuteA11y', { mm: m })}
                   accessibilityState={{ selected: on }}
                   onPress={() => setDraft(d => ({ ...d, mm: m }))}
                   style={({ pressed }: any) => [styles.cell, on && styles.cellOn, pressed && { opacity: 0.7 }]}
@@ -108,14 +111,14 @@ export default function ScheduleClockPicker({ value, onChange, idBase, sheet = t
       </View>
       <View style={[f.row, { justifyContent: 'space-between' }]}>
         <Pressable accessibilityRole="button" onPress={() => { onChange(''); setOpen(false); }} style={styles.footBtn} testID={`${idBase}-clear`}>
-          <Text style={styles.link}>清除</Text>
+          <Text style={styles.link}>{t('schedules.common.clear')}</Text>
         </Pressable>
         <View style={[f.row, { gap: spacing.sm }]}>
           <Pressable accessibilityRole="button" onPress={() => setOpen(false)} style={[styles.primary, { backgroundColor: colors.subtleFill }]} testID={`${idBase}-cancel`}>
-            <Text style={[styles.primaryText, { color: colors.text }]}>取消</Text>
+            <Text style={[styles.primaryText, { color: colors.text }]}>{t('schedules.common.cancel')}</Text>
           </Pressable>
           <Pressable accessibilityRole="button" onPress={commit} style={styles.primary} testID={`${idBase}-ok`}>
-            <Text style={styles.primaryText}>确定</Text>
+            <Text style={styles.primaryText}>{t('schedules.common.ok')}</Text>
           </Pressable>
         </View>
       </View>
@@ -126,19 +129,19 @@ export default function ScheduleClockPicker({ value, onChange, idBase, sheet = t
     <>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="选择时间"
+        accessibilityLabel={t('schedules.clock.pickTime')}
         onPress={begin}
         style={[f.input, { justifyContent: 'center' }]}
         testID={`${idBase}-field`}
       >
         <Text style={{ color: current ? colors.text : colors.textMuted, fontSize: typeScale.body }}>
-          {current ? formatClock(current) : '选择时间'}
+          {current ? formatClock(current) : t('schedules.clock.pickTime')}
         </Text>
       </Pressable>
       <Modal visible={open} transparent animationType={sheet ? 'slide' : 'fade'} onRequestClose={() => setOpen(false)}>
-        <Pressable accessibilityLabel="关闭" style={styles.backdrop} onPress={() => setOpen(false)} />
+        <Pressable accessibilityLabel={t('schedules.common.close')} style={styles.backdrop} onPress={() => setOpen(false)} />
         <View style={[styles.panel, sheet ? styles.panelSheet : styles.panelCenter, sheet ? { paddingBottom: spacing.lg + safe.paddingBottom } : null]} testID={`${idBase}-panel`}>
-          <Text style={styles.title}>选择时间</Text>
+          <Text style={styles.title}>{t('schedules.clock.pickTime')}</Text>
           {body}
         </View>
       </Modal>

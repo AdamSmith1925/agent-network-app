@@ -38,23 +38,23 @@ import { groupScheduleRuns, skipGroupText, skipGroupTimes } from './schedule-run
 import { useTranslation } from './i18n-react';
 import {
   DEFAULT_SCHEDULE_FILTER,
-  EXTERNAL_KIND_LABEL,
-  EXTERNAL_STATUS_LABEL,
-  INTENT_STATUS_LABEL,
   countByStatus,
   describeMisfire,
   describeSchedule,
   emptyStateFor,
   externalEmptyState,
   externalEnabledChips,
+  externalKindLabel,
   externalNodeOptions,
   externalSchedulesMatching,
   externalScopeActive,
+  externalStatusLabel,
   filterChips,
   filterExternalNodes, externalSilentNodeList, externalSilentNodes,
   filterNodeOptions,
   formatAbsolute,
   formatRelative,
+  intentStatusLabel,
   isMasterDetail,
   masterListWidth,
   nodeFilterLabel,
@@ -69,6 +69,7 @@ import {
 } from './scheduled-view-model';
 import type { ExternalEnabledFilter, ScheduleFilter, ScheduleNodeOption } from './scheduled-view-model';
 import { elevated } from './elevation';
+import { t as tr } from './i18n';
 import './i18n-schedules';
 // 编辑器(表单 + 外壳 + 确认框)与节点页共用:ScheduleEditor.tsx。
 import ScheduleEditor, { CancelScheduleModal, DEVICE_TIMEZONE, Label, ScheduleModal, StatusPill, fmt, scheduleStyleDefs } from './ScheduleEditor';
@@ -86,20 +87,20 @@ const looksLikeCron = (raw: string) => {
 };
 
 const describeIntentPatch = (patch: HubExternalScheduleEditIntent['patch']) => [
-  patch.enabled !== undefined ? (patch.enabled ? '启用' : '停用') : null,
+  patch.enabled !== undefined ? (patch.enabled ? tr('schedules.external.enabled') : tr('schedules.external.disabled')) : null,
   patch.cron ? `cron → ${patch.cron}` : null,
-].filter(Boolean).join('，') || '—';
+].filter(Boolean).join(tr('schedules.external.patchSep')) || '—';
 
 export const editIntentErrorText = (e: unknown): string => {
   if (e instanceof ScheduledTaskError) {
-    if (e.code === 'revision_conflict') return '计划在节点侧已变化，列表已刷新，请重新操作。';
-    if (e.code === 'edit_in_flight') return '已有一条待应用的编辑意向，等节点确认后再试。';
-    if (e.code === 'schedule_read_only') return '该计划为只读（仅托管 cron 条目可改）。';
-    if (e.code === 'node_owner_required' || e.code === 'node_owner_unclaimed') return '仅节点 owner 能修改该节点的计划。';
-    if (e.code === 'watcher_cannot_cancel') return '关注人不能取消这条计划。';
-    if (e.code === 'watcher_cannot_manage_watchers') return '只有创建者能修改关注人。';
-    if (e.code === 'watcher_not_in_network') return '关注人必须是这个网络里的人。';
-    if (e.code === 'cross_network_node') return '节点不在当前网络内。';
+    if (e.code === 'revision_conflict') return tr('schedules.intentError.staleRevision');
+    if (e.code === 'edit_in_flight') return tr('schedules.intentError.inFlight');
+    if (e.code === 'schedule_read_only') return tr('schedules.intentError.readOnly');
+    if (e.code === 'node_owner_required' || e.code === 'node_owner_unclaimed') return tr('schedules.intentError.ownerRequired');
+    if (e.code === 'watcher_cannot_cancel') return tr('schedules.intentError.watcherCannotCancel');
+    if (e.code === 'watcher_cannot_manage_watchers') return tr('schedules.intentError.watcherCannotManage');
+    if (e.code === 'watcher_not_in_network') return tr('schedules.intentError.watcherNotInNetwork');
+    if (e.code === 'cross_network_node') return tr('schedules.intentError.crossNetwork');
   }
   return e instanceof Error ? e.message : String(e);
 };
@@ -114,6 +115,7 @@ export default function ScheduledTasksScreen({ cfg, onOpenChat, open }: {
   /** 从节点页「定时任务」分区来:落在那一条(Hub 计划选中并显示详情;节点计划滚到并高亮),或直接打开预填了该节点的新建表单。 */
   open?: ScheduleOpenRequest;
 }) {
+  const { t } = useTranslation();
   const [themeVersion, setThemeVersion] = useState(0);
   useEffect(() => onThemeChange(() => setThemeVersion(v => v + 1)), []);
   const styles = useMemo(makeStyles, [themeVersion]);
@@ -357,7 +359,7 @@ export default function ScheduledTasksScreen({ cfg, onOpenChat, open }: {
     try {
       await createExternalScheduleEdit(cfg, node.node_id, { schedule_id: schedule.id, base_revision: schedule.revision, patch });
       setCronEdit(null);
-      Alert.alert('意向已提交', '节点在线时会自行应用并回执；结果见「意向记录」。');
+      Alert.alert(t('schedules.external.intentSubmittedTitle'), t('schedules.external.intentSubmittedBody'));
     } catch (e) {
       setError(editIntentErrorText(e));
     } finally {
@@ -370,7 +372,7 @@ export default function ScheduledTasksScreen({ cfg, onOpenChat, open }: {
     setBusy(true); setError('');
     try {
       const data = await fetchExternalScheduleEdits(cfg, node.node_id);
-      setIntents({ title: `${node.alias} · 意向记录`, edits: data.edits || [] });
+      setIntents({ title: t('schedules.external.intentsTitle', { alias: node.alias }), edits: data.edits || [] });
     } catch (e) { setError(editIntentErrorText(e)); }
     finally { setBusy(false); }
   };
@@ -418,7 +420,7 @@ export default function ScheduledTasksScreen({ cfg, onOpenChat, open }: {
         testID="schedule-search"
         query={hubQuery}
         onQuery={setHubQuery}
-        placeholder="搜索任务标题或内容"
+        placeholder={t('schedules.search.hubPlaceholder')}
         nodeLabel={nodeFilterLabel(hubNodeOptions, hubNodeIdLive)}
         nodeSelected={!!hubNodeIdLive}
         onOpenNode={() => setNodePicker('hub')}
@@ -458,7 +460,7 @@ export default function ScheduledTasksScreen({ cfg, onOpenChat, open }: {
               <View style={styles.empty} testID="schedule-empty">
                 <Text style={styles.emptyTitle}>{empty.title}</Text>
                 <Text style={styles.emptyBody}>{empty.body}</Text>
-                {empty.showCreate ? <Pressable style={[styles.primarySmall, { marginTop: spacing.lg }]} onPress={openCreate}><Text style={styles.primaryText}>新建定时任务</Text></Pressable> : null}
+                {empty.showCreate ? <Pressable style={[styles.primarySmall, { marginTop: spacing.lg }]} onPress={openCreate}><Text style={styles.primaryText}>{t('schedules.action.createFull')}</Text></Pressable> : null}
               </View>
             );
           }}
@@ -476,7 +478,7 @@ export default function ScheduledTasksScreen({ cfg, onOpenChat, open }: {
         </View>
         {wide ? (
           <View style={styles.detailPane} testID="schedule-detail-pane">
-            {detail ?? <View style={styles.center}><Text style={styles.muted}>选择一个计划查看详情</Text></View>}
+            {detail ?? <View style={styles.center}><Text style={styles.muted}>{t('schedules.detail.selectPrompt')}</Text></View>}
           </View>
         ) : null}
       </View>
@@ -493,19 +495,19 @@ export default function ScheduledTasksScreen({ cfg, onOpenChat, open }: {
     <View style={[styles.root, mobileGlowActive() && { backgroundColor: 'transparent' }]} onLayout={e => setMeasuredWidth(e.nativeEvent.layout.width)}>
       {!wide && selected ? detail : <>
         <View style={styles.header} testID="screen-header">
-          <Text style={styles.title} numberOfLines={1}>定时任务</Text>
+          <Text style={styles.title} numberOfLines={1}>{t('schedules.screen.title')}</Text>
           <View style={styles.tabs}>
             {(['hub', 'node'] as const).map(value => (
               <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: tab === value }} onPress={() => setTab(value)} style={[styles.tabItem, tab === value && styles.tabActive]}>
-                <Text style={tab === value ? styles.tabTextActive : styles.tabText}>{value === 'hub' ? 'ANet 定时' : '机器上的定时'}</Text>
+                <Text style={tab === value ? styles.tabTextActive : styles.tabText}>{value === 'hub' ? t('schedules.tab.hub') : t('schedules.tab.node')}</Text>
               </Pressable>
             ))}
           </View>
           <View style={styles.flex} />
-          {tab === 'hub' ? <Pressable style={styles.primarySmall} onPress={openCreate}><Text style={styles.primaryText}>新建</Text></Pressable> : null}
+          {tab === 'hub' ? <Pressable style={styles.primarySmall} onPress={openCreate}><Text style={styles.primaryText}>{t('schedules.action.create')}</Text></Pressable> : null}
         </View>
         {/* #573：两种定时的区别写一句人话，省得用户猜。 */}
-        <Text style={styles.tabHint}>「ANet 定时」由 ANet 按时派发；「机器上的定时」是节点所在电脑自带的计划（例如 crontab）。</Text>
+        <Text style={styles.tabHint}>{t('schedules.tab.hint')}</Text>
         {error ? <Text style={styles.error}>{error}</Text> : null}
         {tab === 'node' ? (
           !externalLoaded ? <View style={styles.center}><ActivityIndicator color={colors.accent} /></View> : (
@@ -514,7 +516,7 @@ export default function ScheduledTasksScreen({ cfg, onOpenChat, open }: {
               testID="external-schedule-search"
               query={extQuery}
               onQuery={setExtQuery}
-              placeholder="搜索计划名称或频率"
+              placeholder={t('schedules.search.nodePlaceholder')}
               nodeLabel={nodeFilterLabel(extNodeOptions, extNodeIdLive)}
               nodeSelected={!!extNodeIdLive}
               onOpenNode={() => setNodePicker('node')}
@@ -541,7 +543,7 @@ export default function ScheduledTasksScreen({ cfg, onOpenChat, open }: {
               contentContainerStyle={styles.list}
               refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => loadExternal(true)} tintColor={colors.accent} />}
             >
-              <Text style={[styles.muted, { marginBottom: spacing.md }]}>节点上报的本机计划（上方按已上报计划条数统计）· owner 可改托管 cron</Text>
+              <Text style={[styles.muted, { marginBottom: spacing.md }]}>{t('schedules.external.summaryHint')}</Text>
               {extVisible.length === 0 ? (() => {
                 const empty = externalEmptyState(external.length, extNarrowed);
                 return (
@@ -554,10 +556,10 @@ export default function ScheduledTasksScreen({ cfg, onOpenChat, open }: {
                 <View key={node.node_id} style={styles.card} onLayout={e => { externalOffsets.current.cards[node.node_id] = e.nativeEvent.layout.y; scrollToFocusedExternal(); }}>
                   <View style={styles.cardTop}>
                     <Text style={styles.cardTitle}>{node.alias}</Text>
-                    <Pressable disabled={busy} style={styles.action} onPress={() => void showIntents(node)}><Text style={styles.actionText}>意向记录</Text></Pressable>
+                    <Pressable disabled={busy} style={styles.action} onPress={() => void showIntents(node)}><Text style={styles.actionText}>{t('schedules.external.intents')}</Text></Pressable>
                   </View>
-                  <Text style={styles.meta}>快照：{fmt(node.observed_at)}{node.error ? ` · 上报异常（${node.error}）` : ''}</Text>
-                  {node.schedules.length === 0 ? <Text style={[styles.muted, { marginTop: spacing.sm }]}>该节点未上报计划</Text> : node.schedules.map(sch => (
+                  <Text style={styles.meta}>{t('schedules.external.snapshot', { time: fmt(node.observed_at) })}{node.error ? t('schedules.external.reportError', { error: node.error }) : ''}</Text>
+                  {node.schedules.length === 0 ? <Text style={[styles.muted, { marginTop: spacing.sm }]}>{t('schedules.external.noReportedSchedules')}</Text> : node.schedules.map(sch => (
                     <View
                       key={sch.id}
                       style={[styles.extRow, focusedExternal === `${node.node_id}:${sch.id}` && styles.extRowFocused]}
@@ -567,18 +569,18 @@ export default function ScheduledTasksScreen({ cfg, onOpenChat, open }: {
                     >
                       <View style={styles.cardTop}>
                         <Text style={styles.cardTitle}>{sch.name}</Text>
-                        <Text style={[styles.badge, sch.enabled ? styles.badgeActive : styles.badgeIdle]}>{sch.enabled ? '启用' : '停用'}</Text>
+                        <Text style={[styles.badge, sch.enabled ? styles.badgeActive : styles.badgeIdle]}>{sch.enabled ? t('schedules.external.enabled') : t('schedules.external.disabled')}</Text>
                       </View>
-                      <Text style={styles.meta}>{EXTERNAL_KIND_LABEL[sch.kind]} · {sch.frequency}</Text>
-                      <Text style={styles.meta}>上次：{fmt(sch.last_run_at)}（{EXTERNAL_STATUS_LABEL[sch.last_status]}）　下次：{fmt(sch.next_run_at)}</Text>
+                      <Text style={styles.meta}>{externalKindLabel(sch.kind)} · {sch.frequency}</Text>
+                      <Text style={styles.meta}>{t('schedules.external.lastAndNext', { last: fmt(sch.last_run_at), status: externalStatusLabel(sch.last_status), next: fmt(sch.next_run_at) })}</Text>
                       {sch.last_error ? <Text style={styles.extError}>{sch.last_error}</Text> : null}
                       {sch.editable === true && sch.kind === 'cron' && typeof sch.revision === 'number' ? (() => {
                         const open = openIntents[`${node.node_id}:${sch.id}`];
                         return <>
-                          {open ? <Text style={styles.intentBadge}>意向在途（{INTENT_STATUS_LABEL[open.status]}）：{describeIntentPatch(open.patch)}</Text> : null}
+                          {open ? <Text style={styles.intentBadge}>{t('schedules.external.intentInFlight', { status: intentStatusLabel(open.status), patch: describeIntentPatch(open.patch) })}</Text> : null}
                           <View style={styles.actions}>
-                            <Pressable disabled={busy || !!open} style={[styles.action, open && styles.actionDisabled]} onPress={() => void submitEditIntent(node, sch, { enabled: !sch.enabled })}><Text style={styles.actionText}>{sch.enabled ? '停用' : '启用'}</Text></Pressable>
-                            <Pressable disabled={busy || !!open} style={[styles.action, open && styles.actionDisabled]} onPress={() => setCronEdit({ node, schedule: sch })}><Text style={styles.actionText}>改时间</Text></Pressable>
+                            <Pressable disabled={busy || !!open} style={[styles.action, open && styles.actionDisabled]} onPress={() => void submitEditIntent(node, sch, { enabled: !sch.enabled })}><Text style={styles.actionText}>{sch.enabled ? t('schedules.external.disableAction') : t('schedules.external.enableAction')}</Text></Pressable>
+                            <Pressable disabled={busy || !!open} style={[styles.action, open && styles.actionDisabled]} onPress={() => setCronEdit({ node, schedule: sch })}><Text style={styles.actionText}>{t('schedules.external.editTime')}</Text></Pressable>
                           </View>
                         </>;
                       })() : null}
@@ -597,7 +599,7 @@ export default function ScheduledTasksScreen({ cfg, onOpenChat, open }: {
                     style={({ pressed }) => [styles.silentHeader, pressed && { opacity: 0.75 }]}
                   >
                     <Ionicons name="server-outline" size={15} color={colors.textMuted} />
-                    <Text style={styles.silentTitle} numberOfLines={1}>{`未上报计划的节点（${extSilent} 台）`}</Text>
+                    <Text style={styles.silentTitle} numberOfLines={1}>{t('schedules.external.silentGroupTitle', { count: extSilent })}</Text>
                     <Ionicons name={showSilentNodes ? 'chevron-up' : 'chevron-down'} size={15} color={colors.textMuted} style={{ marginLeft: 'auto' }} />
                   </Pressable>
                   {showSilentNodes ? (
@@ -606,9 +608,9 @@ export default function ScheduledTasksScreen({ cfg, onOpenChat, open }: {
                         <View key={node.node_id} style={styles.silentRow} testID={`external-silent-node-${node.node_id}`}>
                           <View style={{ flex: 1, minWidth: 0 }}>
                             <Text style={styles.silentAlias} numberOfLines={1}>{node.alias}</Text>
-                            <Text style={styles.meta} numberOfLines={1}>快照：{fmt(node.observed_at)}{node.error ? ` · 上报异常（${node.error}）` : ''}</Text>
+                            <Text style={styles.meta} numberOfLines={1}>{t('schedules.external.snapshot', { time: fmt(node.observed_at) })}{node.error ? t('schedules.external.reportError', { error: node.error }) : ''}</Text>
                           </View>
-                          <Pressable disabled={busy} style={styles.action} onPress={() => void showIntents(node)}><Text style={styles.actionText}>意向记录</Text></Pressable>
+                          <Pressable disabled={busy} style={styles.action} onPress={() => void showIntents(node)}><Text style={styles.actionText}>{t('schedules.external.intents')}</Text></Pressable>
                         </View>
                       ))}
                     </View>
@@ -690,11 +692,12 @@ function ScheduleRow({ row, now, busy, selected, onOpen, onToggle }: {
   onOpen: () => void;
   onToggle: () => void;
 }) {
+  const { t } = useTranslation();
   const s = useLocalStyles();
   const vm = scheduleRowModel(row, now, DEVICE_TIMEZONE);
   return (
     <View style={[s.row, selected && s.rowSelected]} testID={`schedule-row-${row.schedule_id}`}>
-      <Pressable style={({ hovered, pressed }: any) => [s.rowMain, (hovered || pressed) && s.rowMainHover]} onPress={onOpen} accessibilityRole="button" accessibilityState={{ selected }} aria-selected={selected} accessibilityLabel={`${vm.name}，${vm.status.label}`}>
+      <Pressable style={({ hovered, pressed }: any) => [s.rowMain, (hovered || pressed) && s.rowMainHover]} onPress={onOpen} accessibilityRole="button" accessibilityState={{ selected }} aria-selected={selected} accessibilityLabel={t('schedules.row.a11y', { name: vm.name, status: vm.status.label })}>
         <View style={s.rowText}>
           <View style={s.rowLine}>
             <Text style={s.rowName} numberOfLines={1}>{vm.name}</Text>
@@ -712,7 +715,7 @@ function ScheduleRow({ row, now, busy, selected, onOpen, onToggle }: {
       {vm.toggle !== null ? (
         <Pressable
           accessibilityRole="switch"
-          accessibilityLabel={vm.toggle ? `暂停 ${vm.name}` : `恢复 ${vm.name}`}
+          accessibilityLabel={vm.toggle ? t('schedules.action.pauseA11y', { name: vm.name }) : t('schedules.action.resumeA11y', { name: vm.name })}
           accessibilityState={{ checked: vm.toggle, disabled: busy }}
           aria-checked={vm.toggle}
           {...(Platform.OS === 'web' ? { onKeyDown: (event: any) => {
@@ -769,8 +772,8 @@ function ScheduleDetail({ row, now, busy, runs, cfg, expandedRun, runTasks, onTo
     <View style={s.flex} testID="schedule-detail">
       {onBack ? (
         <View style={s.detailBar}>
-          <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="返回定时任务" style={s.backButton}>
-            <Text style={s.backText}>‹ 定时任务</Text>
+          <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel={t('schedules.detail.backA11y')} style={s.backButton}>
+            <Text style={s.backText}>{t('schedules.detail.backLabel')}</Text>
           </Pressable>
           {availableActions.includes('copy') ? (
             <Pressable testID="schedule-copy" disabled={busy} onPress={() => onCopy(row)} accessibilityRole="button" style={[s.backButton, busy && s.actionDisabled]}>
@@ -787,32 +790,32 @@ function ScheduleDetail({ row, now, busy, runs, cfg, expandedRun, runTasks, onTo
         <View style={[s.detailMeta, { marginTop: spacing.sm }]}>
           <AliasAvatar alias={row.target_alias} size={22} />
           <Text style={s.detailTarget}>{row.target_alias}</Text>
-          {row.priority !== 'normal' ? <Text style={s.metaInline}>{row.priority === 'high' ? '高优先级' : '低优先级'}</Text> : null}
+          {row.priority !== 'normal' ? <Text style={s.metaInline}>{row.priority === 'high' ? t('schedules.detail.priorityHigh') : t('schedules.detail.priorityLow')}</Text> : null}
         </View>
         {availableActions.some(a => a !== 'history' && !(a === 'copy' && onBack)) ? <View style={s.actionsRow}>
-          {availableActions.includes('run') && <Pressable accessibilityRole="button" disabled={busy} style={[s.primarySmall, s.detailAction, busy && s.actionDisabled]} onPress={() => onAction(row, 'run')}><Ionicons name="play" size={14} color={colors.onAccent} /><Text style={s.primaryText}>立即执行</Text></Pressable>}
-          {availableActions.includes('toggle') && <Pressable accessibilityRole="button" disabled={busy} style={[s.action, s.detailAction, busy && s.actionDisabled]} onPress={() => onAction(row, 'toggle')}><Text style={s.actionText}>{row.status === 'active' ? '暂停' : '恢复'}</Text></Pressable>}
-          {availableActions.includes('edit') && <Pressable accessibilityRole="button" disabled={busy} style={[s.action, s.detailAction, busy && s.actionDisabled]} onPress={() => onEdit(row)}><Text style={s.actionText}>编辑</Text></Pressable>}
+          {availableActions.includes('run') && <Pressable accessibilityRole="button" disabled={busy} style={[s.primarySmall, s.detailAction, busy && s.actionDisabled]} onPress={() => onAction(row, 'run')}><Ionicons name="play" size={14} color={colors.onAccent} /><Text style={s.primaryText}>{t('schedules.action.runNow')}</Text></Pressable>}
+          {availableActions.includes('toggle') && <Pressable accessibilityRole="button" disabled={busy} style={[s.action, s.detailAction, busy && s.actionDisabled]} onPress={() => onAction(row, 'toggle')}><Text style={s.actionText}>{row.status === 'active' ? t('schedules.action.pause') : t('schedules.action.resume')}</Text></Pressable>}
+          {availableActions.includes('edit') && <Pressable accessibilityRole="button" disabled={busy} style={[s.action, s.detailAction, busy && s.actionDisabled]} onPress={() => onEdit(row)}><Text style={s.actionText}>{t('schedules.action.edit')}</Text></Pressable>}
           {/* 手机上「复制」留在顶栏,主操作区保持四个按钮并允许大字体时换行。 */}
           {availableActions.includes('copy') && !onBack && <Pressable accessibilityRole="button" testID="schedule-copy" disabled={busy} style={[s.action, s.detailAction, busy && s.actionDisabled]} onPress={() => onCopy(row)}><Text style={s.actionText}>{t('schedules.copy.action')}</Text></Pressable>}
-          {availableActions.includes('cancel') && <Pressable accessibilityRole="button" disabled={busy} style={[s.action, s.detailAction, s.cancelAction, busy && s.actionDisabled]} onPress={() => onCancel(row)}><Text style={s.dangerText}>取消计划</Text></Pressable>}
+          {availableActions.includes('cancel') && <Pressable accessibilityRole="button" disabled={busy} style={[s.action, s.detailAction, s.cancelAction, busy && s.actionDisabled]} onPress={() => onCancel(row)}><Text style={s.dangerText}>{t('schedules.action.cancelPlan')}</Text></Pressable>}
         </View> : null}
 
         <View style={s.executionSummary}>
           <View style={s.summaryCard} testID="schedule-next-execution">
             <View style={s.rowLine}>
               <Ionicons name="time-outline" size={15} color={colors.accent} />
-              <Text style={s.summaryLabel}>下次执行</Text>
+              <Text style={s.summaryLabel}>{t('schedules.detail.nextRun')}</Text>
             </View>
-            <Text style={s.summaryValue} selectable>{nextAt || (row.status === 'active' ? '暂无' : row.status === 'paused' ? '已暂停，恢复后继续' : '不会再执行')}</Text>
+            <Text style={s.summaryValue} selectable>{nextAt || (row.status === 'active' ? t('schedules.detail.nextNone') : row.status === 'paused' ? t('schedules.detail.nextPaused') : t('schedules.detail.nextEnded'))}</Text>
             {nextAt ? <Text style={s.summaryHint}>{formatRelative(row.next_run_at, now)}</Text> : null}
           </View>
           <View style={s.summaryCard} testID="schedule-last-execution">
             <View style={s.rowLine}>
               <Ionicons name="refresh-outline" size={15} color={colors.textMuted} />
-              <Text style={s.summaryLabel}>上次执行</Text>
+              <Text style={s.summaryLabel}>{t('schedules.detail.lastRun')}</Text>
             </View>
-            <Text style={s.summaryValue} selectable>{lastAt || '还没执行过'}</Text>
+            <Text style={s.summaryValue} selectable>{lastAt || t('schedules.detail.neverRan')}</Text>
             {lastAt ? <Text style={s.summaryHint}>{formatRelative(row.last_run_at, now)}</Text> : null}
           </View>
         </View>
@@ -820,7 +823,7 @@ function ScheduleDetail({ row, now, busy, runs, cfg, expandedRun, runTasks, onTo
         {/* 任务内容:⤢ 全屏看 / 改 / 语音输入(ScheduleContentFullscreen,任务描述同一套)。只有能编辑的计划(进行中 / 已暂停)给;
             手机上点卡片本身也进全屏(先是阅读,顶栏切「编辑」),桌面卡片保持可选中复制。 */}
         <View style={s.sectionHead}>
-          <Text style={[s.sectionLabel, s.sectionHeadLabel]}>任务内容</Text>
+          <Text style={[s.sectionLabel, s.sectionHeadLabel]}>{t('schedules.field.task')}</Text>
           {availableActions.includes('edit') ? (
             <Pressable
               accessibilityRole="button"
@@ -850,17 +853,17 @@ function ScheduleDetail({ row, now, busy, runs, cfg, expandedRun, runTasks, onTo
           <Text style={s.prompt} selectable testID="schedule-content-card">{row.task_content}</Text>
         )}
 
-        <Text style={s.sectionLabel}>计划</Text>
+        <Text style={s.sectionLabel}>{t('schedules.detail.sectionPlan')}</Text>
         <View style={s.facts}>
-          <Fact label="频率" value={describeSchedule(row.schedule, row.timezone, row.timezone, now)} />
-          <Fact label="时区" value={row.timezone} />
-          <Fact label="错过执行" value={misfire.short} hint={misfire.long} last />
+          <Fact label={t('schedules.detail.frequency')} value={describeSchedule(row.schedule, row.timezone, row.timezone, now)} />
+          <Fact label={t('schedules.field.timezone')} value={row.timezone} />
+          <Fact label={t('schedules.field.misfire_policy')} value={misfire.short} hint={misfire.long} last />
         </View>
 
-        <Text style={s.sectionLabel}>执行记录</Text>
+        <Text style={s.sectionLabel}>{t('schedules.detail.sectionRuns')}</Text>
         {!runs ? <ActivityIndicator color={colors.accent} style={{ alignSelf: 'flex-start', marginTop: spacing.sm }} />
           : runs.error ? <Text style={s.error}>{runs.error}</Text>
-          : runs.runs.length === 0 ? <Text style={s.muted}>还没有执行记录</Text>
+          : runs.runs.length === 0 ? <Text style={s.muted}>{t('schedules.detail.noRuns')}</Text>
           : <View style={s.facts}>{groupScheduleRuns(runs.runs).map((item, i, items) => {
             const last = i === items.length - 1;
             if (item.kind === 'skipGroup') {
@@ -921,7 +924,11 @@ function ScheduleDetail({ row, now, busy, runs, cfg, expandedRun, runTasks, onTo
                   onPress={() => onToggleRun(run)}
                   accessibilityRole="button"
                   accessibilityState={{ expanded }}
-                  accessibilityLabel={`${time}，${meta.label}${duration ? `，${duration}` : ''}`}
+                  accessibilityLabel={t('schedules.detail.runRowA11y', {
+                    time,
+                    status: meta.label,
+                    duration: duration ? t('schedules.detail.runRowDurationSep', { duration }) : '',
+                  })}
                   testID={`schedule-run-toggle-${run.run_id}`}
                 >
                   <View style={s.runText}>
@@ -970,19 +977,20 @@ function CronEditModal({ value, busy, onClose, onSubmit }: {
   onClose: () => void;
   onSubmit: (cron: string) => void;
 }) {
+  const { t } = useTranslation();
   const s = useMemo(makeStyles, [value]);
   const [cron, setCron] = useState('');
   useEffect(() => { setCron(''); }, [value?.schedule.id]);
   const valid = looksLikeCron(cron);
-  return <ScheduleModal visible={!!value} onClose={onClose} testID="cron-edit" title="改执行时间" primary={{ label: '提交', disabled: busy || !valid, onPress: () => onSubmit(cron.trim().split(/ +/).join(' ')) }}>
+  return <ScheduleModal visible={!!value} onClose={onClose} testID="cron-edit" title={t('schedules.cron.title')} primary={{ label: t('schedules.cron.submit'), disabled: busy || !valid, onPress: () => onSubmit(cron.trim().split(/ +/).join(' ')) }}>
       <ScrollView contentContainerStyle={s.form} keyboardShouldPersistTaps="handled">
         <Text style={s.meta}>{value?.node.alias} · {value?.schedule.name}</Text>
-        <Text style={[s.meta, { marginBottom: spacing.md }]}>当前：{value?.schedule.frequency}</Text>
-        <Label text="新的五段 cron（分 时 日 月 周）">
+        <Text style={[s.meta, { marginBottom: spacing.md }]}>{t('schedules.cron.current', { frequency: value?.schedule.frequency ?? '' })}</Text>
+        <Label text={t('schedules.cron.fieldLabel')}>
           <TextInput style={s.input} autoCapitalize="none" autoCorrect={false} value={cron} onChangeText={setCron} placeholder="*/30 * * * *" placeholderTextColor={colors.textMuted} />
         </Label>
-        {cron && !valid ? <Text style={s.error}>需要五段，只能含数字和 * / , -（不含命令）。</Text> : null}
-        <Text style={s.muted}>提交后生成编辑意向，由节点自行应用；只改时间与启停，绝不下发命令。</Text>
+        {cron && !valid ? <Text style={s.error}>{t('schedules.cron.invalid')}</Text> : null}
+        <Text style={s.muted}>{t('schedules.cron.hint')}</Text>
       </ScrollView>
   </ScheduleModal>;
 }
@@ -1003,6 +1011,7 @@ function ScheduleFilterBar({ testID, query, onQuery, placeholder, nodeLabel, nod
   onOpenNode: () => void;
   onClearNode: () => void;
 }) {
+  const { t } = useTranslation();
   const s = useLocalStyles();
   return (
     <View style={s.filterBar}>
@@ -1021,7 +1030,7 @@ function ScheduleFilterBar({ testID, query, onQuery, placeholder, nodeLabel, nod
           testID={`${testID}-input`}
         />
         {query ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="清除搜索" onPress={() => onQuery('')} hitSlop={8} testID={`${testID}-clear`}>
+          <Pressable accessibilityRole="button" accessibilityLabel={t('schedules.filter.clearSearch')} onPress={() => onQuery('')} hitSlop={8} testID={`${testID}-clear`}>
             <Ionicons name="close-circle" size={16} color={colors.textMuted} />
           </Pressable>
         ) : null}
@@ -1031,15 +1040,15 @@ function ScheduleFilterBar({ testID, query, onQuery, placeholder, nodeLabel, nod
           style={s.nodeButtonMain}
           onPress={onOpenNode}
           accessibilityRole="button"
-          accessibilityLabel={nodeSelected ? `节点 ${nodeLabel}` : '按节点筛选'}
+          accessibilityLabel={nodeSelected ? t('schedules.filter.nodeA11y', { label: nodeLabel }) : t('schedules.filter.byNodeA11y')}
           accessibilityState={{ selected: nodeSelected }}
           testID={`${testID}-node`}
         >
-          <Text style={s.nodeButtonLabel} numberOfLines={1}>{nodeSelected ? nodeLabel : '全部 agent'}</Text>
+          <Text style={s.nodeButtonLabel} numberOfLines={1}>{nodeSelected ? nodeLabel : t('schedules.filter.allAgents')}</Text>
           {nodeSelected ? null : <Ionicons name="chevron-down" size={14} color={colors.textMuted} />}
         </Pressable>
         {nodeSelected ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="清除节点筛选" onPress={onClearNode} hitSlop={8} testID={`${testID}-node-clear`}>
+          <Pressable accessibilityRole="button" accessibilityLabel={t('schedules.filter.clearNode')} onPress={onClearNode} hitSlop={8} testID={`${testID}-node-clear`}>
             <Ionicons name="close-circle" size={16} color={colors.textMuted} />
           </Pressable>
         ) : null}
@@ -1056,6 +1065,7 @@ function NodeFilterSheet({ visible, options, selectedId, allCount, onSelect, onC
   onSelect: (id: string) => void;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const s = useLocalStyles();
   const [query, setQuery] = useState('');
   useEffect(() => { if (visible) setQuery(''); }, [visible]);
@@ -1071,29 +1081,29 @@ function NodeFilterSheet({ visible, options, selectedId, allCount, onSelect, onC
     },
   } : {};
   return (
-    <ScheduleModal visible={visible} onClose={onClose} sheet compact testID="schedule-node-picker" title="筛选节点">
+    <ScheduleModal visible={visible} onClose={onClose} sheet compact testID="schedule-node-picker" title={t('schedules.nodePicker.title')}>
       <View style={s.pickerBody}>
         <View style={s.pickerSearchWrap}>
           <View style={s.pickerHelper}>
-            <Text style={s.pickerHint}>选择 agent，查看对应计划</Text>
-            <Text style={s.pickerHint}>{options.length} 个 agent</Text>
+            <Text style={s.pickerHint}>{t('schedules.nodePicker.hint')}</Text>
+            <Text style={s.pickerHint}>{t('schedules.nodePicker.count', { count: options.length })}</Text>
           </View>
           <View style={s.pickerSearchField}>
             <Ionicons name="search-outline" size={16} color={colors.textMuted} />
             <TextInput
               value={query}
               onChangeText={setQuery}
-              placeholder="搜索名称或拼音"
+              placeholder={t('schedules.nodePicker.searchPlaceholder')}
               placeholderTextColor={colors.textMuted}
               autoCapitalize="none"
               autoCorrect={false}
-              accessibilityLabel="搜索 agent"
+              accessibilityLabel={t('schedules.nodePicker.searchA11y')}
               style={[s.searchInput, { outlineStyle: 'none' } as object]}
               testID="schedule-node-picker-search"
             />
             {query ? <Pressable
               accessibilityRole="button"
-              accessibilityLabel="清除节点搜索"
+              accessibilityLabel={t('schedules.nodePicker.clearSearchA11y')}
               testID="schedule-node-picker-search-clear"
               onPress={() => setQuery('')}
               style={({ hovered, pressed }: any) => [s.pickerClear, (hovered || pressed) && s.pickerRowHover]}
@@ -1107,21 +1117,21 @@ function NodeFilterSheet({ visible, options, selectedId, allCount, onSelect, onC
             accessibilityState={{ selected: !selectedId, checked: !selectedId }}
             aria-checked={!selectedId}
             {...keyboardSelect('')}
-            accessibilityLabel={`全部 agent，${allCount} 个计划`}
+            accessibilityLabel={t('schedules.nodePicker.allA11y', { count: allCount })}
             onPress={() => onSelect('')}
             style={({ hovered, pressed }: any) => [s.pickerRow, (hovered || pressed) && s.pickerRowHover, !selectedId && s.pickerRowOn]}
           >
             <View style={s.pickerAllIcon}><Ionicons name="layers-outline" size={18} color={!selectedId ? colors.accent : colors.textSecondary} /></View>
-            <Text style={s.pickerLabel} numberOfLines={1}>全部 agent</Text>
-            <Text style={[s.pickerCount, !selectedId && s.pickerCountOn]} accessibilityLabel={`${allCount} 个计划`}>{allCount}</Text>
+            <Text style={s.pickerLabel} numberOfLines={1}>{t('schedules.filter.allAgents')}</Text>
+            <Text style={[s.pickerCount, !selectedId && s.pickerCountOn]} accessibilityLabel={t('schedules.nodePicker.countA11y', { count: allCount })}>{allCount}</Text>
             {!selectedId ? <Ionicons name="checkmark" size={18} color={colors.accent} /> : <View style={s.pickerCheck} />}
           </Pressable>
         </View>
         <ScrollView style={s.pickerScroll} keyboardShouldPersistTaps="handled" contentContainerStyle={s.pickerList}>
           {shown.length === 0 ? <View style={s.pickerEmpty}>
             <Ionicons name="search-outline" size={24} color={colors.textMuted} />
-            <Text style={s.pickerEmptyTitle}>{query.trim() ? '没有匹配的 agent' : '暂无可筛选的 agent'}</Text>
-            <Text style={s.pickerEmptyHint}>{query.trim() ? '试试其他名称或拼音，也可清除搜索。' : '还没有 agent，先新建一个。'}</Text>
+            <Text style={s.pickerEmptyTitle}>{query.trim() ? t('schedules.nodePicker.emptySearchTitle') : t('schedules.nodePicker.emptyTitle')}</Text>
+            <Text style={s.pickerEmptyHint}>{query.trim() ? t('schedules.nodePicker.emptySearchHint') : t('schedules.nodePicker.emptyHint')}</Text>
           </View> : shown.map(option => {
             const selected = option.id === selectedId;
             const duplicate = (labelCounts.get(option.label) ?? 0) > 1;
@@ -1133,7 +1143,11 @@ function NodeFilterSheet({ visible, options, selectedId, allCount, onSelect, onC
                 accessibilityState={{ selected, checked: selected }}
                 aria-checked={selected}
                 {...keyboardSelect(option.id)}
-                accessibilityLabel={`${option.label}${duplicate ? `，${option.id}` : ''}，${option.count} 个计划`}
+                accessibilityLabel={t('schedules.nodePicker.optionA11y', {
+                  label: option.label,
+                  dup: duplicate ? t('schedules.nodePicker.optionDup', { id: option.id }) : '',
+                  count: option.count,
+                })}
                 onPress={() => onSelect(option.id)}
                 style={({ hovered, pressed }: any) => [s.pickerRow, (hovered || pressed) && s.pickerRowHover, selected && s.pickerRowOn]}
               >
@@ -1142,7 +1156,7 @@ function NodeFilterSheet({ visible, options, selectedId, allCount, onSelect, onC
                   <Text style={[s.pickerLabel, selected && s.pickerLabelOn]} numberOfLines={1}>{option.label}</Text>
                   {duplicate ? <Text style={s.pickerNodeId} numberOfLines={1}>{option.id}</Text> : null}
                 </View>
-                <Text style={[s.pickerCount, selected && s.pickerCountOn]} accessibilityLabel={`${option.count} 个计划`}>{option.count}</Text>
+                <Text style={[s.pickerCount, selected && s.pickerCountOn]} accessibilityLabel={t('schedules.nodePicker.countA11y', { count: option.count })}>{option.count}</Text>
                 {selected ? <Ionicons name="checkmark" size={18} color={colors.accent} /> : <View style={s.pickerCheck} />}
               </Pressable>
             );
@@ -1154,18 +1168,19 @@ function NodeFilterSheet({ visible, options, selectedId, allCount, onSelect, onC
 }
 
 function IntentsModal({ value, onClose }: { value: { title: string; edits: HubExternalScheduleEditIntent[] } | null; onClose: () => void }) {
+  const { t } = useTranslation();
   const s = useMemo(makeStyles, [value]);
-  return <ScheduleModal visible={!!value} onClose={onClose} testID="intents" title={value?.title || '意向记录'}>
+  return <ScheduleModal visible={!!value} onClose={onClose} testID="intents" title={value?.title || t('schedules.external.intents')}>
       <ScrollView contentContainerStyle={s.form}>
         {value?.edits.length ? value.edits.map(edit => (
           <View key={edit.intent_id} style={s.run}>
             <View style={{ flex: 1 }}>
-              <Text style={s.cardTitle}>{edit.schedule_id} · {INTENT_STATUS_LABEL[edit.status] || edit.status}</Text>
+              <Text style={s.cardTitle}>{edit.schedule_id} · {intentStatusLabel(edit.status)}</Text>
               <Text style={s.meta}>{describeIntentPatch(edit.patch)}</Text>
               <Text style={s.meta}>{fmt(edit.created_at)}{edit.error_code ? ` · ${edit.error_code}` : ''}</Text>
             </View>
           </View>
-        )) : <Text style={s.muted}>还没有编辑意向</Text>}
+        )) : <Text style={s.muted}>{t('schedules.external.noIntents')}</Text>}
       </ScrollView>
   </ScheduleModal>;
 }

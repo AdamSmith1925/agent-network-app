@@ -16,6 +16,8 @@ import type { HubScheduledRun, HubTask } from './api';
 import { mimeFromName } from './attach-download';
 import { isPlayableAudio } from './attachment-audio-model';
 import { parseAttachmentRefs, parseMetaReplyAttachmentRefs } from './attachment-display';
+import { t } from './i18n';
+import './i18n-schedules';
 import type { StatusTone } from './scheduled-view-model';
 import { parseHubTime } from './time';
 
@@ -41,34 +43,34 @@ export const runIsOpen = (run: Pick<HubScheduledRun, 'status' | 'task_id'>): boo
 export function runDisplay(run: Pick<HubScheduledRun, 'status'>, task?: Pick<HubTask, 'status'> | null): RunDisplay {
   const status = run.status === 'delivered' || run.status === 'queued' ? (task?.status && RUN_TERMINAL.has(task.status) ? task.status : run.status) : run.status;
   switch (status) {
-    case 'replied': return { kind: 'done', label: '已完成', tone: 'running' };
+    case 'replied': return { kind: 'done', label: t('schedules.runStatus.done'), tone: 'running' };
     case 'failed':
     case 'cancelled':
-    case 'expired': return { kind: 'failed', label: '失败', tone: 'failed' };
-    case 'skipped': return { kind: 'skipped', label: '已跳过', tone: 'rest' };
-    case 'claiming': return { kind: 'pending', label: '处理中', tone: 'blocked' };
-    case 'queued': return { kind: 'queued', label: '排队中 · 节点离线', tone: 'blocked' };
+    case 'expired': return { kind: 'failed', label: t('schedules.runStatus.failed'), tone: 'failed' };
+    case 'skipped': return { kind: 'skipped', label: t('schedules.runStatus.skipped'), tone: 'rest' };
+    case 'claiming': return { kind: 'pending', label: t('schedules.runStatus.pending'), tone: 'blocked' };
+    case 'queued': return { kind: 'queued', label: t('schedules.runStatus.queued'), tone: 'blocked' };
     case 'delivered':
       return task?.status && TASK_RUNNING.has(task.status)
-        ? { kind: 'running', label: '执行中', tone: 'blocked' }
-        : { kind: 'delivered', label: '已送达', tone: 'blocked' };
-    default: return { kind: 'unknown', label: status || '未知', tone: 'rest' };
+        ? { kind: 'running', label: t('schedules.runStatus.running'), tone: 'blocked' }
+        : { kind: 'delivered', label: t('schedules.runStatus.delivered'), tone: 'blocked' };
+    default: return { kind: 'unknown', label: status || t('schedules.runStatus.unknown'), tone: 'rest' };
   }
 }
 
-const RUN_FAILURE_TEXT: Record<string, string> = {
-  previous_run_active: '上一次还没结束,这次跳过',
-  target_node_not_found: '节点已不存在',
-  target_not_active: '节点不可用',
-  task_failed: '节点执行出错',
-  task_cancelled: '任务被取消',
-  task_expired: '任务过期,节点 24 小时内没有回复',
-};
+const RUN_FAILURE_CODES = new Set([
+  'previous_run_active',
+  'target_node_not_found',
+  'target_not_active',
+  'task_failed',
+  'task_cancelled',
+  'task_expired',
+]);
 
-/** 失败/跳过的原因:中文说明 + 原始代码(代码留着,方便对照 Hub 日志)。没有原因返回 ''。 */
+/** 失败/跳过的原因:当前语言说明 + 原始代码(代码留着,方便对照 Hub 日志)。没有原因返回 ''。 */
 export function runFailureText(run: Pick<HubScheduledRun, 'error_code' | 'error_message'>, task?: Pick<HubTask, 'status'> | null): string {
   const code = run.error_code || (task?.status && task.status !== 'replied' && RUN_TERMINAL.has(task.status) ? `task_${task.status}` : '');
-  const known = code ? RUN_FAILURE_TEXT[code] : undefined;
+  const known = code && RUN_FAILURE_CODES.has(code) ? t(`schedules.runFailure.${code}`) : undefined;
   const parts = [known ? `${known}(${code})` : code, run.error_message ?? ''].filter(Boolean);
   return parts.join(' · ');
 }
@@ -89,21 +91,21 @@ export function runDurationMs(run: Pick<HubScheduledRun, 'created_at' | 'schedul
 export function formatRunDuration(ms: number | null): string {
   if (ms === null) return '';
   const s = Math.floor(ms / 1000);
-  if (s < 1) return '不到 1 秒';
-  if (s < 60) return `${s} 秒`;
+  if (s < 1) return t('schedules.duration.underSecond');
+  if (s < 60) return t('schedules.duration.seconds', { s });
   const m = Math.floor(s / 60);
-  if (m < 60) return s % 60 ? `${m} 分 ${s % 60} 秒` : `${m} 分钟`;
+  if (m < 60) return s % 60 ? t('schedules.duration.minutesSeconds', { m, s: s % 60 }) : t('schedules.duration.minutes', { m });
   const h = Math.floor(m / 60);
-  if (h < 24) return m % 60 ? `${h} 小时 ${m % 60} 分` : `${h} 小时`;
+  if (h < 24) return m % 60 ? t('schedules.duration.hoursMinutes', { h, m: m % 60 }) : t('schedules.duration.hours', { h });
   const d = Math.floor(h / 24);
-  return h % 24 ? `${d} 天 ${h % 24} 小时` : `${d} 天`;
+  return h % 24 ? t('schedules.duration.daysHours', { d, h: h % 24 }) : t('schedules.duration.days', { d });
 }
 
 /** 行上的用时文案:只有真派出去了(有 task)的执行才谈得上「用时」,跳过/派发失败不画。 */
 export function runDurationText(run: Pick<HubScheduledRun, 'task_id' | 'created_at' | 'scheduled_for' | 'completed_at'>, task?: Pick<HubTask, 'completed_at'> | null): string {
   if (!run.task_id) return '';
   const text = formatRunDuration(runDurationMs(run, task));
-  return text ? `用时 ${text}` : '';
+  return text ? t('schedules.duration.prefix', { text }) : '';
 }
 
 export interface RunAttachment {

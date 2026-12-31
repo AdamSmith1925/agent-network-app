@@ -8,13 +8,15 @@
 // 纯逻辑,不 import react-native(node-schedules.test.ts 直接测)。
 
 import type { HubExternalSchedule, HubExternalScheduleEditIntent, HubNodeExternalSchedules, HubScheduledRun, HubScheduledTask, HubTask } from './api';
+import { t } from './i18n';
+import './i18n-schedules';
 import { runDisplay } from './schedule-run-result';
 import {
-  EXTERNAL_KIND_LABEL,
-  INTENT_STATUS_LABEL,
   describeSchedule,
+  externalKindLabel,
   formatAbsolute,
   formatRelative,
+  intentStatusLabel,
   scheduleStatusMeta,
   sortSchedules,
   type StatusTone,
@@ -23,6 +25,10 @@ import {
 export type NodeScheduleSource = 'hub' | 'node';
 
 export const NODE_SCHEDULE_SOURCE_LABEL: Record<NodeScheduleSource, string> = { hub: 'ANet 定时', node: '机器上的定时' };
+
+export function nodeScheduleSourceLabel(source: NodeScheduleSource): string {
+  return source === 'hub' ? t('schedules.tab.hub') : t('schedules.tab.node');
+}
 
 /** 节点页 → 定时任务页:要落在哪一条上(或直接打开新建表单)。seq 让同一条连点两次也会再生效。 */
 export type ScheduleOpenRequest =
@@ -73,25 +79,19 @@ export function hubLastResult(run: Pick<HubScheduledRun, 'status'> | null | unde
   return { label: d.label, tone: d.tone };
 }
 
-const EXTERNAL_RESULT: Record<HubExternalSchedule['last_status'], { label: string; tone: StatusTone } | null> = {
-  success: { label: '已完成', tone: 'running' },
-  failed: { label: '失败', tone: 'failed' },
-  running: { label: '执行中', tone: 'blocked' },
-  unknown: null,
-};
-
 /** 节点计划的上次结果。unknown 但确实跑过 → 「未知」(中性色);从没跑过 → null。 */
 export function externalLastResult(sch: Pick<HubExternalSchedule, 'last_status' | 'last_run_at'>): { label: string; tone: StatusTone } | null {
-  const mapped = EXTERNAL_RESULT[sch.last_status];
-  if (mapped) return mapped;
-  return sch.last_run_at ? { label: '未知', tone: 'rest' } : null;
+  if (sch.last_status === 'success') return { label: t('schedules.runStatus.done'), tone: 'running' };
+  if (sch.last_status === 'failed') return { label: t('schedules.runStatus.failed'), tone: 'failed' };
+  if (sch.last_status === 'running') return { label: t('schedules.runStatus.running'), tone: 'blocked' };
+  return sch.last_run_at ? { label: t('schedules.status.unknown'), tone: 'rest' } : null;
 }
 
 /** Hub 计划的开关:与定时任务页同一个 PATCH(status active ↔ paused);已结束的计划置灰。 */
 export function hubToggle(row: Pick<HubScheduledTask, 'status'>): NodeScheduleToggle {
   if (row.status === 'active') return { value: true, disabled: false, hint: null };
   if (row.status === 'paused') return { value: false, disabled: false, hint: null };
-  return { value: false, disabled: true, hint: `${scheduleStatusMeta(row.status).label},不会再执行` };
+  return { value: false, disabled: true, hint: t('schedules.node.endedHint', { status: scheduleStatusMeta(row.status).label }) };
 }
 
 export const NODE_PLAN_READ_ONLY_HINT = '只读:只有 agent-node 托管的 cron 条目能在 app 里启停';
@@ -109,31 +109,38 @@ export function nodePlanToggle(
   ownerDenied = false,
 ): NodeScheduleToggle {
   const editable = sch.editable === true && sch.kind === 'cron' && typeof sch.revision === 'number';
-  if (!editable) return { value: sch.enabled, disabled: true, hint: NODE_PLAN_READ_ONLY_HINT };
-  if (ownerDenied) return { value: sch.enabled, disabled: true, hint: NODE_PLAN_OWNER_HINT };
+  if (!editable) return { value: sch.enabled, disabled: true, hint: t('schedules.node.readOnlyHint') };
+  if (ownerDenied) return { value: sch.enabled, disabled: true, hint: t('schedules.node.ownerHint') };
   const open = openIntents[`${nodeId}:${sch.id}`];
   if (open) {
     const want = open.patch.enabled ?? sch.enabled;
-    return { value: want, disabled: true, hint: `意向在途(${INTENT_STATUS_LABEL[open.status] ?? open.status}):等节点应用${open.patch.enabled === undefined ? '' : `「${want ? '启用' : '停用'}」`}` };
+    const target = open.patch.enabled === undefined
+      ? ''
+      : t('schedules.external.intentTargetWrap', { action: want ? t('schedules.external.enableAction') : t('schedules.external.disableAction') });
+    return {
+      value: want,
+      disabled: true,
+      hint: t('schedules.external.intentInFlightNode', { status: intentStatusLabel(open.status), target }),
+    };
   }
   return { value: sch.enabled, disabled: false, hint: null };
 }
 
 function hubNext(row: Pick<HubScheduledTask, 'status' | 'next_run_at'>, nowMs: number): string {
-  if (row.status === 'paused') return '已暂停';
+  if (row.status === 'paused') return t('schedules.status.paused');
   if (row.status !== 'active') return scheduleStatusMeta(row.status).label;
   const rel = formatRelative(row.next_run_at, nowMs);
-  if (!rel) return '暂无下次';
+  if (!rel) return t('schedules.when.nextNone');
   const abs = formatAbsolute(row.next_run_at, nowMs);
-  return rel === abs ? `下次 ${abs}` : `下次 ${rel} · ${abs}`;
+  return rel === abs ? t('schedules.when.next', { value: abs }) : t('schedules.when.nextRelAbs', { rel, abs });
 }
 
 function externalNext(sch: Pick<HubExternalSchedule, 'enabled' | 'next_run_at'>, nowMs: number): string {
-  if (!sch.enabled) return '已停用';
+  if (!sch.enabled) return t('schedules.external.disabledStatus');
   const abs = formatAbsolute(sch.next_run_at, nowMs);
-  if (!abs) return '暂无下次';
+  if (!abs) return t('schedules.when.nextNone');
   const rel = formatRelative(sch.next_run_at, nowMs);
-  return rel === abs ? `下次 ${abs}` : `下次 ${rel} · ${abs}`;
+  return rel === abs ? t('schedules.when.next', { value: abs }) : t('schedules.when.nextRelAbs', { rel, abs });
 }
 
 export interface NodeScheduleInput {
@@ -160,7 +167,7 @@ export function nodeScheduleRows(input: NodeScheduleInput): NodeScheduleRow[] {
     return {
       key: `hub:${row.schedule_id}`,
       source: 'hub',
-      sourceLabel: NODE_SCHEDULE_SOURCE_LABEL.hub,
+      sourceLabel: nodeScheduleSourceLabel('hub'),
       scheduleId: row.schedule_id,
       name: row.name,
       frequency: describeSchedule(row.schedule, row.timezone, input.deviceTimezone, nowMs),
@@ -175,10 +182,10 @@ export function nodeScheduleRows(input: NodeScheduleInput): NodeScheduleRow[] {
     .map((sch): NodeScheduleRow => ({
       key: `node:${sch.id}`,
       source: 'node',
-      sourceLabel: NODE_SCHEDULE_SOURCE_LABEL.node,
+      sourceLabel: nodeScheduleSourceLabel('node'),
       scheduleId: sch.id,
       name: sch.name,
-      frequency: `${EXTERNAL_KIND_LABEL[sch.kind] ?? sch.kind} · ${sch.frequency}`,
+      frequency: `${externalKindLabel(sch.kind)} · ${sch.frequency}`,
       next: externalNext(sch, nowMs),
       last: externalLastResult(sch),
       toggle: nodePlanToggle(sch, nodeId, input.openIntents ?? {}, input.ownerDenied),

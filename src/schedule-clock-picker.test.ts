@@ -25,7 +25,7 @@ check('the editor imports the clock picker', /import ScheduleClockPicker from '\
 check('daily/weekly render the picker', /kind === 'daily' \|\| kind === 'weekly'[\s\S]{0,200}ScheduleClockPicker/.test(editor));
 check('the old clock TextInput is gone', !/<Label text="时间"><TextInput[^>]*value=\{clock\}/.test(editor));
 check('the picker is given the clock state and setter', /<ScheduleClockPicker value=\{clock\} onChange=\{setClock\}/.test(editor));
-check('the picker has an accessible field', /accessibilityLabel="选择时间"/.test(picker));
+check('the picker has an accessible field', /accessibilityLabel=\{t\('schedules\.clock\.pickTime'\)\}/.test(picker));
 check('the picker offers hours and minutes', picker.includes('hourOptions()') && picker.includes('minuteOptions()'));
 check('the picker offers common times', picker.includes('CLOCK_SHORTCUTS'));
 check('the picker commits "HH:mm"', picker.includes('onChange(formatClock(draft))') && formatClock({ hh: 9, mm: 5 }) === '09:05');

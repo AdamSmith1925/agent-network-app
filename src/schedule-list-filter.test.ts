@@ -1,6 +1,7 @@
 // 定时任务列表的搜索 + 节点筛选(Hub 计划 / 节点计划)。ck 风格,scripts/run-tests.mjs 直接跑。
 import { readFileSync } from 'node:fs';
 import type { HubExternalSchedule, HubNodeExternalSchedules, HubScheduledTask } from './api';
+import { setLanguagePreference } from './i18n';
 import {
   countByStatus,
   emptyStateFor,
@@ -36,6 +37,8 @@ const mk = (over: Partial<HubScheduledTask>): HubScheduledTask => ({
   timezone: 'Asia/Shanghai', misfire_policy: 'skip', status: 'active', next_run_at: null, last_run_at: null, revision: 1,
   ...over,
 });
+
+setLanguagePreference('zh');
 
 const ext = (over: Partial<HubExternalSchedule> = {}): HubExternalSchedule => ({
   id: 'cron_a', name: '备份', kind: 'cron', frequency: '0 3 * * *', last_run_at: null, last_status: 'unknown',
@@ -205,9 +208,9 @@ ck('滤空不提供新建', !emptyStateFor('all', 0, true).showCreate);
   const screen = readFileSync(new URL('./ScheduledTasksScreen.tsx', import.meta.url), 'utf8');
   const has = (label: string, needle: string) => ck(`wiring: ${label}`, screen.includes(needle), needle);
   has('Hub 搜索框', 'testID="schedule-search"');
-  has('Hub 按标题或内容搜', 'placeholder="搜索任务标题或内容"');
+  has('Hub 按标题或内容搜', "placeholder={t('schedules.search.hubPlaceholder')}");
   has('节点计划搜索框', 'testID="external-schedule-search"');
-  has('节点计划按名称或频率搜', 'placeholder="搜索计划名称或频率"');
+  has('节点计划按名称或频率搜', "placeholder={t('schedules.search.nodePlaceholder')}");
   ck('两个 tab 各一块筛选条', screen.split('<ScheduleFilterBar').length - 1 === 2);
   has('Hub 先收窄再按状态排', 'schedulesInScope(items, hubScope)');
   has('Hub 列表仍走原来的状态排序', 'visibleSchedules(hubScoped, filter)');
@@ -215,9 +218,9 @@ ck('滤空不提供新建', !emptyStateFor('all', 0, true).showCreate);
   has('状态计数来自收窄后的列表', 'countByStatus(hubScoped)');
   has('节点计划走启用态和节点', 'filterExternalNodes(external, { ...extTextScope, enabled: extEnabled })');
   has('节点计划的状态 chip', 'externalEnabledChips(extMatching, extEnabled)');
-  has('节点按钮写全部 agent', "'全部 agent'");
-  has('清除搜索', 'accessibilityLabel="清除搜索"');
-  has('清除节点', 'accessibilityLabel="清除节点筛选"');
+  has('节点按钮写全部 agent', "t('schedules.filter.allAgents')");
+  has('清除搜索', "accessibilityLabel={t('schedules.filter.clearSearch')}");
+  has('清除节点', "accessibilityLabel={t('schedules.filter.clearNode')}");
   has('节点选择器用拼音', 'filterNodeOptions(options, query, pinyinMatch)');
   has('窄屏换行', "flexWrap: 'wrap'");
   has('搜索框用输入底色', 'backgroundColor: colors.inputBg');
@@ -229,5 +232,11 @@ ck('滤空不提供新建', !emptyStateFor('all', 0, true).showCreate);
   has('从节点页落进来时清掉 Hub 搜索', "setHubQuery('');");
   has('节点计划落点清掉启用态筛选', "setExtEnabled('all')");
 }
+
+setLanguagePreference('en');
+eq('en: node filter default label', nodeFilterLabel([], ''), 'All agents');
+eq('en: external enabled chips', externalEnabledChips([ext({ enabled: true }), ext({ enabled: false })], 'enabled').map(c => `${c.label}:${c.count}`), ['All:2', 'Enabled:1', 'Disabled:1']);
+eq('en: external empty narrowed', externalEmptyState(2, true).title, 'No matching host schedules');
+setLanguagePreference('system');
 
 console.log(`schedule list filter: ${passed} checks passed`);

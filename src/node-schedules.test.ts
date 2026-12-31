@@ -4,6 +4,7 @@ import { readFileSync as readRaw } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, sep } from 'node:path';
 import type { HubExternalSchedule, HubExternalScheduleEditIntent, HubNodeExternalSchedules, HubScheduledRun, HubScheduledTask } from './api';
+import { setLanguagePreference } from './i18n';
 import {
   NODE_PLAN_OWNER_HINT,
   NODE_PLAN_READ_ONLY_HINT,
@@ -27,6 +28,7 @@ const eq = (label: string, actual: unknown, expected: unknown) =>
   ck(label, JSON.stringify(actual) === JSON.stringify(expected), { actual, expected });
 
 // 占位 id / alias,不用任何真实节点名。
+setLanguagePreference('zh');
 const ME = 'node_fixture_a';
 const OTHER = 'node_fixture_b';
 const NOW = Date.parse('2026-09-27T04:00:00.000Z');
@@ -170,5 +172,20 @@ has('screen: hub focus switches the filter to the row\'s status', screen, 'if (r
 ck('app: every node page that can navigate wires onOpenScheduled',
   app.split("onOpenScheduled={open => setScreen({ name: 'scheduled', open, back: screen })}").length - 1 === 9);
 has('app: back from a node-page jump returns to that node page', app, "if (screen.name === 'scheduled' && screen.back) {");
+
+// ── English i18n verification ──────────────────────────────────────────
+setLanguagePreference('en');
+{
+  const enRows = nodeScheduleRows({ nodeId: ME, hub: hubAll, external: externalAll, nowMs: NOW, deviceTimezone: 'Asia/Shanghai' });
+  eq('en: source labels', enRows.map(r => r.sourceLabel), ['ANet schedules', 'ANet schedules', 'Host schedules', 'Host schedules']);
+  eq('en: frequency', enRows[0].frequency, 'Daily 09:00');
+  ck('en: next relative + absolute', enRows[0].next.startsWith('Next in 2 hr · '), enRows[0].next);
+  eq('en: disabled external next', enRows[3].next, 'Disabled');
+  eq('en: hub ended hint', hubToggle({ status: 'completed' }).hint, 'Completed, will not run again');
+  ck('en: read-only hint in English', /Read-only/i.test(enRows[3].toggle.hint ?? ''));
+  ck('en: owner hint in English', /node owner/i.test(nodePlanToggle(ext({ editable: true, revision: 3 }), ME, {}, true).hint ?? ''));
+  ck('en: pending intent hint in English', /Edit pending \(Pending pickup\)/.test(nodePlanToggle(ext({ id: 'cron_b', editable: true, revision: 3 }), ME, { [`${ME}:cron_b`]: intent({}) }).hint ?? ''));
+}
+setLanguagePreference('system');
 
 console.log(`node schedules: ${passed} checks passed`);

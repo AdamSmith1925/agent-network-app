@@ -5,6 +5,8 @@
 // 纯函数,屏幕只负责摆放 —— 这样筛选/计数/排序/中文文案/相对时间都能脱离设备测。
 
 import type { HubExternalSchedule, HubExternalScheduleEditIntent, HubMisfirePolicy, HubNodeExternalSchedules, HubScheduledRun, HubScheduledTask, HubScheduleSpec } from './api';
+import { currentLanguage, t } from './i18n';
+import './i18n-schedules';
 import { parseHubTime } from './time';
 
 export type ScheduleStatus = HubScheduledTask['status'];
@@ -17,39 +19,43 @@ export const DEFAULT_SCHEDULE_FILTER: ScheduleFilter = 'active';
 
 export type StatusTone = 'running' | 'blocked' | 'rest' | 'failed';
 
-const STATUS_META: Record<ScheduleStatus, { label: string; tone: StatusTone }> = {
-  active: { label: '进行中', tone: 'running' },
-  paused: { label: '已暂停', tone: 'blocked' },
-  completed: { label: '已完成', tone: 'rest' },
-  cancelled: { label: '已取消', tone: 'rest' },
+const STATUS_TONE: Record<ScheduleStatus, StatusTone> = {
+  active: 'running',
+  paused: 'blocked',
+  completed: 'rest',
+  cancelled: 'rest',
 };
 
-/** 计划状态 → 中文 + 语义色。不认识的状态原样显示、用中性色 —— 不往「正常」那边兜。 */
+/** 计划状态 → 当前语言文案 + 语义色。不认识的状态原样显示、用中性色 —— 不往「正常」那边兜。 */
 export function scheduleStatusMeta(status: string): { label: string; tone: StatusTone } {
-  return (STATUS_META as Record<string, { label: string; tone: StatusTone }>)[status] ?? { label: status || '未知', tone: 'rest' };
+  if (status in STATUS_TONE) {
+    return { label: t(`schedules.status.${status}`), tone: STATUS_TONE[status as ScheduleStatus] };
+  }
+  return { label: status || t('schedules.status.unknown'), tone: 'rest' };
 }
 
-const RUN_STATUS_META: Record<string, { label: string; tone: StatusTone }> = {
-  delivered: { label: '已送达', tone: 'running' },
-  queued: { label: '排队中 · 节点离线', tone: 'blocked' },
-  pending: { label: '处理中', tone: 'blocked' },
-  skipped: { label: '已跳过', tone: 'rest' },
-  failed: { label: '失败', tone: 'failed' },
+const RUN_STATUS_TONE: Record<string, StatusTone> = {
+  delivered: 'running',
+  queued: 'blocked',
+  pending: 'blocked',
+  skipped: 'rest',
+  failed: 'failed',
 };
 
-/** 执行记录状态(Hub scheduled_task_runs.status)→ 中文。未知值原样、中性色。 */
+/** 执行记录状态(Hub scheduled_task_runs.status)→ 当前语言文案。未知值原样、中性色。 */
 export function runStatusMeta(status: string): { label: string; tone: StatusTone } {
-  return RUN_STATUS_META[status] ?? { label: status || '未知', tone: 'rest' };
+  if (status in RUN_STATUS_TONE) {
+    return { label: t(`schedules.runStatus.${status}`), tone: RUN_STATUS_TONE[status] };
+  }
+  return { label: status || t('schedules.runStatus.unknown'), tone: 'rest' };
 }
 
-const RUN_ERROR_TEXT: Record<string, string> = {
-  previous_run_active: '上一次还没结束',
-  target_node_not_found: '节点已不存在',
-  target_not_active: '节点不可用',
-};
+const RUN_ERROR_CODES = new Set(['previous_run_active', 'target_node_not_found', 'target_not_active']);
 
 export const runErrorText = (run: Pick<HubScheduledRun, 'error_code' | 'error_message'>): string =>
-  run.error_code ? (RUN_ERROR_TEXT[run.error_code] ?? run.error_code) : (run.error_message ?? '');
+  run.error_code
+    ? (RUN_ERROR_CODES.has(run.error_code) ? t(`schedules.runError.${run.error_code}`) : run.error_code)
+    : (run.error_message ?? '');
 
 export function countByStatus(items: readonly Pick<HubScheduledTask, 'status'>[]): Record<ScheduleStatus, number> {
   const counts: Record<ScheduleStatus, number> = { active: 0, paused: 0, completed: 0, cancelled: 0 };
@@ -96,7 +102,7 @@ export function visibleSchedules<T extends HubScheduledTask>(items: readonly T[]
     .map(x => x.item);
 }
 
-// ── 节点计划(RFC-036)的中文 —— 定时任务页和节点页「定时任务」分区共用 ──────────
+// ── 节点计划(RFC-036)的双语文案 —— 定时任务页和节点页「定时任务」分区共用 ──────────
 
 export const EXTERNAL_KIND_LABEL: Record<HubExternalSchedule['kind'], string> = {
   cron: 'crontab', systemd: 'systemd', tmux: 'tmux', playwright: 'playwright', custom: '自定义',
@@ -108,66 +114,98 @@ export const INTENT_STATUS_LABEL: Record<HubExternalScheduleEditIntent['status']
   pending: '待节点领取', delivered: '节点已领取', applied: '已应用', rejected: '被节点拒绝', expired: '已过期',
 };
 
-// ── 计划 → 中文 ────────────────────────────────────────────────────────
+export function externalKindLabel(kind: HubExternalSchedule['kind'] | string): string {
+  if (kind === 'custom') return t('schedules.external.kind.custom');
+  return (EXTERNAL_KIND_LABEL as Record<string, string>)[kind] ?? kind;
+}
 
-const WEEKDAY = ['日', '一', '二', '三', '四', '五', '六'];
+export function externalStatusLabel(status: HubExternalSchedule['last_status'] | string): string {
+  if (status in EXTERNAL_STATUS_LABEL) return t(`schedules.external.status.${status}`);
+  return status || t('schedules.status.unknown');
+}
+
+export function intentStatusLabel(status: HubExternalScheduleEditIntent['status'] | string): string {
+  if (status in INTENT_STATUS_LABEL) return t(`schedules.intentStatus.${status}`);
+  return status;
+}
+
+// ── 计划 → 当前语言描述 ────────────────────────────────────────────────────────
+
+const EN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-/** 固定间隔 → 「每 10 分钟」「每小时」「每 2 天」;除不尽的按最小单位说,不四舍五入。 */
+/** 固定间隔 → 「每 10 分钟」「每小时」「每 2 天」/ "Every 10 min";除不尽的按最小单位说,不四舍五入。 */
 export function describeInterval(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds <= 0) return '间隔未知';
-  const say = (n: number, unit: string, one: string) => (n === 1 ? one : `每 ${n} ${unit}`);
-  if (seconds % 604800 === 0) return say(seconds / 604800, '周', '每周');
-  if (seconds % 86400 === 0) return say(seconds / 86400, '天', '每天');
-  if (seconds % 3600 === 0) return say(seconds / 3600, '小时', '每小时');
-  if (seconds % 60 === 0) return say(seconds / 60, '分钟', '每分钟');
-  return say(seconds, '秒', '每秒');
+  if (!Number.isFinite(seconds) || seconds <= 0) return t('schedules.interval.unknown');
+  if (seconds % 604800 === 0) {
+    const n = seconds / 604800;
+    return n === 1 ? t('schedules.interval.everyWeek') : t('schedules.interval.everyNWeeks', { n });
+  }
+  if (seconds % 86400 === 0) {
+    const n = seconds / 86400;
+    return n === 1 ? t('schedules.interval.everyDay') : t('schedules.interval.everyNDays', { n });
+  }
+  if (seconds % 3600 === 0) {
+    const n = seconds / 3600;
+    return n === 1 ? t('schedules.interval.everyHour') : t('schedules.interval.everyNHours', { n });
+  }
+  if (seconds % 60 === 0) {
+    const n = seconds / 60;
+    return n === 1 ? t('schedules.interval.everyMinute') : t('schedules.interval.everyNMinutes', { n });
+  }
+  return seconds === 1 ? t('schedules.interval.everySecond') : t('schedules.interval.everyNSeconds', { n: seconds });
 }
 
-/** 每周几 → 「每天」「工作日」「周末」「每周一、三、五」。 */
+/** 每周几 → 「每天」「工作日」「周末」「每周一、三、五」/ "Every Mon, Wed, Fri"。 */
 export function describeWeekdays(days: readonly number[]): string {
   const set = [...new Set(days)].filter(d => d >= 0 && d <= 6).sort((a, b) => a - b);
-  if (set.length === 7) return '每天';
-  if (set.join() === '1,2,3,4,5') return '工作日';
-  if (set.join() === '0,6') return '周末';
-  // 按周一在前的中文习惯排:一 … 六、日
+  if (set.length === 7) return t('schedules.weekdays.everyday');
+  if (set.join() === '1,2,3,4,5') return t('schedules.weekdays.workdays');
+  if (set.join() === '0,6') return t('schedules.weekdays.weekend');
+  // 按周一在前的习惯排:一 … 六、日
   const mondayFirst = [...set.filter(d => d !== 0), ...set.filter(d => d === 0)];
-  return `每周${mondayFirst.map(d => WEEKDAY[d]).join('、')}`;
+  return t('schedules.weekdays.weekly', {
+    days: mondayFirst.map(d => t(`schedules.weekday.${d}`)).join(t('schedules.weekdays.sep')),
+  });
 }
 
-/** 绝对时间(设备本地):同年省略年份,「9月27日 09:00」。 */
+/** 绝对时间(设备本地):同年省略年份,中文「9月27日 09:00」,英文 "Sep 27, 09:00"。 */
 export function formatAbsolute(raw?: string | null, nowMs: number = Date.now()): string {
   const d = parseHubTime(raw ?? undefined);
   if (!d) return '';
   const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
   const sameYear = d.getFullYear() === new Date(nowMs).getFullYear();
+  if (currentLanguage() === 'en') {
+    const month = EN_MONTHS[d.getMonth()];
+    return sameYear ? `${month} ${d.getDate()}, ${hm}` : `${month} ${d.getDate()}, ${d.getFullYear()}, ${hm}`;
+  }
   return `${sameYear ? '' : `${d.getFullYear()}年`}${d.getMonth() + 1}月${d.getDate()}日 ${hm}`;
 }
 
 /**
- * 计划 → 自然中文。时区只有与设备时区不同时才附上(同一时区写出来是噪音;
+ * 计划 → 自然语言描述。时区只有与设备时区不同时才附上(同一时区写出来是噪音;
  * 不同时区不写会让「每天 09:00」被误读成本地 9 点)。
  */
 export function describeSchedule(spec: HubScheduleSpec, timezone: string, deviceTimezone?: string, nowMs: number = Date.now()): string {
   const tz = timezone && deviceTimezone && timezone !== deviceTimezone ? ` (${timezone})` : '';
-  if (spec.type === 'once') return `单次 · ${formatAbsolute(spec.run_at, nowMs) || spec.run_at}`;
+  if (spec.type === 'once') return t('schedules.describe.once', { time: formatAbsolute(spec.run_at, nowMs) || spec.run_at });
   if (spec.type === 'interval') return describeInterval(spec.every_seconds);
-  if (spec.type === 'daily') return `每天 ${spec.time}${tz}`;
+  if (spec.type === 'daily') return t('schedules.describe.daily', { time: spec.time, tz });
   if (spec.type === 'weekly') return `${describeWeekdays(spec.weekdays)} ${spec.time}${tz}`;
-  return '未知计划';
+  return t('schedules.describe.unknown');
 }
 
 /** 错过执行策略的白话说明(详情页用)。 */
 export function describeMisfire(policy?: HubMisfirePolicy): { short: string; long: string } {
   return policy === 'skip'
-    ? { short: '错过后跳过', long: 'Hub 停机或节点离线期间错过的执行不再补，直接等下一次。' }
-    : { short: '错过后补跑一次', long: '恢复后最多补跑一次，不会把错过的每一次都补回来。' };
+    ? { short: t('schedules.misfire.skipShort'), long: t('schedules.misfire.skipLong') }
+    : { short: t('schedules.misfire.catchUpShort'), long: t('schedules.misfire.catchUpLong') };
 }
 
 // ── 相对时间 ────────────────────────────────────────────────────────────
 
-/** 「3 分钟后」「2 小时前」「明天 09:00」…;解析不了返回 ''。 */
+/** 「3 分钟后」「2 小时前」/ "in 3 min" "2 hr ago"…;解析不了返回 ''。 */
 export function formatRelative(raw?: string | null, nowMs: number = Date.now()): string {
   const d = parseHubTime(raw ?? undefined);
   if (!d) return '';
@@ -175,12 +213,12 @@ export function formatRelative(raw?: string | null, nowMs: number = Date.now()):
   const future = diff >= 0;
   const abs = Math.abs(diff);
   const min = Math.floor(abs / 60000);
-  if (min < 1) return future ? '即将' : '刚刚';
-  if (min < 60) return future ? `${min} 分钟后` : `${min} 分钟前`;
+  if (min < 1) return future ? t('schedules.relative.soon') : t('schedules.relative.justNow');
+  if (min < 60) return future ? t('schedules.relative.inMinutes', { n: min }) : t('schedules.relative.minutesAgo', { n: min });
   const hours = Math.floor(min / 60);
-  if (hours < 24) return future ? `${hours} 小时后` : `${hours} 小时前`;
+  if (hours < 24) return future ? t('schedules.relative.inHours', { n: hours }) : t('schedules.relative.hoursAgo', { n: hours });
   const days = Math.floor(hours / 24);
-  if (days < 7) return future ? `${days} 天后` : `${days} 天前`;
+  if (days < 7) return future ? t('schedules.relative.inDays', { n: days }) : t('schedules.relative.daysAgo', { n: days });
   return formatAbsolute(raw, nowMs);
 }
 
@@ -202,9 +240,9 @@ export function scheduleRowModel(row: HubScheduledTask, nowMs: number = Date.now
   const next = row.status === 'active' ? formatRelative(row.next_run_at, nowMs) : '';
   const last = formatRelative(row.last_run_at, nowMs);
   const when = next
-    ? { text: `下次 ${next}`, absolute: formatAbsolute(row.next_run_at, nowMs) }
+    ? { text: t('schedules.when.next', { value: next }), absolute: formatAbsolute(row.next_run_at, nowMs) }
     : last
-      ? { text: `上次 ${last}`, absolute: formatAbsolute(row.last_run_at, nowMs) }
+      ? { text: t('schedules.when.last', { value: last }), absolute: formatAbsolute(row.last_run_at, nowMs) }
       : null;
   return {
     id: row.schedule_id,
@@ -233,12 +271,12 @@ export const masterListWidth = (width: number) => Math.round(Math.max(340, Math.
 
 export function emptyStateFor(filter: ScheduleFilter, total: number, narrowed = false): { title: string; body: string; showCreate: boolean } {
   // 关键字 / 节点把列表滤空:不是「还没有计划」,不要引导去新建。
-  if (narrowed && total === 0) return { title: '没有匹配的计划', body: '试试别的关键词，或换一个节点。', showCreate: false };
-  if (total === 0 || filter === 'all') return { title: '还没有定时任务', body: '新建一个，由 Hub 按时发给节点；节点离线时自动排队。', showCreate: true };
-  if (filter === 'active') return { title: '没有进行中的计划', body: '暂停的计划可以在「已暂停」里恢复，或者新建一个。', showCreate: true };
-  if (filter === 'paused') return { title: '没有暂停的计划', body: '进行中的计划可以随时暂停，暂停后不会再触发。', showCreate: false };
-  if (filter === 'completed') return { title: '没有已完成的计划', body: '单次计划执行完会出现在这里。', showCreate: false };
-  return { title: '没有已取消的计划', body: '取消的计划会留在这里，方便查看执行记录。', showCreate: false };
+  if (narrowed && total === 0) return { title: t('schedules.empty.narrowedTitle'), body: t('schedules.empty.narrowedBody'), showCreate: false };
+  if (total === 0 || filter === 'all') return { title: t('schedules.empty.allTitle'), body: t('schedules.empty.allBody'), showCreate: true };
+  if (filter === 'active') return { title: t('schedules.empty.activeTitle'), body: t('schedules.empty.activeBody'), showCreate: true };
+  if (filter === 'paused') return { title: t('schedules.empty.pausedTitle'), body: t('schedules.empty.pausedBody'), showCreate: false };
+  if (filter === 'completed') return { title: t('schedules.empty.completedTitle'), body: t('schedules.empty.completedBody'), showCreate: false };
+  return { title: t('schedules.empty.cancelledTitle'), body: t('schedules.empty.cancelledBody'), showCreate: false };
 }
 
 /**
@@ -248,10 +286,10 @@ export function emptyStateFor(filter: ScheduleFilter, total: number, narrowed = 
 export function filterChips(counts: Record<ScheduleStatus, number>, current: ScheduleFilter): { status: ScheduleFilter; label: string; count: number; selected: boolean }[] {
   const byStatus = SCHEDULE_FILTERS
     .filter(status => status !== 'completed' || counts.completed > 0 || current === 'completed')
-    .map(status => ({ status: status as ScheduleFilter, label: STATUS_META[status].label, count: counts[status], selected: status === current }));
+    .map(status => ({ status: status as ScheduleFilter, label: scheduleStatusMeta(status).label, count: counts[status], selected: status === current }));
   // 「全部 N」:N = 各状态之和(已完成为 0 时就是 进行中 + 已暂停 + 已取消)。
   const all = SCHEDULE_FILTERS.reduce((sum, status) => sum + counts[status], 0);
-  return [{ status: 'all', label: '全部', count: all, selected: current === 'all' }, ...byStatus];
+  return [{ status: 'all', label: t('schedules.status.all'), count: all, selected: current === 'all' }, ...byStatus];
 }
 
 // ── 列表搜索 + 节点筛选(本地;Hub 的 scheduled-tasks 列表没有 search 参数)────────
@@ -340,8 +378,8 @@ export function reconcileNodeFilter(options: readonly Pick<ScheduleNodeOption, '
 }
 
 export function nodeFilterLabel(options: readonly Pick<ScheduleNodeOption, 'id' | 'label'>[], nodeId: string): string {
-  if (!nodeId) return '全部 agent';
-  return options.find(option => option.id === nodeId)?.label ?? '全部 agent';
+  if (!nodeId) return t('schedules.filter.allAgents');
+  return options.find(option => option.id === nodeId)?.label ?? t('schedules.filter.allAgents');
 }
 
 /** 节点选择器里的搜索。match 默认是子串;界面可传拼音匹配。 */
@@ -358,8 +396,9 @@ export function filterNodeOptions<T extends Pick<ScheduleNodeOption, 'id' | 'lab
 
 /** 节点计划的标题 / 内容:名称、频率,以及列表上跟频率写在一起的类型。 */
 export function externalScheduleMatchesQuery(schedule: Pick<HubExternalSchedule, 'name' | 'frequency' | 'kind'>, query: string): boolean {
-  const kind = EXTERNAL_KIND_LABEL[schedule.kind] ?? schedule.kind;
-  return hayHits(`${schedule.name}\n${schedule.frequency}\n${kind}`, query);
+  const kind = externalKindLabel(schedule.kind);
+  const rawKind = EXTERNAL_KIND_LABEL[schedule.kind] ?? schedule.kind;
+  return hayHits(`${schedule.name}\n${schedule.frequency}\n${kind}\n${rawKind}`, query);
 }
 
 export function externalNodeOptions(nodes: readonly Pick<HubNodeExternalSchedules, 'node_id' | 'alias' | 'schedules'>[]): ScheduleNodeOption[] {
@@ -446,13 +485,13 @@ export function externalEnabledChips(
   let on = 0;
   for (const schedule of schedules) if (schedule.enabled) on += 1;
   return [
-    { status: 'all', label: '全部', count: schedules.length, selected: current === 'all' },
-    { status: 'enabled', label: '启用', count: on, selected: current === 'enabled' },
-    { status: 'disabled', label: '停用', count: schedules.length - on, selected: current === 'disabled' },
+    { status: 'all', label: t('schedules.status.all'), count: schedules.length, selected: current === 'all' },
+    { status: 'enabled', label: t('schedules.external.enabled'), count: on, selected: current === 'enabled' },
+    { status: 'disabled', label: t('schedules.external.disabled'), count: schedules.length - on, selected: current === 'disabled' },
   ];
 }
 
 export function externalEmptyState(reportedNodes: number, narrowed: boolean): { title: string; body: string } {
-  if (narrowed && reportedNodes > 0) return { title: '没有匹配的机器上的定时', body: '试试别的关键词，或清除节点和状态筛选。' };
-  return { title: '暂无机器上的定时', body: 'agent 所在电脑升级后会自动上报 crontab 等计划。' };
+  if (narrowed && reportedNodes > 0) return { title: t('schedules.external.emptyNarrowedTitle'), body: t('schedules.external.emptyNarrowedBody') };
+  return { title: t('schedules.external.emptyTitle'), body: t('schedules.external.emptyBody') };
 }

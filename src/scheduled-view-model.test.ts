@@ -1,6 +1,7 @@
 // ck-style self-executing test (run by scripts/run-tests.mjs under bun). NOT bun:test.
 import { readFileSync } from 'node:fs';
 import type { HubScheduledTask } from './api';
+import { setLanguagePreference } from './i18n';
 import {
   DEFAULT_SCHEDULE_FILTER,
   SCHEDULE_FILTERS,
@@ -10,9 +11,12 @@ import {
   describeSchedule,
   describeWeekdays,
   emptyStateFor,
+  externalKindLabel,
+  externalStatusLabel,
   filterChips,
   formatAbsolute,
   formatRelative,
+  intentStatusLabel,
   isMasterDetail,
   masterListWidth,
   reconcileSelection,
@@ -33,6 +37,7 @@ const eq = (label: string, actual: unknown, expected: unknown) =>
   ck(label, JSON.stringify(actual) === JSON.stringify(expected), { actual, expected });
 
 // Fixed "now" built from LOCAL components so every expectation is timezone-independent.
+setLanguagePreference('zh');
 const NOW = new Date(2026, 8, 26, 12, 0, 0).getTime();
 const at = (mins: number) => new Date(NOW + mins * 60000).toISOString();
 const local = (y: number, mo: number, d: number, h: number, mi: number) => new Date(y, mo - 1, d, h, mi).toISOString();
@@ -224,5 +229,31 @@ has('empty state per filter', 'emptyStateFor(filter, hubNarrowed ? hubScoped.len
 ck('wiring: raw status is never rendered as text', !screen.includes('>{row.status}<'));
 ck('wiring: the old full-card history modal is gone', !screen.includes('HistoryModal'));
 ck('wiring: old big subtitle is gone', !screen.includes('Hub 统一调度 · 节点离线自动排队'));
+
+// ── English i18n verification ──────────────────────────────────────────
+setLanguagePreference('en');
+eq('en: active status', scheduleStatusMeta('active'), { label: 'Active', tone: 'running' });
+eq('en: paused status', scheduleStatusMeta('paused'), { label: 'Paused', tone: 'blocked' });
+eq('en: completed status', scheduleStatusMeta('completed'), { label: 'Completed', tone: 'rest' });
+eq('en: cancelled status', scheduleStatusMeta('cancelled'), { label: 'Cancelled', tone: 'rest' });
+eq('en: run queued', runStatusMeta('queued'), { label: 'Queued · Node offline', tone: 'blocked' });
+eq('en: run error', runErrorText({ error_code: 'previous_run_active', error_message: null }), 'Previous run is still active');
+eq('en: interval 600s', describeInterval(600), 'Every 10 min');
+eq('en: interval 3600s', describeInterval(3600), 'Every hour');
+eq('en: interval 86400s', describeInterval(86400), 'Every day');
+eq('en: weekdays 1,3,5', describeWeekdays([5, 1, 3]), 'Every Mon, Wed, Fri');
+eq('en: workdays', describeWeekdays([1, 2, 3, 4, 5]), 'Weekdays');
+eq('en: weekend', describeWeekdays([0, 6]), 'Weekends');
+eq('en: absolute same year', formatAbsolute(local(2026, 9, 27, 9, 5), NOW), 'Sep 27, 09:05');
+eq('en: absolute other year', formatAbsolute(local(2027, 1, 2, 8, 0), NOW), 'Jan 2, 2027, 08:00');
+eq('en: relative +3 min', formatRelative(at(3), NOW), 'in 3 min');
+eq('en: relative -2 h', formatRelative(at(-120), NOW), '2 hr ago');
+eq('en: describe daily', describeSchedule({ type: 'daily', time: '09:00' }, 'UTC', 'Asia/Shanghai', NOW), 'Daily 09:00 (UTC)');
+eq('en: misfire skip', describeMisfire('skip').short, 'Skip missed');
+eq('en: misfire catch-up', describeMisfire('catch_up_once').short, 'Catch up once');
+eq('en: filter chips', filterChips(countByStatus(items), 'active').map(c => `${c.label}:${c.count}`), ['All:5', 'Active:2', 'Paused:1', 'Cancelled:2']);
+eq('en: empty state', emptyStateFor('active', 0, false).title, 'No schedules yet');
+eq('en: external kind/status/intent', [externalKindLabel('custom'), externalStatusLabel('success'), intentStatusLabel('pending')], ['Custom', 'Succeeded', 'Pending pickup']);
+setLanguagePreference('system');
 
 console.log(`scheduled view model: ${passed} checks passed`);
