@@ -1,15 +1,15 @@
 /**
- * #6142 / #6177 — 客户端多外观主题风格预设（独立于浅色 / 深色 / 跟随系统亮度模式）。
+ * #6142 / #6177 / #26 — 客户端多外观主题风格预设（独立于浅色 / 深色 / 跟随系统亮度模式）。
  *
- * - `warm-glow`（新装默认，#6177）：柔和暖黄/暖桃窗体氛围发光与温润纸感底色（浅/深色均过 WCAG AA/AAA 对比度）；
- * - `neutral`：100% 保留 `#6127` 验收后的中性浅底 `#f6f7f9` / 白卡片 / 强调色 `#375ada`，零背景渐变；
+ * - `neutral`（默认）：100% 保留中性浅底 `#f6f7f9` / 白卡片 / 晴靛蓝强调色 `#375ada`，零背景渐变洗色；
+ * - `warm-glow`（暖光氛围）：克制轻暖象牙底与低浓暖光晕，保留浅/深色 WCAG AA/AAA 对比度，避免发黄显脏；
  * - `mist`（冷雾蓝）/ `sage`（松烟绿）/ `dusk`（石墨紫）：3 套低饱和苹果风高级质感主题，
  *   全由语义 token 与可选极轻氛围层驱动，不恢复实底蓝气泡、不降正文对比度。
  */
 export const THEME_STYLE_IDS = ['neutral', 'warm-glow', 'mist', 'sage', 'dusk'] as const;
 export type ThemeStyleId = (typeof THEME_STYLE_IDS)[number];
 
-export const DEFAULT_THEME_STYLE: ThemeStyleId = 'warm-glow';
+export const DEFAULT_THEME_STYLE: ThemeStyleId = 'neutral';
 
 export const isThemeStyleId = (v: unknown): v is ThemeStyleId =>
   typeof v === 'string' && (THEME_STYLE_IDS as readonly string[]).includes(v);
@@ -74,36 +74,36 @@ export const THEME_STYLE_OVERRIDES: Readonly<
 > = {
   'warm-glow': {
     light: {
-      bg: '#faf6f0',
+      bg: '#faf9f7',
       card: '#ffffff',
-      border: '#e8dfd3',
-      inputBg: '#f4ede3',
-      text: '#1f1a15',
-      textSecondary: '#5b5248',
-      textMuted: '#655b50',
-      listBg: '#fdfaf6',
-      rowHover: '#f5efe6',
-      rowActive: '#ede5d9',
-      subtleFill: '#f3ece2',
-      railBg: '#f3ece2',
-      railHover: '#e9dfd1',
-      groupedBg: '#f1ebe2',
+      border: '#eae6e1',
+      inputBg: '#f4f1ec',
+      text: '#1d1b18',
+      textSecondary: '#5a554e',
+      textMuted: '#645f57',
+      listBg: '#fcfbfa',
+      rowHover: '#f5f2ed',
+      rowActive: '#ede8e0',
+      subtleFill: '#f3f0eb',
+      railBg: '#f4f1ec',
+      railHover: '#ebe6df',
+      groupedBg: '#f3f0eb',
       groupedRow: '#ffffff',
-      groupedRowPressed: '#ebe3d7',
+      groupedRowPressed: '#ede8e1',
       floatingBg: '#ffffff',
       floatingBorder: 'transparent',
-      accent: '#9a5510',
+      accent: '#a84b07',
       onAccent: '#ffffff',
-      tonalBg: '#f7ecdd',
-      railActiveBg: '#f2e3ce',
-      bubbleMine: '#efe9df',
-      onBubbleMine: '#1f1a15',
-      linkOnBubbleMine: '#85480b',
-      solidBrand: '#9a5510',
+      tonalBg: '#fbf3ea',
+      railActiveBg: '#f6eadb',
+      bubbleMine: '#f0ece6',
+      onBubbleMine: '#1d1b18',
+      linkOnBubbleMine: '#934007',
+      solidBrand: '#b45309',
       onSolid: '#ffffff',
-      voiceBubble: '#9a5510',
+      voiceBubble: '#b45309',
       onVoiceBubble: '#ffffff',
-      voiceGlow: '#9a5510',
+      voiceGlow: '#b45309',
     },
     dark: {
       bg: '#141210',
@@ -355,7 +355,7 @@ export const THEME_STYLES: readonly ThemeStylePreset[] = [
     descKey: 'themeStyle.warm-glow.desc',
     hasWindowGlow: true,
     swatch: {
-      light: { bg: '#faf6f0', card: '#ffffff', accent: '#9a5510', glow: '#f8dab8' },
+      light: { bg: '#faf9f7', card: '#ffffff', accent: '#a84b07', glow: '#f4dcc2' },
       dark: { bg: '#141210', card: '#1c1916', accent: '#f0b36a', glow: '#ffbe82' },
     },
   },
