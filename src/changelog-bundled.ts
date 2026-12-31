@@ -5,6 +5,10 @@
 export const BUNDLED_RELEASE_BODY: string = [
   "ANet 桌面版有 macOS（Apple Silicon）与 Windows（x64）安装包；Ubuntu 24.04 在提供安装包的版本里才会出现。",
   "",
+  "What's new in 0.2.837:",
+  "- **从此处开支线讨论（#2605）**：消息右键菜单与移动端长按菜单新增「从此处开支线讨论 / 开支线」选项，支持基于具备精确会话边界的消息直接开启 BTW 旁路追问并显示分支锚点，不污染主会话上下文。",
+  "- **Start side thread from here (#2605)**: Added a \"Side thread from here\" option to the desktop message context menu and mobile long-press menu so users can open a BTW side thread anchored to an exact historical message boundary without interrupting the main chat.",
+  "",
   "What's new in 0.2.836:",
   "- **本地工作区初始密码（#2603）**：桌面端首次创建本地账号后，通过弹窗一次性展示初始密码与本机连接地址，支持一键复制并说明手机连接方式；关闭后不再重复显示。",
   "- **Local workspace initial password (#2603)**: After creating a local account on desktop for the first time, display the initial password and local loopback address once in a dialog with one-click copy and phone connection guidance; it is not shown again afterward.",
@@ -3637,6 +3641,8 @@ export const BUNDLED_RELEASE_BODY: string = [
 
 /** Release date (published_at) per version, as far as it was known when this file was generated. */
 export const BUNDLED_RELEASE_DATES: Record<string, string> = {
+  "0.2.836": "2026-12-31T09:05:29Z",
+  "0.2.835": "2026-12-31T08:32:22Z",
   "0.2.833": "2026-12-31T06:52:15Z",
   "0.2.831": "2026-12-31T05:01:01Z",
   "0.2.830": "2026-12-31T04:10:04Z",
