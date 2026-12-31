@@ -6806,7 +6806,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       currentVariant={footerVariant}
       choices={activeVariantChoices}
       loadingOptions={loadingVariantOptions}
-      unavailable={variantPillState.kind === 'unavailable'}
+      pillState={variantPillState}
       writable={variantGate.ok}
       unauthorized={authorizedTarget.scope === scopeToken && authorizedTarget.status === 'unauthorized'}
       writeLocked={nodeWriteBlocked}

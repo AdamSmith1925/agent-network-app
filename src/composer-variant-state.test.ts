@@ -174,17 +174,36 @@ const miniPill = (overrides: Partial<PillInput> = {}) => resolveComposerVariantP
 });
 ck('explicit false without catalog variants is unavailable, even when the model has no catalog row',
   miniPill().kind === 'unavailable' && !composerVariantPillHasChevron(miniPill()));
+const unknownConfig = applyScopedConfigReadback(state0, scopeA, 'n_dash', {
+  ...miniConfig, opencode_variant_config_capable: undefined,
+});
+const unknownPill = miniPill({ configState: unknownConfig });
+ck('omitted capability without choices hides the entry until options arrive',
+  unknownPill.kind === 'unavailable' && unknownPill.unknownCapability === true
+  && !composerVariantPillHasChevron(unknownPill)
+  && miniPill({ configState: unknownConfig, choices: choices6 }).kind !== 'unavailable'
+  && miniPill({ configState: unknownConfig, loadingOptions: true }).kind === 'loading');
 ck('config, target and catalog loads do not conclude that levels are unsupported',
   miniPill({ configState: { ...state0, status: 'loading' }, choices: { kind: 'none', options: [] } }).kind === 'loading'
   && miniPill({ targetLoadPending: true }).kind === 'loading'
   && miniPill({ loadingOptions: true }).kind === 'loading');
-ck('failed reads, missing snapshots, and another scope or model still allow retry',
-  miniPill({ configState: applyScopedConfigFailure(unsupported, scopeA, new Error('offline')) }).kind === 'unfetched'
-  && miniPill({ configState: { ...state0, status: 'error' } }).kind === 'unfetched'
-  && miniPill({ configState: { ...state0, status: 'ready' }, choices: { kind: 'none', options: [] } }).kind === 'unfetched'
+const failedRead = applyScopedConfigFailure(state0, scopeA, new Error('offline'));
+const failedPill = miniPill({ configState: failedRead });
+const failedRefresh = miniPill({ configState: applyScopedConfigFailure(unknownConfig, scopeA, new Error('offline')) });
+ck('failed config reads allow retry and distinguish errors from missing values',
+  failedPill.kind === 'unfetched' && failedPill.readFailed === true && composerVariantPillHasChevron(failedPill)
+  && failedRefresh.kind === 'unfetched' && failedRefresh.readFailed === true
+  && composerVariantPillText(failedPill) === '思考 · 读取失败'
+  && composerVariantPillA11y(failedPill).includes('节点配置读取失败')
+  && t('chat.variantPicker.readFailedHint') === '节点配置读取失败');
+ck('successful retry hides unsupported levels and errors cannot cross scopes',
+  miniPill({ configState: applyScopedConfigReadback(failedRead, scopeA, 'n_dash', miniConfig) }).kind === 'unavailable'
+  && composerVariantPillText(miniPill({ configState: failedRead, scope: scopeB })) === '思考 · 未获取');
+ck('missing snapshots and another scope or model still allow retry',
+  miniPill({ configState: { ...state0, status: 'ready' }, choices: { kind: 'none', options: [] } }).kind === 'unfetched'
   && miniPill({ scope: scopeB }).kind === 'unfetched'
   && miniPill({ effectiveModel: 'other/model' }).kind === 'unfetched');
-const restored = miniPill({ choices: choices6, configState: applyScopedConfigReadback(unsupported, scopeA, 'n_dash', {
+const restored = miniPill({ choices: choices6, configState: applyScopedConfigReadback(failedRead, scopeA, 'n_dash', {
   ...miniConfig, opencode_variant_config_capable: true, modelVariant: 'high',
 }) });
 ck('newly reported options restore the entry and a capable node can switch again',
@@ -192,6 +211,10 @@ ck('newly reported options restore the entry and a capable node can switch again
   && restored.kind === 'value' && restored.value === 'high' && !restored.readOnly);
 ck('unavailable hint explains the model limitation in Chinese', t('chat.variantPicker.noOptionsHint') === '当前模型不支持切换思考档位');
 setLanguagePreference('en');
+ck('English config error copy identifies the failed read and offers retry',
+  composerVariantPillText(failedPill) === 'Thinking · Read failed'
+  && composerVariantPillA11y(failedPill).includes('retry')
+  && t('chat.variantPicker.readFailedHint') === 'Could not load the node configuration.');
 ck('unavailable hint explains the model limitation in English', t('chat.variantPicker.noOptionsHint') === 'This model does not support switching thinking levels.');
 setLanguagePreference('zh');
 
@@ -278,7 +301,7 @@ for (const row of contrastRows) {
       const config = await fetchNodeConfig(mockCfg, 'n_dash');
       const pill = miniPill({ configState: applyScopedConfigReadback(state0, scopeA, 'n_dash', config) });
       ck(`config preserves explicit vs omitted capability (${capability})`,
-        config?.opencode_variant_config_capable === capability && pill.kind === (capability === false ? 'unavailable' : 'unfetched'));
+        config?.opencode_variant_config_capable === capability && pill.kind === (capability === true ? 'unfetched' : 'unavailable'));
     }
     // HTTP 502 / 503 / 504 / 408 / 网络异常 / 空响应体 → uncertain: true（绝不误判明确拒绝）
     for (const status of [502, 503, 504, 408]) {
