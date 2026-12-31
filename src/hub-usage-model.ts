@@ -169,3 +169,40 @@ export function parseUsageModels(raw: unknown, networkId: string, hours: UsageHo
     return { model: clean(row.model), total: readCounts(row).total };
   }).sort((a, b) => b.total - a.total);
 }
+
+export type UsageMedalTier = 1 | 2 | 3;
+
+export interface UsageMedalPalette {
+  bg: string;
+  border: string;
+  text: string;
+  ring: string;
+  bar: string;
+  rowWash: string;
+}
+
+export function usageRankMedal(rank: number | null, hasVolume: boolean): UsageMedalTier | null {
+  if (!hasVolume || rank === null) return null;
+  return rank === 1 || rank === 2 || rank === 3 ? rank : null;
+}
+
+export function usageRowAvatarAlias(row: Pick<UsageRow, 'id' | 'alias' | 'name'>): string {
+  return clean(row.alias) || clean(row.name) || clean(row.id);
+}
+
+const MEDAL_PALETTES: Record<'light' | 'dark', Record<UsageMedalTier, UsageMedalPalette>> = {
+  light: {
+    1: { bg: '#fef3c7', border: '#f59e0b', text: '#92400e', ring: '#f59e0b', bar: '#d97706', rowWash: '#fffbeb' },
+    2: { bg: '#f1f5f9', border: '#94a3b8', text: '#334155', ring: '#94a3b8', bar: '#64748b', rowWash: '#f8fafc' },
+    3: { bg: '#ffedd5', border: '#ea580c', text: '#9a3412', ring: '#ea580c', bar: '#c2410c', rowWash: '#fff7ed' },
+  },
+  dark: {
+    1: { bg: '#3b2b0d', border: '#d97706', text: '#fcd34d', ring: '#f59e0b', bar: '#f59e0b', rowWash: '#211b10' },
+    2: { bg: '#272c36', border: '#94a3b8', text: '#e2e8f0', ring: '#cbd5e1', bar: '#94a3b8', rowWash: '#1b1f26' },
+    3: { bg: '#382012', border: '#c2410c', text: '#fdba74', ring: '#fb923c', bar: '#ea580c', rowWash: '#211813' },
+  },
+};
+
+export function usageMedalPalette(tier: UsageMedalTier, mode: 'light' | 'dark'): UsageMedalPalette {
+  return MEDAL_PALETTES[mode][tier];
+}

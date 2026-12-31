@@ -1,4 +1,4 @@
-import { rankUsage, type Counts, type RankedUsageRow, type UsageDirectory, type UsageSummary } from './hub-usage-model';
+import { rankUsage, usageRowAvatarAlias, type Counts, type RankedUsageRow, type UsageDirectory, type UsageSummary } from './hub-usage-model';
 
 export type UsageAxis = 'team' | 'org';
 export type UsageView = UsageAxis | 'node';
@@ -11,7 +11,7 @@ type Group = {
 type Choice = { key: string; name: string; path: string; parent: string | null; count: number };
 export type UsageTree = { choices: Map<string, Choice>; paths: Map<string, string[]> };
 export type UsageTeams = Partial<Record<UsageAxis, UsageTree>>;
-export type UsageItem = RankedUsageRow & { group?: { key: string; reported: number; size: number } };
+export type UsageItem = RankedUsageRow & { group?: { key: string; reported: number; size: number; previewAliases?: string[] } };
 
 // The team leader need not belong to the team. Departments are assigned to
 // agents, not inferred from the human owner. Never match by display name.
@@ -111,13 +111,22 @@ export function matchingCounts(trees: UsageTeams, selection: UsageSelection, axi
 // Show disjoint child rollups, plus direct members of a selected parent.
 // Each displayed number maps to the same population when opened.
 export function groupUsage(report: UsageSummary, tree: UsageTree, parent: string | null): UsageItem[] {
-  const buckets = new Map<string, { reported: number; size: number; counts: Counts }>();
+  const buckets = new Map<string, { reported: number; size: number; counts: Counts; previewAliases: string[] }>();
   for (const row of report.rows) {
     const path = tree.paths.get(row.id);
     if (!path || (parent && !path.includes(parent))) continue;
     const key = parent ? path[path.indexOf(parent) + 1] ?? parent : path[0];
-    const bucket = buckets.get(key) ?? { reported: 0, size: 0, counts: { input: 0, output: 0, cache: 0, turns: 0, total: 0 } };
+    const bucket = buckets.get(key) ?? {
+      reported: 0,
+      size: 0,
+      counts: { input: 0, output: 0, cache: 0, turns: 0, total: 0 },
+      previewAliases: [],
+    };
     bucket.size++;
+    const previewAlias = usageRowAvatarAlias(row);
+    if (previewAlias && bucket.previewAliases.length < 3 && !bucket.previewAliases.includes(previewAlias)) {
+      bucket.previewAliases.push(previewAlias);
+    }
     if (row.counts) {
       bucket.reported++;
       for (const k of ['input', 'output', 'cache', 'turns', 'total'] as const) bucket.counts[k] += row.counts[k];
@@ -127,7 +136,7 @@ export function groupUsage(report: UsageSummary, tree: UsageTree, parent: string
   return rankUsage(Array.from(buckets, ([key, bucket]) => ({
     id: key, alias: '', name: tree.choices.get(key)!.name, counts: bucket.reported ? bucket.counts : null,
   }))).rows.map(row => {
-    const { reported, size } = buckets.get(row.id)!;
-    return { ...row, group: { key: row.id, reported, size } };
+    const { reported, size, previewAliases } = buckets.get(row.id)!;
+    return { ...row, group: { key: row.id, reported, size, previewAliases } };
   });
 }
