@@ -51,6 +51,7 @@ import {
   type PeriodTrendBar,
 } from './task-dashboard-model';
 import TaskTagStatusChart from './TaskTagStatusChart';
+import TaskNodeUsage from './TaskNodeUsage';
 import { inStatsProject, loadedTagSnapshot, parseTagSnapshot, type TagSnapshot } from './task-tag-status';
 import { Dot, SelectMenu, type SelectOption } from './TaskSelectMenu';
 import type { SelectAnchor } from './task-select-model';
@@ -1378,6 +1379,10 @@ function DashDesktop(props: ViewProps & { toolbar: React.ReactNode }) {
           </View>
         </View>
 
+        <View style={[c.card, c.deskCard]}>
+          <TaskNodeUsage cfg={props.cfg} wide={isTwoCol} />
+        </View>
+
         <View style={[c.card, c.deskCard]} testID="dash-heat-card">
           <CardHead
             c={c}
@@ -1444,6 +1449,10 @@ function DashPhone(props: ViewProps & { toolbar: React.ReactNode }) {
       <View style={[c.card, c.phoneCard]} testID="dash-projects-card">
         <CardHead c={c} title={tr('dash.projectDist')} sub={tr(PERIOD_KEY[period])} />
         <Projects {...props} />
+      </View>
+
+      <View style={[c.card, c.phoneCard]}>
+        <TaskNodeUsage cfg={props.cfg} wide={false} />
       </View>
 
       <View style={[c.card, c.phoneCard]} testID="dash-heat-card">

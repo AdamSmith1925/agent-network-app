@@ -534,6 +534,11 @@ registerTranslations({
 // 仪表盘视图(TaskDashboard.tsx / task-dashboard-model.ts / task-share-card.ts)。
 registerTranslations({
   'dash.view': ['仪表盘', 'Dashboard'],
+  'dash.tokens': ['Agent Token 消耗', 'Agent token usage'],
+  'dash.tokensScope': ['当前网络可见节点 · 含缓存读取 · 不按项目筛选', 'Visible nodes in this network · Includes cache reads · All projects'],
+  'dash.tokensShare': ['消耗占比', 'Usage share'],
+  'dash.tokensAll': ['展开全部 {n} 个节点', 'Show all {n} nodes'],
+  'dash.tokensZero': ['该时段 Token 消耗为 0', 'No tokens used in this period'],
   'dash.today': ['今天', 'Today'],
   'dash.week': ['本周', 'This week'],
   'dash.month': ['本月', 'This month'],

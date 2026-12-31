@@ -87,6 +87,16 @@ const fixture = (mode) => {
       recent: inRange.slice(0, Number(q.get('recent') || 10)).map(x => ({ id: x.r.id, seq: x.r.seq, name: x.r.name, project_id: x.r.project_id, completed_at: x.r.completedAt, completed_at_approx: false, completed_by: x.r.completedBy, archived: !!x.r.archived })),
     };
   };
+  window.__routeOverride = url => {
+    if (url.pathname !== '/api/token-usage' || url.searchParams.has('include_windows')) return undefined;
+    return {
+      ok: true, network_id: url.searchParams.get('network_id'), since_hours: Number(url.searchParams.get('since_hours')),
+      nodes: [
+        { node_id: 'n1', alias: '示例节点甲', input_tokens: 10, output_tokens: 5, cache_read_tokens: 15 },
+        { node_id: 'n2', alias: '示例节点乙', input_tokens: 8, output_tokens: 2 },
+      ],
+    };
+  };
   window.__tasksFixture = {
     requirements: rows, archived,
     projects: [{ id: 'p_a', name: '示例项目-A', color: '#2563eb', sort: 1, archived: false }, { id: 'p_b', name: '示例项目-B', color: '#d97706', sort: 2, archived: false }],
@@ -123,6 +133,10 @@ async function open(page, phone) {
   else { await page.waitForFunction(() => !!window.__anetLayoutSweep, null, { timeout: 30000 }); await page.evaluate(() => window.__anetLayoutSweep.setScreen({ name: 'tasks' })); }
   await page.locator(tid('tasks-view-dashboard')).first().click({ timeout: 20000 });
   await page.locator(tid('task-dashboard')).first().waitFor({ timeout: 20000 });
+  const usage = page.locator(tid('task-token-chart'));
+  await usage.getByText('40 Tokens', { exact: true }).waitFor({ timeout: 10000 });
+  await usage.getByText('75%', { exact: true }).waitFor({ timeout: 10000 });
+  await usage.locator('svg path[fill]').first().waitFor({ timeout: 10000 });
   await page.waitForTimeout(1500); // count-up 0.9 s
 }
 
