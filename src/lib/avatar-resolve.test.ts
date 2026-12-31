@@ -22,6 +22,25 @@ ck('B1 session-only(无 nodes 行)→ djb2 池图', planAvatarFile(SESS, hub([NO
 ck('B2 session-only 命名覆盖 → 命名文件', planAvatarFile('通信N站马', hub([])) === 'file:intern_avatar.png');
 ck('B3 session-only 普通别名 → 池图(稳定)', planAvatarFile('随便一个马', hub([])) === POOL_OF('随便一个马'));
 
+const cat = '客户端猫2号';
+const logo = 'file:minimax.png';
+for (const alias of ['总负责猫', '通信猫', 'Hub猫', '安全猫', 'Runtime猫', 'MiniMax猫', '客户端猫', '云运维猫', '云安全猫', cat, '新团队猫123号']) {
+  ck(`${alias} 在节点列表加载前后均默认显示 MiniMax`,
+    planAvatarFile(alias, hub([])) === logo && planAvatarFile(alias, hub([alias])) === logo);
+}
+ck('猫系列仍优先使用 Hub 自定义 URL', planAvatarFile(cat, hub([cat], { [cat]: 'https://cdn.x/cat.png' })) === 'remote:https://cdn.x/cat.png');
+ck('猫系列仍可选择池图', planAvatarFile(cat, hub([cat], { [cat]: '/avatars/avatar-12.webp' })) === 'file:avatar-12.webp');
+const localCat = { [cat]: '/avatars/avatar-05.webp' };
+ck('猫系列仅会话保留本地选择', planAvatarFile(cat, hub([]), localCat) === 'file:avatar-05.webp');
+ck('猫系列清空 Hub 头像后不复活本地旧图', planAvatarFile(cat, hub([cat], { [cat]: '  ' }), localCat) === logo);
+ck('内置 MiniMax 路径也能解析', planAvatarFile(NODE, hub([NODE], { [NODE]: '/avatars/minimax.png' })) === logo);
+for (const [alias, file] of Object.entries({
+  '通信鸽': 'avatar-14.webp', '客户端牛2号': 'avatar-06.webp', '猫助手': 'avatar-01.webp',
+  '猫2': 'avatar-19.webp', '猫号': 'avatar-04.webp', '猫3号助理': 'avatar-02.webp',
+})) {
+  ck(`${alias} 保留原有池图`, planAvatarFile(alias, hub([alias])) === `file:${file}`);
+}
+
 // ── 🔴 清空一致性(R2 加了本地缓存层后·这是真回归门)──────────────────────────────
 // 关键:node-backed 已清空(在 nodeAliases·hub map 无值)时,即使**本地缓存里有旧值**,
 // 也必须走设计默认链、**不能用本地缓存复活旧图**(网页 #75)。C1/C2 故意喂一个 stale 本地值,

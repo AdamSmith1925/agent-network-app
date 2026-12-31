@@ -7,6 +7,10 @@ const hub = { nodeAliases: new Set([alias]), map: {} };
 const fallback = planAvatarFile(alias, hub);
 assert.deepEqual(studioPortraitPlan(alias, null), { source: fallback, fallback });
 assert.equal(studioPortraitPlan('通信N站马', null).source, 'file:intern_avatar.png');
+assert.equal(studioPortraitPlan('总负责猫', null).source, 'file:minimax.png');
+assert.deepEqual(studioPortraitPlan('客户端猫12号', '/avatars/avatar-12.webp'), {
+  source: 'file:avatar-12.webp', fallback: 'file:minimax.png',
+});
 for (const url of ['/avatars/avatar-12.webp', 'https://example.invalid/custom.png']) {
   const source = planAvatarFile(alias, { ...hub, map: { [alias]: url } });
   assert.deepEqual(studioPortraitPlan(alias, url), { source, fallback });

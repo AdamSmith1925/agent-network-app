@@ -8,9 +8,9 @@
  * throws. Keeping the decision here (strings only) lets the bidirectional test
  * run in plain node while the render module stays a thin materialiser.
  *
- * Resolution order mirrors the web dashboard (app/lib/avatars.ts @ origin/main):
+ * Resolution order:
  *   1. hub avatar_url (node-backed aliases only) — cross-device truth
- *   2. named override
+ *   2. named override, then series default
  *   3. djb2 pool pick
  */
 
@@ -21,6 +21,9 @@ export const POOL_SIZE = 20;
 export const NAMED_ALIAS_TO_FILE: Record<string, string> = {
   '通信N站马': 'intern_avatar.png',
 };
+
+// Series artwork stays outside the numbered pool and the avatar picker.
+export const MINIMAX_AVATAR_FILE = 'minimax.png';
 
 export const POOL_FILENAMES: string[] = Array.from(
   { length: POOL_SIZE },
@@ -36,6 +39,7 @@ export const POOL_RELATIVE_PATHS: string[] = POOL_FILENAMES.map((f) => `/avatars
 export const KNOWN_BUNDLED_FILES: Set<string> = new Set([
   ...POOL_FILENAMES,
   ...Object.values(NAMED_ALIAS_TO_FILE),
+  MINIMAX_AVATAR_FILE,
 ]);
 
 /** Stable per-alias pool index. djb2 over UTF-16 code units — byte-matches the
@@ -74,10 +78,11 @@ function resolveUrlToPlan(url: string): string {
   return KNOWN_BUNDLED_FILES.has(f) ? `file:${f}` : 'none';
 }
 
-/** Designed default chain: named override → djb2 pool. Never consults local. */
+/** Designed default chain: exact name → series → djb2 pool. */
 function designDefault(alias: string): string {
   const namedFile = NAMED_ALIAS_TO_FILE[alias];
   if (namedFile) return `file:${namedFile}`;
+  if (/猫(?:\d+号)?$/.test(alias)) return `file:${MINIMAX_AVATAR_FILE}`;
   return `file:${poolFileNameForAlias(alias)}`;
 }
 
@@ -87,12 +92,12 @@ function designDefault(alias: string): string {
  * Semantic fork (identical to web #75):
  *   - Node-backed (alias ∈ nodeAliases): hub is the WHOLE truth. A set url wins
  *     (set-but-unresolvable → 'none' = pill, matching web 404). Cleared (in
- *     nodeAliases, no map entry) → designed default (named → pool), **SKIPPING
+ *     nodeAliases, no map entry) → designed default, **SKIPPING
  *     the local layer** — 🔴 clear-consistency: a stale local echo on THIS device
  *     must not resurrect the old picture once the hub value is cleared elsewhere.
  *     This branch never reads `local`.
  *   - Session-only (alias ∉ nodeAliases): local echo is the ONLY personalization
- *     layer → local → named → pool.
+ *     layer → local → designed default.
  *
  * `local` = per-device echo (persisted) of what the user set; consulted ONLY
  * for session-only aliases. Omit for pure display (R1 read-only behavior).

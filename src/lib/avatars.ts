@@ -2,14 +2,14 @@
  * Avatar render module — owns the bundled asset handles and the hub-avatar
  * store, and materialises the pure resolution plan from ./avatar-resolve.
  *
- * Chain (mirrors the web dashboard app/lib/avatars.ts @ origin/main):
+ * Resolution chain:
  *   1. hub avatar_url (node-backed aliases) — cross-device truth, from
  *      GET /api/nodes via hydrateHubAvatars(). Sits ABOVE the local layer;
  *      when cleared, a node-backed alias uses the designed default chain and
  *      SKIPS local (clear-consistency — see avatar-resolve.ts).
  *   2. local echo (R2, session-only aliases only) — per-device persisted store
  *      of what the user set, seeded via initLocalAvatars/setLocalAvatarEcho.
- *   3. named override  4. djb2 pool pick.
+ *   3. named override or series default  4. djb2 pool pick.
  *
  * The pool + djb2 byte-match the web (20/20 sha256 == web manifest _pool,
  * verified 2026-08-01). djb2 (pool) is NOT the h*31 color hash in AliasAvatar —
@@ -20,6 +20,7 @@ import { useSyncExternalStore } from 'react';
 import type { ImageSourcePropType } from 'react-native';
 
 import {
+  MINIMAX_AVATAR_FILE,
   POOL_SIZE,
   planAvatarFile,
   poolIndexForAlias,
@@ -59,9 +60,10 @@ if (AVATAR_POOL.length !== POOL_SIZE) {
 
 // filename → bundled handle. Relative avatar_url (/avatars/<name>) and the
 // named/pool plans resolve through here. Keys must equal avatar-resolve's
-// KNOWN_BUNDLED_FILES (pool avatar-NN.webp + named files).
+// KNOWN_BUNDLED_FILES (pool avatar-NN.webp + named and series files).
 const BUNDLED_BY_FILENAME: Record<string, ImageSourcePropType> = {
   'intern_avatar.png': require('../../assets/intern_avatar.png'),
+  [MINIMAX_AVATAR_FILE]: require('../../assets/avatars/minimax.png'),
 };
 AVATAR_POOL.forEach((src, i) => {
   BUNDLED_BY_FILENAME[`avatar-${String(i + 1).padStart(2, '0')}.webp`] = src;

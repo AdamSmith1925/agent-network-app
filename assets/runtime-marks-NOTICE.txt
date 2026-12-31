@@ -3,6 +3,12 @@ Source https://github.com/lobehub/lobe-icons
 Path from @lobehub/icons-static-svg 1.107.0/grok.svg
 Grok is a trademark of its owner.
 
+MiniMax mark in src/ProviderMark.tsx and assets/avatars/minimax.png
+Source https://github.com/lobehub/lobe-icons
+Path from @lobehub/icons-static-svg 1.107.0, rasterized from the MiniMax
+path in ProviderMark.tsx on a white background for the bundled avatar.
+MiniMax is a trademark of its owner.
+
 LobeHub license
 
 MIT License
