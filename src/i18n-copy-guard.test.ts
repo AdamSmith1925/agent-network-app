@@ -109,6 +109,7 @@ migrated.push('src/ChatParallelSessions.tsx', 'src/ParallelSessions.tsx');
 migrated.push('src/DraftVideoTile.tsx');
 migrated.push('src/ImageAnnotatorModal.tsx');
 migrated.push('src/ComposerVariantPicker.tsx');
+migrated.push('src/ComposerEmojiPicker.tsx');
 migrated.push(
   'src/StudioScreen.tsx',
   'src/StudioPanoramaCanvas.tsx',

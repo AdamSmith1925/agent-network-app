@@ -43,6 +43,9 @@ import { openGallery, viewerImageFor, type ViewerImage, type ViewerState } from 
 import { conversationGallery, imagePreviewSurface, imageWindowPayload } from './image-window-model';
 import { openImageWindow } from './image-window';
 import { dmAttachmentViews, localAttachmentViews, type DmAttachmentView } from './dm-attachment-model';
+import ComposerEmojiPicker from './ComposerEmojiPicker';
+import { insertEmojiAtSelection } from './composer-emoji-model';
+import { hostSelection, type TextSelection } from './voice-insert-model';
 import { usePoll } from './usePoll';
 import { colors, onThemeChange, radius, spacing } from './theme';
 import { useGlassChrome } from './glass-chrome';
@@ -132,9 +135,40 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
   const [draft, setDraftState] = useState('');
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const dmInputRef = useRef<any>(null);
+  const dmSelectionRef = useRef<TextSelection | null>(null);
+  const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
+  const [desktopEmojiAnchor, setDesktopEmojiAnchor] = useState<{ left: number; bottom: number } | null>(null);
   // #632 草稿(微信同款):按 账号 + Hub + 网络 + 会话(私信对方 / 群)存在本机;发成功才删,发失败留着(composer-drafts.ts)。
   const composerDraftKey = conversationDraftKey({ ...cfg, networkId }, isGroup ? { kind: 'group', groupId } : { kind: 'dm', userId: peer.user_id || peer.username });
   const { setDraft, holdForSend } = useComposerDraft(composerDraftKey, draft, setDraftState);
+  useEffect(() => { setEmojiPickerOpen(false); }, [composerDraftKey]);
+  const toggleEmojiPicker = useCallback(() => {
+    if (emojiPickerOpen) { setEmojiPickerOpen(false); return; }
+    const host = hostSelection(dmInputRef.current);
+    if (host) dmSelectionRef.current = host;
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      const triggerEl = document.querySelector<HTMLElement>('[data-testid="dm-desktop-emoji"]');
+      if (desktop && triggerEl) {
+        const rect = triggerEl.getBoundingClientRect();
+        setDesktopEmojiAnchor({
+          left: Math.round(rect.left),
+          bottom: Math.round(Math.max(0, window.innerHeight - rect.top)),
+        });
+      }
+    }
+    setEmojiPickerOpen(true);
+  }, [emojiPickerOpen, desktop]);
+  const handleSelectEmoji = useCallback((emoji: string) => {
+    const inserted = insertEmojiAtSelection(draftRef.current, emoji, dmSelectionRef.current);
+    draftRef.current = inserted.value;
+    setDraft(inserted.value);
+    dmSelectionRef.current = { start: inserted.cursor, end: inserted.cursor };
+    setEmojiPickerOpen(false);
+    dmInputRef.current?.focus?.();
+  }, [setDraft]);
   const [attached, setAttached] = useState<PickedImage[]>([]);
   const [sending, setSending] = useState(false);
   const [paneWidth, setPaneWidth] = useState(0);
@@ -783,6 +817,7 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
           <View style={{ height: COMPOSER_DIVIDER_HEIGHT }} />
           <View style={[styles.desktopComposer, { minHeight: COMPOSER_HEIGHT_DEFAULT }]} testID="dm-desktop-composer">
             <TextInput
+              ref={dmInputRef}
               // 一行一行地长(21 px 一行,最多 6 行):web 的 textarea 不写 rows 默认是两行高,卡片会比 agent 会话的高一截。
               style={[styles.desktopInput, { height: Math.min(6, draft.split('\n').length) * 21 }]}
               {...(Platform.OS === 'web' ? { rows: 1 } : null)}
@@ -790,6 +825,7 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
               placeholderTextColor={colors.textMuted}
               value={draft}
               onChangeText={setDraft}
+              onSelectionChange={e => { dmSelectionRef.current = e.nativeEvent.selection; }}
               testID="dm-input"
               onKeyPress={event => {
                 const key = event.nativeEvent as typeof event.nativeEvent & { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean; isComposing?: boolean };
@@ -800,9 +836,22 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
               multiline
             />
             <View style={styles.desktopToolbar}>
-              <Pressable accessibilityLabel={t('chat.addFile')} testID="dm-desktop-plus" style={({ pressed }) => [styles.desktopToolButton, pressed && { opacity: 0.6 }]} onPress={onPlus} hitSlop={6}>
-                <Ionicons name="add-circle-outline" size={24} color={colors.textSecondary} />
-              </Pressable>
+              <View style={styles.desktopToolbarLeft}>
+                <Pressable accessibilityLabel={t('chat.addFile')} testID="dm-desktop-plus" style={({ pressed }) => [styles.desktopToolButton, pressed && { opacity: 0.6 }]} onPress={onPlus} hitSlop={6}>
+                  <Ionicons name="add-circle-outline" size={24} color={colors.textSecondary} />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('chat.emoji.open')}
+                  accessibilityState={{ expanded: emojiPickerOpen }}
+                  testID="dm-desktop-emoji"
+                  style={({ pressed, hovered }: any) => [styles.desktopEmojiButton, (hovered || emojiPickerOpen) && styles.desktopEmojiButtonHover, pressed && { opacity: 0.6 }]}
+                  onPress={toggleEmojiPicker}
+                  hitSlop={6}
+                >
+                  <Ionicons name="happy-outline" size={22} color={emojiPickerOpen ? colors.accent : colors.textSecondary} />
+                </Pressable>
+              </View>
               <Pressable
                 style={({ pressed }) => [styles.desktopSend, !canSend(draft, attached.length > 0, sending) && styles.desktopSendDisabled, pressed && { opacity: 0.7 }]}
                 accessibilityRole="button"
@@ -867,6 +916,15 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
           <Text style={styles.dropOverlayText}>{t('chat.drop')}</Text>
         </View>
       ) : null}
+      <ComposerEmojiPicker
+        visible={emojiPickerOpen}
+        desktop={desktop}
+        safeBottom={composerInset}
+        desktopLeft={desktopEmojiAnchor?.left ?? null}
+        desktopBottom={desktopEmojiAnchor?.bottom ?? null}
+        onSelect={handleSelectEmoji}
+        onClose={() => setEmojiPickerOpen(false)}
+      />
       <ImageViewer
         state={viewer}
         onClose={() => setViewer(null)}
@@ -984,7 +1042,10 @@ const makeStyles = (B = bubbleLayout()) => StyleSheet.create({
   desktopComposer: { backgroundColor: colors.card, borderRadius: radius.surface, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 8, overflow: 'hidden', ...elevated('raised') },
   desktopInput: { minHeight: 21, color: colors.text, fontSize: 14, lineHeight: 21, padding: 0, textAlignVertical: 'top', outlineStyle: 'none' } as any,
   desktopToolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 4, height: 38 },
+  desktopToolbarLeft: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   desktopToolButton: { width: 34, height: 34, borderRadius: radius.item, alignItems: 'center', justifyContent: 'center', marginLeft: -6 },
+  desktopEmojiButton: { width: 34, height: 34, borderRadius: radius.item, alignItems: 'center', justifyContent: 'center' },
+  desktopEmojiButtonHover: { backgroundColor: colors.rowHover },
   desktopSend: { minWidth: ds(64), height: ds(32), borderRadius: radius.control, paddingHorizontal: spacing.lg, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.accent },
   desktopSendDisabled: { backgroundColor: colors.subtleFill },
   desktopSendText: { color: colors.onAccent, fontSize: 13, fontWeight: '600' },

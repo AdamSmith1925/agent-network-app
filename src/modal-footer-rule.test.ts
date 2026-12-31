@@ -57,6 +57,7 @@ const AUDIT: Record<string, { count: number; kinds: Kind[]; input?: boolean; key
   'ChatScreen.tsx': { count: 3, kinds: ['menu', 'sheet', 'dialog'], keyboard: 'avoider', input: true, note: '长按菜单 85% + 可滚(本次);放大阅读 86%;转发 maxHeight 100% + 键盘避让(本次)' },
   'ComposerModelPalette.tsx': { count: 1, kinds: ['sheet'], input: true, keyboard: 'avoider', note: '#6159 移动端模型选择器统一原生 Modal 底部 Sheet（最大可用高 75%，标题与搜索固定，仅列表 ScrollView flexGrow:0 flexShrink:1 滚动，手点搜索才聚焦并用 ModalKeyboardAvoider 避让软键盘，应用 useModalSafePadding(fullScreen)）' },
   'ComposerVariantPicker.tsx': { count: 2, kinds: ['menu', 'sheet'], note: '#6159 独立轻量思考档位选择器（0 输入框，不唤起软键盘）：桌面贴触发器浮层 maxHeight ≤ 400 + ScrollView flexGrow:0 flexShrink:1；手机底部 Action Sheet 最大高 75% + 安全区上方收尾 + 选项 ScrollView 可收缩；两处 <Modal> 均应用 useModalSafePadding(fullScreen)' },
+  'ComposerEmojiPicker.tsx': { count: 2, kinds: ['menu', 'sheet'], note: '输入框轻量表情选择器（0 输入框，不唤起软键盘）：桌面贴触发按钮上方浮层 maxHeight ≤ 360 + 表情网格 ScrollView flexGrow:0 flexShrink:1；手机底部 Action Sheet 最大高 75% + 安全区上方收尾 + ScrollView 可收缩；两处 <Modal> 均应用 useModalSafePadding(fullScreen)' },
   'ComposerRowParts.tsx': { count: 1, kinds: ['fullscreen'], keyboard: 'n/a: 全屏编辑器,输入框 flex:1、发送在顶栏,键盘只盖正文下沿', note: '全屏编辑,发送在顶栏' },
   'DesktopUpdatePrompt.tsx': { count: 1, kinds: ['dialog'], note: '卡片 88%,说明 ScrollView flexGrow 0 + flexShrink 1,按钮行在外' },
   'ImageViewer.tsx': { count: 1, kinds: ['fullscreen'], note: '绝对定位的顶 / 底栏' },

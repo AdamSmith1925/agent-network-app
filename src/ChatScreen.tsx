@@ -241,6 +241,8 @@ import {
 import type { HubNode } from './api';
 import ComposerModelPalette from './ComposerModelPalette';
 import ComposerVariantPicker from './ComposerVariantPicker';
+import ComposerEmojiPicker from './ComposerEmojiPicker';
+import { insertEmojiAtSelection } from './composer-emoji-model';
 import ComposerStopButton from './ComposerStopButton';
 import ComposerInjectButton from './ComposerInjectButton';
 import { idleInterrupt, interruptable, interruptAfterSend, replyProvesInterrupted, hasFreshInterruptReply, findFreshInterruptFailure, classifyInterruptFailure, statusFlipProvesInterrupted, ackProvesInterrupted, activeInterruptTaskId, taskSettledProvesInterrupted, hasActiveInboundTurn, isStopSuppressed, effectiveTurnStatus, composerTurnBarLayout, INTERRUPT_CONFIRM_MS, INTERRUPT_EXIT_GRACE_MS, INTERRUPT_STOP_TIMEOUT_MS, INTERRUPT_POLL_MS, INTERRUPT_CLEAR_MS, LATE_EVIDENCE_MS, POST_STOP_SUPPRESS_MS, type InterruptState, type StopSuppression } from './turn-interrupt';
@@ -3785,6 +3787,9 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   const [modelSheetOpen, setModelSheetOpenRaw] = useState(false);
   const [variantPickerOpen, setVariantPickerOpen] = useState(false);
   const [desktopVariantAnchor, setDesktopVariantAnchor] = useState<{ left: number; bottom: number } | null>(null);
+  const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
+  const [desktopEmojiAnchor, setDesktopEmojiAnchor] = useState<{ left: number; bottom: number } | null>(null);
+  const emojiSelectionRef = useRef<TextSelection | null>(null);
   const variantReturnFocusRef = useRef<any>(null);
   const modelReturnFocusRef = useRef<any>(null);
   const setModelSheetOpen = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
@@ -3799,8 +3804,14 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     }
   }, [showModelInfo, setModelSheetOpen]);
   useEffect(() => {
-    if (modelSheetOpen) setVariantPickerOpen(false);
+    if (modelSheetOpen) {
+      setVariantPickerOpen(false);
+      setEmojiPickerOpen(false);
+    }
   }, [modelSheetOpen]);
+  useEffect(() => {
+    setEmojiPickerOpen(false);
+  }, [conversationKeyFor]);
   // 切换：复用现有节点设置路径（fetchNodeConfig / updateNodeConfig(baseRevision) / 回读）。
   // 解析出来的目标绑定：**连同作用域一起存**，渲染时再校验一次当前 scope（key 只能保证 remount，
   // 不能替代首帧门：换账号/网络后第一帧就可能拿到旧 state）。
@@ -4625,11 +4636,46 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       }
     }
     if (modelSheetOpen) setModelSheetOpen(false);
+    if (emojiPickerOpen) setEmojiPickerOpen(false);
     if (variantPillState.kind === 'unfetched' || shouldRefreshComposerConfig(scopedConfigRef.current, effectiveScope, Date.now())) {
       void loadScopedNodeConfig({ force: variantPillState.kind === 'unfetched' });
     }
     setVariantPickerOpen(true);
-  }, [variantPillState.kind, desktop, modelSheetOpen, setModelSheetOpen, effectiveScope, loadScopedNodeConfig]);
+  }, [variantPillState.kind, desktop, modelSheetOpen, emojiPickerOpen, setModelSheetOpen, effectiveScope, loadScopedNodeConfig]);
+
+  const toggleEmojiPicker = useCallback(() => {
+    if (emojiPickerOpen) {
+      setEmojiPickerOpen(false);
+      return;
+    }
+    const host = hostSelection(mainComposerRef.current);
+    emojiSelectionRef.current = host ?? selectionCaptureRef.current.peek().live;
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      const triggerEl = document.querySelector<HTMLElement>('[data-testid="composer-desktop-emoji"]');
+      if (desktop && triggerEl) {
+        const rect = triggerEl.getBoundingClientRect();
+        setDesktopEmojiAnchor({
+          left: Math.round(rect.left),
+          bottom: Math.round(Math.max(0, window.innerHeight - rect.top)),
+        });
+      }
+    }
+    if (modelSheetOpen) setModelSheetOpen(false);
+    if (variantPickerOpen) setVariantPickerOpen(false);
+    setCodexSourcePickerOpen(false);
+    setEmojiPickerOpen(true);
+  }, [emojiPickerOpen, desktop, modelSheetOpen, variantPickerOpen, setModelSheetOpen]);
+
+  const handleSelectEmoji = useCallback((emoji: string) => {
+    const inserted = insertEmojiAtSelection(draftRef.current, emoji, emojiSelectionRef.current);
+    draftRef.current = inserted.value;
+    setDraft(inserted.value);
+    setDraftCursor(inserted.cursor);
+    placeCursor(inserted.cursor);
+    emojiSelectionRef.current = { start: inserted.cursor, end: inserted.cursor };
+    setEmojiPickerOpen(false);
+    mainComposerRef.current?.focus?.();
+  }, [setDraft]);
 
   const toggleModelPalette = useCallback(() => {
     if (codexUnifiedPickerRef.current) {
@@ -6716,6 +6762,17 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       {modelPaletteNode}
     </View>
   ) : modelPaletteNode;
+  const emojiPickerModal = (
+    <ComposerEmojiPicker
+      visible={emojiPickerOpen}
+      desktop={desktop}
+      safeBottom={composerInset}
+      desktopLeft={desktopEmojiAnchor?.left ?? null}
+      desktopBottom={desktopEmojiAnchor?.bottom ?? desktopPaletteBottom}
+      onSelect={handleSelectEmoji}
+      onClose={() => setEmojiPickerOpen(false)}
+    />
+  );
   const variantPickerModal = (
     <ComposerVariantPicker
       visible={variantPickerOpen}
@@ -8046,6 +8103,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
         ) : null}
         {modelPaletteOverlay}
         {variantPickerModal}
+        {emojiPickerModal}
         {showModelInfo && codexFallbackBanner && codexNodeId ? (
           <CodexQuotaFallbackBar
             banner={codexFallbackBanner}
@@ -8094,6 +8152,17 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
                 右边只留运行时才出现的「停止」、快捷键提示、麦克风和发送。 */}
             <Pressable accessibilityLabel={t('chat.addFile')} testID="composer-desktop-plus" style={({ pressed }) => [styles.desktopToolButton, pressed && { opacity: 0.6 }]} onPress={onPlusPress} hitSlop={6}>
                 <Ionicons name="add-circle-outline" size={24} color={colors.textSecondary} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('chat.emoji.open')}
+              accessibilityState={{ expanded: emojiPickerOpen }}
+              testID="composer-desktop-emoji"
+              style={({ pressed, hovered }: any) => [styles.desktopEmojiButton, (hovered || emojiPickerOpen) && styles.desktopChipHover, pressed && { opacity: 0.6 }]}
+              onPress={toggleEmojiPicker}
+              hitSlop={6}
+            >
+              <Ionicons name="happy-outline" size={22} color={emojiPickerOpen ? colors.accent : colors.textSecondary} />
             </Pressable>
                 {showModelInfo ? <Pressable
                   accessibilityRole="button"
@@ -8302,6 +8371,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       ) : null}
       {modelPaletteOverlay}
       {variantPickerModal}
+      {emojiPickerModal}
       {showModelInfo && codexFallbackBanner && codexNodeId ? (
         <CodexQuotaFallbackBar
           banner={codexFallbackBanner}
@@ -9271,6 +9341,7 @@ const makeStyles = (colors = appColors, mode = themeMode(), B = bubbleLayout()) 
   desktopToolbar: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingTop: 4, height: 38 },
   desktopToolbarSpacer: { flex: 1, minWidth: 0 },
   desktopToolButton: { width: 34, height: 34, borderRadius: radius.item, alignItems: 'center', justifyContent: 'center', marginLeft: -6 },
+  desktopEmojiButton: { width: 34, height: 34, borderRadius: radius.item, alignItems: 'center', justifyContent: 'center' },
   // flexShrink + minWidth 0:右侧边栏展开后聊天区可能只有 ~430,这一行要能收窄(模型名截断),不能把 🎤 / 发送挤出去。
   desktopToolbarRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flexShrink: 0 },
   priorityButton: { height: 28, borderRadius: radius.item, borderWidth: 1, borderColor: 'transparent', paddingHorizontal: spacing.sm, alignItems: 'center', justifyContent: 'center' },
