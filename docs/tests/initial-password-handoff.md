@@ -18,20 +18,21 @@
 - [b956428f](https://github.com/AdamSmith1925/agent-network-app/commit/b956428f4f1a34455c43514d29ff96f7e0be580b) 是从交接包恢复的原始提交。原提交共 7 个文件，新增 186 行，删除 8 行。
 - [6f959d48](https://github.com/AdamSmith1925/agent-network-app/commit/6f959d4881ebbb7460ffd30d89ecaf83e496a0c4) 登记浏览器用例，修正保留数据库重装时的原生验收逻辑，并与系统凭据库核对首次返回的密码。
 - [46ab8148](https://github.com/AdamSmith1925/agent-network-app/commit/46ab8148a1bdcafe35adb32c583b2d8395c8ff41) 调整短窗口的密码位置，补充手机连接提示和剪贴板失败、会话恢复、再次登录测试。
+- [f2726115](https://github.com/AdamSmith1925/agent-network-app/commit/f27261157316be206fd72c2b98d59ab0ca2d8dc8) 仅向弹窗传入已处理的地址。完整显示本机回环地址及实际端口，其他地址沿用项目的脱敏规则。
 
 以下统计只包含功能和测试，排除了交接说明和截图。
 
 ```text
-$ git diff --stat bd4e1b2b 46ab8148
- App.tsx                               |  15 +++++
+$ git diff --stat bd4e1b2b f2726115 -- App.tsx src src-tauri/src tests
+ App.tsx                               |  22 +++++++-
  src-tauri/src/local_hub.rs            |  64 +++++++++++++++++++---
  src/InitialPasswordDialog.tsx         |  65 ++++++++++++++++++++++
  src/i18n-onboarding-cloud.ts          |  11 ++++
- src/local-hub-runtime.test.ts         |   6 ++
- src/local-hub.ts                      |   2 +
+ src/local-hub-runtime.test.ts         |  10 ++++
+ src/local-hub.ts                      |   9 +++
  tests/drives.json                     |   4 ++
  tests/test-initial-password/drive.mjs | 100 ++++++++++++++++++++++++++++++++++
- 8 files changed, 259 insertions(+), 8 deletions(-)
+ 8 files changed, 276 insertions(+), 9 deletions(-)
 ```
 
 ## PR 描述草稿
@@ -48,7 +49,10 @@ $ git diff --stat bd4e1b2b 46ab8148
 
 | 项目 | 结果 |
 | --- | --- |
+| 全仓 `npm test` | Node.js 22.24.0 和 Bun 1.3.14 下通过 809/809 个测试文件。并行编译时网络重试用例触发过 40 毫秒超时，单独运行全套测试通过，未修改超时或跳过用例。 |
 | Playwright + Chromium | 中英文均通过。覆盖首次创建、地址和账号、复制与拒绝授权、340 × 370 窗口、关闭、会话恢复和再次登录。桌面 IPC 使用模拟数据。 |
+| Linux WebKit 26 | 使用临时 Playwright 测试程序复测通过。点击复制后实际粘贴到测试文本框，内容与示例密码一致。剪贴板拒绝授权、短窗口、恢复会话和退出后登录均通过。第三方请求由本地模拟响应处理。 |
+| Hub 地址 | 地址显示检查 48/48、脱敏函数测试 64/64 通过。补充了本机端口、远端主机、用户信息、路径及伪装成本机地址的输入。 |
 | 交互检查 | 浅色和深色窗口的键盘焦点、关闭按钮、Esc 键与确认按钮验证通过。 |
 | Linux 原生逻辑 | 真实 CommHub 0.9.22 和隔离的 Secret Service 验证通过。覆盖新注册密码登录、状态、重复启动、重启、凭据恢复，以及首次和保留数据库的两次冒烟测试。此项使用提取自同一源码的测试程序。 |
 | macOS 实机 | 待验证。需在 Mac 上确认系统钥匙串、原生剪贴板和窗口表现。 |
