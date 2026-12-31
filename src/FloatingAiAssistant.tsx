@@ -345,7 +345,7 @@ export default function FloatingAiAssistant({
           accessibilityRole="button"
           accessibilityLabel={t('aiAssistant.btn.close')}
           onPress={() => setOpen(false)}
-          style={StyleSheet.absoluteFillObject}
+          style={StyleSheet.absoluteFill}
         />
       ) : null}
 
@@ -736,7 +736,11 @@ export default function FloatingAiAssistant({
 
 const makeStyles = () => StyleSheet.create({
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     zIndex: 45,
     elevation: 45,
   },
@@ -853,7 +857,7 @@ const makeStyles = () => StyleSheet.create({
   bannerBtnText: {
     color: colors.onSolid,
     fontSize: typeScale.caption,
-    fontWeight: weight.semibold,
+    fontWeight: weight.strong,
   },
   noticeBar: {
     flexDirection: 'row',
@@ -983,7 +987,7 @@ const makeStyles = () => StyleSheet.create({
   actionApplyText: {
     color: colors.onSolid,
     fontSize: typeScale.caption,
-    fontWeight: weight.semibold,
+    fontWeight: weight.strong,
   },
   actionAppliedText: {
     color: colors.accent,
@@ -1056,7 +1060,7 @@ const makeStyles = () => StyleSheet.create({
   fieldLabel: {
     color: colors.textSecondary,
     fontSize: typeScale.caption,
-    fontWeight: weight.semibold,
+    fontWeight: weight.strong,
     marginTop: spacing.xs,
   },
   chipWrap: {
@@ -1082,7 +1086,7 @@ const makeStyles = () => StyleSheet.create({
   },
   chipTextActive: {
     color: colors.accent,
-    fontWeight: weight.semibold,
+    fontWeight: weight.strong,
   },
   inputField: {
     minHeight: 38,
@@ -1116,7 +1120,7 @@ const makeStyles = () => StyleSheet.create({
   primaryBtnText: {
     color: colors.onSolid,
     fontSize: typeScale.small,
-    fontWeight: weight.semibold,
+    fontWeight: weight.strong,
   },
   secondaryBtn: {
     minHeight: 40,
