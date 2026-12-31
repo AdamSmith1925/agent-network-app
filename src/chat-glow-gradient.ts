@@ -18,7 +18,7 @@ const STYLE_GLOW_SPEC: Readonly<
   >
 > = {
   'warm-glow': {
-    light: { rgb: GLOW_WARM.light, alpha: [0.52, 0.2], extent: '75% 80%' },
+    light: { rgb: GLOW_WARM.light, alpha: [0.24, 0.08], extent: '62% 66%' },
     dark: { rgb: GLOW_WARM.dark, alpha: [0.09, 0.03], extent: '60% 65%' },
   },
   mist: {

@@ -7,7 +7,9 @@ function ck(name: string, ok: boolean) {
 }
 
 setThemeMode('light');
-ck('default light workspace uses warm-glow alabaster canvas', colors.bg === '#faf6f0');
+ck('default light workspace uses clean neutral gray canvas', colors.bg === '#f6f7f9');
+setThemeStyle('warm-glow');
+ck('warm-glow light workspace uses refined light ivory canvas', colors.bg === '#faf9f7');
 setThemeStyle('neutral');
 ck('neutral light workspace is a neutral gray canvas', colors.bg === '#f6f7f9');
 ck('light cards are white and distinct from canvas', colors.card === '#ffffff' && colors.card !== colors.bg);

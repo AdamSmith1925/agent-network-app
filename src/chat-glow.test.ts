@@ -2,22 +2,22 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { chatCornerGlowGradient, GLOW_WARM } from './chat-glow-gradient';
 
-// #6142 / #6177：
-// - 新装默认 `warm-glow`（暖光氛围）铺柔和暖黄/暖桃窗体氛围渐变（浅/深色均过对比度）；
-// - 显式选择 `neutral`（极简中性）永远不铺暖桃/任何整窗渐变，100% 保留 #f6f7f9 / #111113 纯净底色；
+// #6142 / #6177 / #26：
+// - 新装默认 `neutral`（极简中性）永远不铺暖桃/任何整窗渐变，100% 保留 #f6f7f9 / #111113 纯净底色；
+// - 显式选择 `warm-glow`（暖光氛围）铺克制轻暖窗体氛围渐变（浅色降浓去黄、深色低透明）；
 // - `mist` / `sage` / `dusk` 各自提供克制低饱和轻氛围层。
 
 const defaultLight = chatCornerGlowGradient('light');
 const defaultDark = chatCornerGlowGradient('dark');
-assert.ok(defaultLight && defaultLight.includes('radial-gradient') && defaultLight.includes(GLOW_WARM.light), '默认（warm-glow）浅色铺暖光氛围渐变');
-assert.ok(defaultDark && defaultDark.includes('radial-gradient') && defaultDark.includes(GLOW_WARM.dark), '默认（warm-glow）深色铺低透明暖光氛围渐变');
+assert.equal(defaultLight, null, '默认（neutral）浅色零渐变');
+assert.equal(defaultDark, null, '默认（neutral）深色零渐变');
 assert.equal(chatCornerGlowGradient('light', 'neutral'), null, '显式 neutral 浅色零渐变');
 assert.equal(chatCornerGlowGradient('dark', 'neutral'), null, '显式 neutral 深色零渐变');
 
 const warmLight = chatCornerGlowGradient('light', 'warm-glow');
 const warmDark = chatCornerGlowGradient('dark', 'warm-glow');
-assert.ok(warmLight && warmLight.includes('radial-gradient') && warmLight.includes(GLOW_WARM.light), 'warm-glow 浅色恢复暖光氛围渐变');
-assert.ok(warmDark && warmDark.includes('radial-gradient') && warmDark.includes(GLOW_WARM.dark), 'warm-glow 深色恢复低透明暖光氛围渐变');
+assert.ok(warmLight && warmLight.includes('radial-gradient') && warmLight.includes(GLOW_WARM.light) && warmLight.includes('0.24'), 'warm-glow 浅色铺克制轻暖氛围渐变');
+assert.ok(warmDark && warmDark.includes('radial-gradient') && warmDark.includes(GLOW_WARM.dark), 'warm-glow 深色铺低透明暖光氛围渐变');
 
 for (const style of ['mist', 'sage', 'dusk'] as const) {
   for (const mode of ['light', 'dark'] as const) {

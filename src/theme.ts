@@ -290,7 +290,7 @@ const apply = (
   preferenceListeners.forEach(l => l());
 };
 
-/** 用户在设置里选了一项主题风格（或冷启动读到了存储）。非法值自动回落默认主题风格（warm-glow）。 */
+/** 用户在设置里选了一项主题风格（或冷启动读到了存储）。非法值自动回落默认主题风格（neutral）。 */
 export const setThemeStyle = (next: ThemeStyleId | string | null | undefined): void => {
   const resolved = parseStoredThemeStyle(next);
   apply(resolved);
