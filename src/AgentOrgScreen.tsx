@@ -9,12 +9,12 @@ import DialogFrame from './DialogFrame';
 import { listenEscapeClose } from './escape-close';
 import { fetchScopedStatus, type HubConfig } from './api';
 import { loadAgentOrg, moveAgentDepartment, openAgentOrg, orgCacheScope, orgLoadErrorReason, peekAgentDepartments } from './agent-org-api';
-import { showUnassigned, agentCount, agentsDirectlyIn, formatPriorRegistrationMeta, hiddenAgentsDirectlyIn, matchesPlacedAgentQuery, orgTree, placeAgents, staleDays, type AgentOrgData, type DemoMove, type PlacedAgent } from './agent-org-model';
+import { isOrgAllFocus, ORG_ALL_FOCUS, showUnassigned, agentCount, agentsDirectlyIn, formatPriorRegistrationMeta, hiddenAgentsDirectlyIn, matchesPlacedAgentQuery, orgTree, placeAgents, staleDays, type AgentOrgData, type DemoMove, type PlacedAgent } from './agent-org-model';
 import { childrenOf, deptPathLabel, flattenTree, subtreeIds, type Department } from './org-model';
 import { createDepartment, deleteDepartment, updateDepartment, OrgRequestError } from './org-api';
 import { blockersFromDetail, canEditAnyDepartment, DEPT_MENU_LABEL_KEY, deleteBlockers, deptMenuActions, isDeleteBlocked, type DeleteBlockers, type DeptMenuAction } from './agent-org-dept-menu';
 import OrgGoalCard from './OrgGoalCard';
-import { applyOrgGoalDetailToSnapshot, loadOrgGoals, ORG_ROOT_SCOPE_ID, peekOrgGoals, type OrgGoalDetail, type OrgGoalsSnapshot } from './org-goals';
+import { applyOrgGoalDetailToSnapshot, loadOrgGoals, ORG_ROOT_SCOPE_ID, orgGoalScopeForFocus, peekOrgGoals, type OrgGoalDetail, type OrgGoalsSnapshot } from './org-goals';
 import { anchorRowMenu, rowMenuHeight, rowMenuMetrics } from './agent-row-menu';
 import { elevated } from './elevation';
 import { uiScale } from './ui-scale';
@@ -36,7 +36,7 @@ import { peekOrg, peekOrgStatus, recallOrg, rememberOrg, rememberOrgStatus } fro
 import { mobileGlowActive } from './glow-mode';
 
 /** canManageStructure = 网络 owner / admin(或 Hub 管理员):能建根部门;旧 Hub 没有 viewer_can 时也按它决定能不能改。 */
-type Props = { cfg: HubConfig; networkId?: string; phone: boolean; canManageStructure?: boolean;
+type Props = { cfg: HubConfig; networkId?: string; networkName?: string; phone: boolean; canManageStructure?: boolean;
   /** 一级栏「组织」整页(2026-11-15):用满主窗口内容区,不套设置页的 760 上限。 */
   fullWidth?: boolean;
   /** 一级栏整页:点 Agent 行 /「管理」→ 打开它的节点页(权限等)。管理员 2026-11-15「点击 AGENT,设置不了权限」。 */
@@ -76,7 +76,7 @@ export default function AgentOrgScreen(p: Props) {
     <AgentOrgErrorActionsContext.Provider value={errorActions}>
       <View testID="agent-org-page" style={[styles.page, p.fullWidth && styles.pageFill, p.phone && styles.pagePhone]}>
         {p.networkId
-          ? <OrgBody key={JSON.stringify([p.cfg.serverUrl, p.cfg.profileId, p.cfg.username, p.cfg.token, p.networkId])} cfg={scopedCfg} networkId={p.networkId} phone={p.phone} canManageStructure={!!p.canManageStructure} fill={!!p.fullWidth && !p.phone} onOpenAgent={p.onOpenAgent} onOpenChat={p.onOpenChat} onScrollTop={p.onScrollTop} phoneHeader={p.phoneHeader} title={p.title} onPopOut={p.onPopOut} renderMembers={p.renderMembers} renderPeople={p.renderPeople} />
+          ? <OrgBody key={JSON.stringify([p.cfg.serverUrl, p.cfg.profileId, p.cfg.username, p.cfg.token, p.networkId])} cfg={scopedCfg} networkId={p.networkId} networkName={p.networkName} phone={p.phone} canManageStructure={!!p.canManageStructure} fill={!!p.fullWidth && !p.phone} onOpenAgent={p.onOpenAgent} onOpenChat={p.onOpenChat} onScrollTop={p.onScrollTop} phoneHeader={p.phoneHeader} title={p.title} onPopOut={p.onPopOut} renderMembers={p.renderMembers} renderPeople={p.renderPeople} />
           : <>{p.phoneHeader}<NoNetwork /></>}
       </View>
     </AgentOrgErrorActionsContext.Provider>
@@ -115,7 +115,7 @@ function firstOrgFrame(cfg: HubConfig, networkId: string): OrgPhase {
   return data ? { kind: 'ready', data } : { kind: 'loading', departments: peekAgentDepartments(cfg, networkId) };
 }
 
-function OrgBody(p: { cfg: HubConfig; networkId: string; phone: boolean; canManageStructure: boolean; fill?: boolean; onOpenAgent?: (alias: string) => void; onOpenChat?: (alias: string) => void; phoneHeader?: ReactNode; onScrollTop?: () => void; title?: string; onPopOut?: () => void; renderMembers?: () => ReactNode; renderPeople?: (deptId: string | null, onSelect: (id: string | null) => void, onOpenAccounts?: () => void) => ReactNode }) {
+function OrgBody(p: { cfg: HubConfig; networkId: string; networkName?: string; phone: boolean; canManageStructure: boolean; fill?: boolean; onOpenAgent?: (alias: string) => void; onOpenChat?: (alias: string) => void; phoneHeader?: ReactNode; onScrollTop?: () => void; title?: string; onPopOut?: () => void; renderMembers?: () => ReactNode; renderPeople?: (deptId: string | null, onSelect: (id: string | null) => void, onOpenAccounts?: () => void) => ReactNode }) {
   const { t } = useTranslation();
   const win = useWindowDimensions();
   const narrowFill = !!p.fill && win.width < 920;
@@ -132,15 +132,13 @@ function OrgBody(p: { cfg: HubConfig; networkId: string; phone: boolean; canMana
     setMemberQuery('');
   }, []);
   const [moves, setMoves] = useState<DemoMove[]>([]);
-  // 默认落点和成员列表共享一次归属计算。预览时已点选的部门优先。
+  // 默认落点和成员列表共享一次归属计算。预览时已点选的部门优先；桌面默认落在顶层「整个组织（全部）」。
   const placed = useMemo(() => (data ? placeAgents(data, moves, { recentDays: 0 }) : []), [data, moves]);
   const focus = useMemo(() => {
-    if (selected === null || (selected && (!data || data.departments.some(d => d.id === selected)))) return selected;
+    if (selected === ORG_ALL_FOCUS || selected === null || (selected && (!data || data.departments.some(d => d.id === selected)))) return selected;
     if (p.phone || !data) return undefined;
-    const ids = new Set(placed.map(a => a.departmentId));
-    const rows = flattenTree(orgTree(data));
-    return ids.has(null) ? null : rows.find(row => ids.has(row.dept.id))?.dept.id ?? rows[0]?.dept.id ?? null;
-  }, [selected, data, placed, p.phone]);
+    return ORG_ALL_FOCUS;
+  }, [selected, data, p.phone]);
   const [pickAgent, setPickAgent] = useState<string | null>(null);
   const [pickDept, setPickDept] = useState<string | null | undefined>(undefined);
   const [adjustNote, setAdjustNote] = useState('');
@@ -156,7 +154,8 @@ function OrgBody(p: { cfg: HubConfig; networkId: string; phone: boolean; canMana
   const [goalEditReq, setGoalEditReq] = useState<{ scopeId: string; seq: number } | null>(null);
   const handleOrgGoalSaved = useCallback((detail: OrgGoalDetail) => {
     setOrgGoals(prev => (prev ? applyOrgGoalDetailToSnapshot(prev, detail) : prev));
-  }, []);
+    setDeptNote(t('orgGoal.savedNotice'));
+  }, [t]);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => (p.fill ? readCollapsed() : new Set()));
   const toggleCollapsed = (id: string) => setCollapsed(prev => {
     const next = new Set(prev);
@@ -198,7 +197,7 @@ function OrgBody(p: { cfg: HubConfig; networkId: string; phone: boolean; canMana
   const toastOk = !['saveForbidden', 'saveNoDepartment', 'saveNoNode', 'saveUnsupported', 'saveFailed', 'bulkNone', 'demoNeedPick'].some(k => toast === t(`agentOrg.${k}`));
   useEffect(() => {
     if (!toast) return;
-    const id = setTimeout(() => { setDeptNote(''); setAdjustNote(''); }, toastOk ? 2600 : 6000);
+    const id = setTimeout(() => { setDeptNote(''); setAdjustNote(''); }, toastOk ? 3800 : 6000);
     return () => clearTimeout(id);
   }, [toast, toastOk]);
 
@@ -297,9 +296,9 @@ function OrgBody(p: { cfg: HubConfig; networkId: string; phone: boolean; canMana
     setDeptNote('');
     if (action === 'createRoot') setDeptEditor({ parent: null, mode: 'create' });
     else if (action === 'editRootGoal') {
-      if (view !== 'chart' && focus !== null) {
-        if (p.fill || p.phone) setView('chart');
-        else focusDept(null);
+      if (view !== 'chart') {
+        focusDept(ORG_ALL_FOCUS);
+        setDeptTab('agents');
       }
       setGoalEditReq(prev => ({ scopeId: ORG_ROOT_SCOPE_ID, seq: (prev?.seq ?? 0) + 1 }));
     } else if (!dept) return;
@@ -415,7 +414,7 @@ function OrgBody(p: { cfg: HubConfig; networkId: string; phone: boolean; canMana
           {showTree ? (
             <View testID="agent-org-navigation" style={!p.phone ? [styles.navigation, p.fill && styles.navigationFill, narrowFill && { width: 216 }, p.fill && mobileGlowActive() && { backgroundColor: 'transparent', borderRightColor: colors.border + '66' }] : undefined}>
               {p.fill ? <>
-                <DepartmentTree fill onOpenAgent={p.onOpenAgent} onSelectAgent={selectDirectoryAgent} title={p.title} data={navigation} pending={!!preview} placed={placed} focus={view !== 'dept' ? undefined : focus} onFocus={focusDept} collapsed={collapsed} onToggle={toggleCollapsed}
+                <DepartmentTree fill networkName={p.networkName} onOpenAgent={p.onOpenAgent} onSelectAgent={selectDirectoryAgent} title={p.title} data={navigation} pending={!!preview} placed={placed} focus={view !== 'dept' ? undefined : focus} onFocus={focusDept} collapsed={collapsed} onToggle={toggleCollapsed}
                   nav={preview ? [] : [
                     // 管理员 2026-11-15「组织架构图做好看一点，还需要有那种宣传效果」:侧栏第一项「架构图」。
                     { key: 'chart', label: t('agentOrg.showcase.nav'), icon: 'git-network-outline', selected: view === 'chart', onPress: () => setView('chart') },
@@ -438,16 +437,16 @@ function OrgBody(p: { cfg: HubConfig; networkId: string; phone: boolean; canMana
               </> : p.phone ? <>
                 {data
                   ? <PhoneChartCard data={data} placed={placed} statusByAlias={statusByAlias} hasStatus={hasStatus} onPress={() => setView('chart')} />
-                  : <DirectoryPending tree={navigation} onFocus={setFocus} phone />}
-                <PhoneDepartmentList data={navigation} pending={!data} placed={placed} statusByAlias={statusByAlias} onOpenAgent={p.onOpenAgent} onOpenChat={p.onOpenChat} onFocus={setFocus}
+                  : <DirectoryPending tree={navigation} networkName={p.networkName} onFocus={setFocus} phone />}
+                <PhoneDepartmentList data={navigation} networkName={p.networkName} pending={!data} placed={placed} statusByAlias={statusByAlias} onOpenAgent={p.onOpenAgent} onOpenChat={p.onOpenChat} onFocus={setFocus}
                   hint={!!data && canEditAnyDepartment(data.departments, p.canManageStructure, treeApi)}
                   onMenu={data ? (dept, x, y) => { openDeptMenu(dept, x, y, true); } : undefined} />
-              </> : <DepartmentTree pending={!data} data={navigation} placed={placed} focus={focus} onFocus={setFocus}
+              </> : <DepartmentTree networkName={p.networkName} pending={!data} data={navigation} placed={placed} focus={focus} onFocus={setFocus}
                 onMenu={data ? (dept, x, y) => { openDeptMenu(dept, x, y, true); } : undefined} />}
             </View>
           ) : null}
           {!data ? (
-            !p.phone || !showTree ? <DirectoryPending tree={navigation} focus={focus} onFocus={setFocus} phone={p.phone} /> : null
+            !p.phone || !showTree ? <DirectoryPending tree={navigation} networkName={p.networkName} focus={focus} onFocus={setFocus} phone={p.phone} /> : null
           ) : (p.fill || p.phone) && view === 'chart' ? (
             <View style={{ flex: 1, minWidth: 0, minHeight: 0 }} testID="agent-org-chart">
               {p.phone && !nativeOrgMapActive() ? (
@@ -462,7 +461,7 @@ function OrgBody(p: { cfg: HubConfig; networkId: string; phone: boolean; canMana
                     cfg={p.cfg}
                     networkId={p.networkId}
                     scopeId={ORG_ROOT_SCOPE_ID}
-                    scopeName={t('orgGoal.rootLabel')}
+                    scopeName={p.networkName || t('orgGoal.rootLabel')}
                     snapshot={orgGoals}
                     departments={data.departments}
                     placed={placed}
@@ -540,24 +539,29 @@ function OrgBody(p: { cfg: HubConfig; networkId: string; phone: boolean; canMana
               <View style={styles.detailHeadFill}><Text style={styles.title}>{t('agentOrg.memberAccounts')}</Text></View>
               <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ padding: spacing.md }}>{p.renderMembers()}</ScrollView>
             </View>
-          ) : showDetail ? (
+          ) : showDetail ? (() => {
+            const detailGoalScopeId = orgGoalScopeForFocus(focus);
+            const detailGoalScopeName = detailGoalScopeId === ORG_ROOT_SCOPE_ID
+              ? (p.networkName || t('orgGoal.rootLabel'))
+              : (data.departments.find(d => d.id === detailGoalScopeId)?.name ?? t('orgGoal.rootLabel'));
+            return (
             <View style={!p.phone ? { flex: 1, minWidth: 0, minHeight: 0 } : undefined} testID="agent-org-detail">
-              <DepartmentDetail key={focus ?? 'unassigned'} query={memberQuery} setQuery={setMemberQuery} data={data} placed={placed} focus={focus ?? null} phone={p.phone} onFocus={setFocus} onBack={() => setFocus(undefined)}
+              <DepartmentDetail key={focus ?? 'unassigned'} networkName={p.networkName} query={memberQuery} setQuery={setMemberQuery} data={data} placed={placed} focus={focus ?? null} phone={p.phone} onFocus={setFocus} onBack={() => setFocus(undefined)}
                 fill={p.fill}
                 note=""
-                goalCard={orgGoals ? (
+                goalCard={orgGoals && detailGoalScopeId ? (
                   <OrgGoalCard
                     cfg={p.cfg}
                     networkId={p.networkId}
-                    scopeId={focus ?? ORG_ROOT_SCOPE_ID}
-                    scopeName={focus ? (data.departments.find(d => d.id === focus)?.name ?? t('orgGoal.rootLabel')) : t('orgGoal.rootLabel')}
+                    scopeId={detailGoalScopeId}
+                    scopeName={detailGoalScopeName}
                     snapshot={orgGoals}
                     departments={data.departments}
                     placed={placed}
                     statusByAlias={statusByAlias}
                     canManageStructure={p.canManageStructure}
                     compact={p.phone}
-                    editRequestSeq={goalEditReq?.scopeId === (focus ?? ORG_ROOT_SCOPE_ID) ? goalEditReq.seq : undefined}
+                    editRequestSeq={goalEditReq?.scopeId === detailGoalScopeId ? goalEditReq.seq : undefined}
                     onSaved={handleOrgGoalSaved}
                   />
                 ) : null}
@@ -593,7 +597,8 @@ function OrgBody(p: { cfg: HubConfig; networkId: string; phone: boolean; canMana
                   setAdjustNote(t('agentOrg.bulkDone', { ok, fail }));
                 }} />
             </View>
-          ) : null}
+            );
+          })() : null}
           </View>
         </View>
       ) : null}
@@ -645,7 +650,7 @@ function OrgBody(p: { cfg: HubConfig; networkId: string; phone: boolean; canMana
           setPhase({ kind: 'ready', data: refreshed });
           setMoves([]);
           void loadOrgGoals(p.cfg, p.networkId).then(snap => setOrgGoals(snap)).catch(() => undefined);
-          if (focus === gone.id) setFocus(p.phone ? undefined : (gone.parent_id ?? null));
+          if (focus === gone.id) setFocus(p.phone ? undefined : (gone.parent_id ?? ORG_ALL_FOCUS));
           setDeptNote(t('agentOrg.deleted', { name: gone.name }));
           setDeleting(null);
         }} /> : null}
@@ -731,8 +736,8 @@ function DepartmentEditor(p: { cfg: HubConfig; networkId: string; data: AgentOrg
   </DialogFrame>;
 }
 
-function DepartmentTree(p: { data: Pick<AgentOrgData, 'departments'>; pending?: boolean; placed: PlacedAgent[]; focus: string | null | undefined; onFocus: (id: string | null) => void; onMenu?: (dept: Department | null, x: number, y: number) => void;
-  /** 一级栏整页:列头带统计 / 新建,未归属置顶,可折叠,行更紧,树撑满列高。 */
+function DepartmentTree(p: { data: Pick<AgentOrgData, 'departments'>; networkName?: string; pending?: boolean; placed: PlacedAgent[]; focus: string | null | undefined; onFocus: (id: string | null) => void; onMenu?: (dept: Department | null, x: number, y: number) => void;
+  /** 一级栏整页:列头带统计 / 新建,整个组织（全部）置顶,未归属其后,可折叠,行更紧,树撑满列高。 */
   fill?: boolean; onOpenAgent?: (alias: string) => void; onSelectAgent?: (agent: PlacedAgent) => void; collapsed?: ReadonlySet<string>; onToggle?: (id: string) => void; summary?: string; onCreateRoot?: () => void;
   title?: string; onPopOut?: () => void; nav?: { key: string; label: string; icon: 'git-network-outline' | 'people-outline'; selected: boolean; onPress: () => void }[] }) {
   const { t } = useTranslation();
@@ -742,6 +747,18 @@ function DepartmentTree(p: { data: Pick<AgentOrgData, 'departments'>; pending?: 
   const found = useMemo(() => phoneSearch(p.data, p.placed, query, undefined, Infinity), [p.data, p.placed, query]);
   const rows = found ? [] : flattenTree(tree, p.fill ? { collapsed: p.collapsed } : {});
   const unowned = agentCount(p.placed, p.data, null);
+  const wholeOrgLabel = p.networkName ? t('agentOrg.wholeOrgNamed', { name: p.networkName }) : t('agentOrg.wholeOrg');
+  const wholeOrgRow = (
+    <DepartmentRow
+      testID="agent-org-dept-all"
+      label={wholeOrgLabel}
+      selected={p.focus === ORG_ALL_FOCUS}
+      count={p.pending ? undefined : p.placed.length}
+      dense={p.fill}
+      onPress={() => p.onFocus(ORG_ALL_FOCUS)}
+      onMenuAt={p.onMenu ? (x, y) => p.onMenu!(null, x, y) : undefined}
+    />
+  );
   const unassignedRow = !p.pending && showUnassigned(unowned) ? (
     <DepartmentRow
       testID="agent-org-dept-unassigned"
@@ -774,8 +791,9 @@ function DepartmentTree(p: { data: Pick<AgentOrgData, 'departments'>; pending?: 
     <View testID="agent-org-departments" style={{ padding: spacing.sm }} {...({ dataSet: { orgDeptTree: '1' } } as object)}>
       <Text style={styles.sectionLabel}>{t('agentOrg.departments')}</Text>
       <ScrollView style={{ maxHeight: 560 }}>
-      {deptRows}
+      {wholeOrgRow}
       {unassignedRow}
+      {deptRows}
       </ScrollView>
     </View>
   );
@@ -851,8 +869,9 @@ function DepartmentTree(p: { data: Pick<AgentOrgData, 'departments'>; pending?: 
             ))}
             <Text style={styles.treeSection}>{t('agentOrg.departments')}</Text>
           </> : null}
+          {wholeOrgRow}
           {unassignedRow}
-          {unassignedRow ? <View style={styles.treeDivider} /> : null}
+          <View style={styles.treeDivider} />
           {deptRows}
         </ScrollView>
       )}
@@ -888,13 +907,15 @@ function AvatarStack(p: { aliases: string[]; muted?: boolean }) {
   </View>;
 }
 
-function PhoneDepartmentList(p: { data: Pick<AgentOrgData, 'departments'>; pending?: boolean; placed: PlacedAgent[]; onFocus: (id: string | null) => void; onMenu?: (dept: Department | null, x: number, y: number) => void; hint: boolean;
+function PhoneDepartmentList(p: { data: Pick<AgentOrgData, 'departments'>; networkName?: string; pending?: boolean; placed: PlacedAgent[]; onFocus: (id: string | null) => void; onMenu?: (dept: Department | null, x: number, y: number) => void; hint: boolean;
   statusByAlias: ReadonlyMap<string, string>; onOpenAgent?: (alias: string) => void; onOpenChat?: (alias: string) => void }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
   const [attentionOpen, setAttentionOpen] = useState(false);
   // 只列一级部门；点进去是部门页（子部门 + 成员），不在一屏里摊开整棵树。
   const rows = phoneLevel(p.data, null);
+  const allFacts = phoneDeptFacts(p.placed, p.data, ORG_ALL_FOCUS, PHONE_AVATAR_STACK, p.statusByAlias);
+  const wholeOrgLabel = p.networkName ? t('agentOrg.wholeOrgNamed', { name: p.networkName }) : t('agentOrg.wholeOrg');
   const unowned = phoneDeptFacts(p.placed, p.data, null, PHONE_AVATAR_STACK, p.statusByAlias);
   const found = phoneSearch(p.data, p.placed, query, p.statusByAlias);
   const attention = attentionAgents(p.placed, p.statusByAlias);
@@ -988,6 +1009,31 @@ function PhoneDepartmentList(p: { data: Pick<AgentOrgData, 'departments'>; pendi
     </View> : null}
     <Text style={[styles.phoneSection, { marginTop: spacing.lg }]}>{t('agentOrg.departments')}</Text>
     <View style={styles.phoneGroup}>
+      <Pressable testID="agent-org-dept-all" accessibilityRole="button" accessibilityLabel={p.pending ? wholeOrgLabel : `${wholeOrgLabel}, ${sub(allFacts)}`}
+        onPress={() => p.onFocus(ORG_ALL_FOCUS)}
+        onLongPress={pointerUi() ? undefined : p.onMenu ? e => p.onMenu!(null, e.nativeEvent.pageX, e.nativeEvent.pageY) : undefined}
+        style={({ pressed }) => [styles.phoneRow, { paddingLeft: spacing.md }, pressed && { backgroundColor: colors.rowHover }]}>
+        <AvatarStack aliases={allFacts.avatars} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text testID="agent-org-dept-all-label" numberOfLines={1} style={styles.phoneRowTitle}>{wholeOrgLabel}</Text>
+          {p.pending ? null : <Text testID="agent-org-dept-all-value" numberOfLines={1} style={styles.phoneRowSub}>{sub(allFacts)}</Text>}
+        </View>
+        <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
+      </Pressable>
+    </View>
+    {!p.pending && showUnassigned(unowned.count) ? <View style={[styles.phoneGroup, { marginTop: spacing.sm }]}>
+      <Pressable testID="agent-org-dept-unassigned" accessibilityRole="button" onPress={() => p.onFocus(null)}
+        onLongPress={pointerUi() ? undefined : p.onMenu ? e => p.onMenu!(null, e.nativeEvent.pageX, e.nativeEvent.pageY) : undefined}
+        style={({ pressed }) => [styles.phoneRow, { paddingLeft: spacing.md }, pressed && { backgroundColor: colors.rowHover }]}>
+        <AvatarStack aliases={unowned.avatars} muted />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text testID="agent-org-dept-unassigned-label" style={styles.phoneRowTitle}>{t('agentOrg.unowned')}</Text>
+          <Text testID="agent-org-dept-unassigned-value" numberOfLines={1} style={styles.phoneRowSub}>{unowned.count > 0 ? t('agentOrg.phone.unownedSub', { count: unowned.count }) : t('agentOrg.phone.unownedNone')}</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
+      </Pressable>
+    </View> : null}
+    <View style={[styles.phoneGroup, { marginTop: spacing.sm }]}>
       {rows.length ? rows.map((row, i) => {
         const f = phoneDeptFacts(p.placed, p.data, row.dept.id, PHONE_AVATAR_STACK, p.statusByAlias);
         return <Pressable key={row.dept.id} testID={`agent-org-dept-${row.dept.id}`} accessibilityRole="button" accessibilityLabel={p.pending ? row.dept.name : `${row.dept.name}, ${sub(f)}`}
@@ -1004,18 +1050,6 @@ function PhoneDepartmentList(p: { data: Pick<AgentOrgData, 'departments'>; pendi
         </Pressable>;
       }) : <Text testID="agent-org-empty" style={[styles.phoneRowSub, { padding: spacing.md }]}>{t('agentOrg.empty')}</Text>}
     </View>
-    {!p.pending && showUnassigned(unowned.count) ? <View style={[styles.phoneGroup, { marginTop: spacing.md }]}>
-      <Pressable testID="agent-org-dept-unassigned" accessibilityRole="button" onPress={() => p.onFocus(null)}
-        onLongPress={pointerUi() ? undefined : p.onMenu ? e => p.onMenu!(null, e.nativeEvent.pageX, e.nativeEvent.pageY) : undefined}
-        style={({ pressed }) => [styles.phoneRow, { paddingLeft: spacing.md }, pressed && { backgroundColor: colors.rowHover }]}>
-        <AvatarStack aliases={unowned.avatars} muted />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text testID="agent-org-dept-unassigned-label" style={styles.phoneRowTitle}>{t('agentOrg.unowned')}</Text>
-          <Text testID="agent-org-dept-unassigned-value" numberOfLines={1} style={styles.phoneRowSub}>{unowned.count > 0 ? t('agentOrg.phone.unownedSub', { count: unowned.count }) : t('agentOrg.phone.unownedNone')}</Text>
-        </View>
-        <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
-      </Pressable>
-    </View> : null}
     {p.hint ? <Text testID="agent-org-departments-edit-hint" style={styles.phoneHint}>{t(pointerUi() ? 'agentOrg.departmentsEditHint' : 'agentOrg.phone.hint.touch')}</Text> : null}
     </>}
   </View>;
@@ -1035,6 +1069,7 @@ function DepartmentRow(p: { testID: string; label: string; depth?: number; selec
   const { t } = useTranslation();
   const pointer = pointerUi();
   const unassigned = p.testID === 'agent-org-dept-unassigned';
+  const wholeOrg = p.testID === 'agent-org-dept-all';
   if (p.dense) {
     // 整页:行 34 高;左侧固定一格放折叠箭头(没有子部门就空着,文字照样对齐);悬停出「⋯」。
     return <Pressable testID={p.testID} accessibilityRole="button" accessibilityLabel={p.count == null ? p.label : `${p.label}, ${t('agentOrg.agentsCount', { count: p.count })}`} accessibilityState={{ selected: p.selected, expanded: p.expanded }} aria-selected={p.selected} onPress={p.onPress}
@@ -1046,8 +1081,8 @@ function DepartmentRow(p: { testID: string; label: string; depth?: number; selec
           onPress={e => { e.stopPropagation?.(); p.onToggle!(); }} hitSlop={4} style={styles.treeChevron}>
           <Ionicons name={p.expanded ? 'chevron-down' : 'chevron-forward'} size={13} color={colors.textMuted} />
         </Pressable> : <View style={styles.treeChevron} />}
-        <Ionicons name={unassigned ? 'file-tray-outline' : (p.expanded ? 'folder-open-outline' : 'folder-outline')} size={16} color={p.selected ? colors.accent : p.attention ? colors.blocked : colors.textMuted} />
-        <Text testID={`${p.testID}-label`} numberOfLines={1} style={{ flex: 1, minWidth: 0, color: p.selected ? colors.accent : colors.text, fontSize: typeScale.small, fontWeight: p.selected || unassigned ? '600' : '400' }}>{p.label}</Text>
+        <Ionicons name={wholeOrg ? 'business-outline' : unassigned ? 'file-tray-outline' : (p.expanded ? 'folder-open-outline' : 'folder-outline')} size={16} color={p.selected ? colors.accent : p.attention ? colors.blocked : colors.textMuted} />
+        <Text testID={`${p.testID}-label`} numberOfLines={1} style={{ flex: 1, minWidth: 0, color: p.selected ? colors.accent : colors.text, fontSize: typeScale.small, fontWeight: p.selected || unassigned || wholeOrg ? '600' : '400' }}>{p.label}</Text>
         {/* 数字和「⋯」叠在同一格:悬停时换成「⋯」。按钮一直挂着、只切透明度 —— 悬停时才挂载的按钮在 web 上点不中。 */}
         <View style={styles.countSlot}>
           <Text testID={`${p.testID}-value`} style={[styles.countDense, p.attention && { color: colors.blocked, fontWeight: '600' }, hovered && p.onMenuAt && pointer && { opacity: 0 }]}>{p.count}</Text>
@@ -1063,19 +1098,22 @@ function DepartmentRow(p: { testID: string; label: string; depth?: number; selec
     // 触屏长按出同一份菜单;鼠标(pointer)走右键 —— document 捕获见 OrgBody。
     onLongPress={pointer ? undefined : p.onMenuAt ? e => p.onMenuAt!(e.nativeEvent.pageX, e.nativeEvent.pageY) : undefined}
     style={({ pressed, hovered }: PressableStateCallbackType & { hovered?: boolean }) => [styles.departmentRow, { paddingLeft: spacing.sm + (p.depth ?? 0) * 16 }, (pressed || hovered) && { backgroundColor: colors.rowHover }, p.selected && { backgroundColor: colors.railActiveBg }]}>
-    <Ionicons name={unassigned ? 'file-tray-outline' : 'folder-outline'} size={17} color={p.selected ? colors.accent : colors.textMuted} />
-    <Text testID={`${p.testID}-label`} numberOfLines={1} style={{ flex: 1, minWidth: 0, color: p.selected ? colors.accent : colors.text, fontSize: typeScale.small, fontWeight: p.selected ? '600' : '400' }}>{p.label}</Text>
+    <Ionicons name={wholeOrg ? 'business-outline' : unassigned ? 'file-tray-outline' : 'folder-outline'} size={17} color={p.selected ? colors.accent : colors.textMuted} />
+    <Text testID={`${p.testID}-label`} numberOfLines={1} style={{ flex: 1, minWidth: 0, color: p.selected ? colors.accent : colors.text, fontSize: typeScale.small, fontWeight: p.selected || wholeOrg ? '600' : '400' }}>{p.label}</Text>
     <Text testID={`${p.testID}-value`} style={[styles.count, { flexShrink: 0 }]}>{p.count}</Text>
   </Pressable>;
 }
 
 function DirectoryPending(p: {
-  tree: Pick<AgentOrgData, 'departments'>; focus?: string | null; phone: boolean; onFocus: (id: string | undefined) => void;
+  tree: Pick<AgentOrgData, 'departments'>; networkName?: string; focus?: string | null; phone: boolean; onFocus: (id: string | undefined) => void;
 }) {
   const { t } = useTranslation();
   const tree = useMemo(() => orgTree(p.tree), [p.tree]);
-  const children = childrenOf(tree, p.focus ?? null);
-  const title = p.focus ? deptPathLabel(tree, p.focus) : t('agentOrg.departments');
+  const isAll = isOrgAllFocus(p.focus);
+  const children = childrenOf(tree, isAll ? null : (p.focus ?? null));
+  const title = isAll
+    ? (p.networkName ? t('agentOrg.wholeOrgNamed', { name: p.networkName }) : t('agentOrg.wholeOrg'))
+    : p.focus ? deptPathLabel(tree, p.focus) : t('agentOrg.departments');
   return (
     <View testID="agent-org-preview" style={p.phone ? undefined : { flex: 1, minWidth: 0 }}>
       <View style={styles.detailHeadFill}>
@@ -1088,7 +1126,7 @@ function DirectoryPending(p: {
         <Text accessibilityLiveRegion="polite" style={styles.note}>{t('agentOrg.loadingDirectory')}</Text>
       </View>
       {children.length && (!p.phone || p.focus) ? <ScrollView>
-        <DepartmentOverview pending root={!p.focus} departments={children} data={p.tree} placed={[]} onFocus={p.onFocus}
+        <DepartmentOverview pending root={isAll || !p.focus} departments={children} data={p.tree} placed={[]} onFocus={p.onFocus}
           direct={0} searching={false} fill />
       </ScrollView> : null}
     </View>
@@ -1139,7 +1177,7 @@ function DepartmentOverview(p: {
       </> : null}
       {p.pending ? null : <View testID="agent-org-direct-heading" style={styles.overviewTitle} accessibilityRole="header">
         <Ionicons name="sparkles-outline" size={15} color={colors.textSecondary} />
-        <Text style={styles.overviewLabel}>{t(p.searching ? 'agentOrg.directResults' : 'agentOrg.directAgents')}</Text>
+        <Text style={styles.overviewLabel}>{t(p.root ? (p.searching ? 'agentOrg.allAgentsResults' : 'agentOrg.allAgents') : (p.searching ? 'agentOrg.directResults' : 'agentOrg.directAgents'))}</Text>
         <Text style={styles.overviewCount}>{p.direct}</Text>
         <View style={styles.overviewRule} />
       </View>}
@@ -1147,7 +1185,7 @@ function DepartmentOverview(p: {
   );
 }
 
-function DepartmentDetail(p: { data: AgentOrgData; placed: PlacedAgent[]; focus: string | null; phone: boolean; onFocus: (id: string) => void; onBack: () => void; actions: ReactNode; onBulkAssign?: (departmentId: string, nodeIds: string[]) => void; bulkBusy?: boolean;
+function DepartmentDetail(p: { data: AgentOrgData; networkName?: string; placed: PlacedAgent[]; focus: string | null; phone: boolean; onFocus: (id: string) => void; onBack: () => void; actions: ReactNode; onBulkAssign?: (departmentId: string, nodeIds: string[]) => void; bulkBusy?: boolean;
   fill?: boolean; note?: string; goalCard?: ReactNode; onMove?: (nodeId: string, departmentId: string | null) => void; moveBusy?: boolean; onOpenAgent?: (alias: string) => void; onOpenChat?: (alias: string) => void;
   query: string; setQuery: (value: string) => void;
   tab?: 'agents' | 'people'; onTab?: (tab: 'agents' | 'people') => void; people?: ReactNode }) {
@@ -1161,9 +1199,12 @@ function DepartmentDetail(p: { data: AgentOrgData; placed: PlacedAgent[]; focus:
   useEffect(() => {
     if (bulkSelection) return listenEscapeClose(() => setBulkSelection(null));
   }, [bulkSelection]);
-  const dept = p.focus ? p.data.departments.find(d => d.id === p.focus) : undefined;
-  const title = p.focus === null ? t('agentOrg.unowned') : (dept?.name ?? t('agentOrg.unowned'));
-  const agents = agentsDirectlyIn(p.placed, p.focus);
+  const isAll = isOrgAllFocus(p.focus);
+  const dept = p.focus && !isAll ? p.data.departments.find(d => d.id === p.focus) : undefined;
+  const title = isAll
+    ? (p.networkName ? t('agentOrg.wholeOrgNamed', { name: p.networkName }) : t('agentOrg.wholeOrg'))
+    : p.focus === null ? t('agentOrg.unowned') : (dept?.name ?? t('agentOrg.unowned'));
+  const agents = isAll ? p.placed : agentsDirectlyIn(p.placed, p.focus);
   const needle = query.trim().toLocaleLowerCase();
   const filtered = agents.filter(agent => matchesPlacedAgentQuery(agent, needle));
   // Codex P2：一个部门可能有几百个 Agent，整组一次性铺出来会拖慢首屏；只先渲染前 60 行，
@@ -1171,16 +1212,17 @@ function DepartmentDetail(p: { data: AgentOrgData; placed: PlacedAgent[]; focus:
   const ROW_CAP = 60;
   const shown = filtered.slice(0, ROW_CAP);
   const hidden = filtered.length - shown.length;
-  const children = useMemo(() => p.focus ? childrenOf(orgTree(p.data), p.focus) : [], [p.focus, p.data]);
-  const overview = children.length ? <DepartmentOverview departments={children} data={p.data} placed={p.placed}
+  const children = useMemo(() => (isAll ? childrenOf(orgTree(p.data), null) : p.focus ? childrenOf(orgTree(p.data), p.focus) : []), [isAll, p.focus, p.data]);
+  const overview = children.length ? <DepartmentOverview root={isAll} departments={children} data={p.data} placed={p.placed}
     onFocus={p.onFocus} direct={filtered.length} searching={!!needle} fill={p.fill} /> : null;
-  const empty = children.length && !needle ? <Text testID="agent-org-no-agents" style={[styles.note, { padding: spacing.sm }]}>{t('agentOrg.noDirectAgents')}</Text>
+  const empty = children.length && !needle && !isAll ? <Text testID="agent-org-no-agents" style={[styles.note, { padding: spacing.sm }]}>{t('agentOrg.noDirectAgents')}</Text>
     : <View testID={needle ? 'agent-org-no-results' : 'agent-org-no-agents'} style={styles.empty}>
       <Ionicons name={needle ? 'search-outline' : 'people-outline'} size={30} color={colors.textMuted} />
-      <Text style={styles.note}>{t(needle ? 'agentOrg.noResults' : 'agentOrg.noAgents')}</Text>
+      <Text style={styles.note}>{t(needle ? 'agentOrg.noResults' : isAll ? 'agentOrg.noAllAgents' : 'agentOrg.noAgents')}</Text>
     </View>;
-  const countLabel = children.length ? t('agentOrg.agentsInclusive', { count: agentCount(p.placed, p.data, p.focus) }) : t('agentOrg.agentsCount', { count: agents.length });
-  const deptPath = p.focus ? deptPathLabel(orgTree(p.data), p.focus) : '';
+  const countLabel = isAll ? t('agentOrg.agentsCount', { count: agents.length }) : children.length ? t('agentOrg.agentsInclusive', { count: agentCount(p.placed, p.data, p.focus) }) : t('agentOrg.agentsCount', { count: agents.length });
+  const deptPath = p.focus && !isAll ? deptPathLabel(orgTree(p.data), p.focus) : '';
+  const searchPlaceholder = t(!isAll && children.length ? 'agentOrg.searchDirect' : 'agentOrg.searchAgents');
   if (p.fill) return (
     <View testID="agent-org-detail-card" style={styles.detailFill}>
       <View style={[styles.detailHeadFill, mobileGlowActive() && { borderBottomColor: colors.border + '66' }]}>
@@ -1189,7 +1231,18 @@ function DepartmentDetail(p: { data: AgentOrgData; placed: PlacedAgent[]; focus:
             <Text numberOfLines={1} style={[styles.title, { flexShrink: 1 }]}>{title}</Text>
             <Text testID="agent-org-member-count" style={styles.countDense}>{countLabel}</Text>
           </View>
-          <Text numberOfLines={1} style={styles.treeHeadSub}>{deptPath && deptPath !== title ? `${deptPath} · ` : ''}{p.tab === 'people' ? t('agentOrg.people.sub') : p.focus === null ? t('agentOrg.unassignedHint') : children.length ? t('agentOrg.departmentSummary', { children: children.length, direct: agents.length }) : t('agentOrg.directMembers')}</Text>
+          <Text numberOfLines={1} style={styles.treeHeadSub}>
+            {deptPath && deptPath !== title ? `${deptPath} · ` : ''}
+            {p.tab === 'people'
+              ? t(isAll ? 'agentOrg.wholeOrgPeopleSub' : 'agentOrg.people.sub')
+              : isAll
+                ? t('agentOrg.wholeOrgSummary', { departments: p.data.departments.length, agents: agents.length, unowned: agentCount(p.placed, p.data, null) })
+                : p.focus === null
+                  ? t('agentOrg.unassignedHint')
+                  : children.length
+                    ? t('agentOrg.departmentSummary', { children: children.length, direct: agents.length })
+                    : t('agentOrg.directMembers')}
+          </Text>
         </View>
         {p.onTab ? (
           <View style={styles.segTabs} accessibilityRole="tablist" testID="agent-org-dept-tabs">
@@ -1204,7 +1257,7 @@ function DepartmentDetail(p: { data: AgentOrgData; placed: PlacedAgent[]; focus:
         ) : null}
         {p.tab !== 'people' ? <View style={[styles.search, styles.searchFill]}>
           <Ionicons name="search-outline" size={15} color={colors.textMuted} />
-          <TextInput testID="agent-org-member-search" value={query} onChangeText={setQuery} placeholder={t(children.length ? 'agentOrg.searchDirect' : 'agentOrg.searchAgents')} accessibilityLabel={t(children.length ? 'agentOrg.searchDirect' : 'agentOrg.searchAgents')} placeholderTextColor={colors.textMuted} style={[styles.searchInput, { minHeight: 34, paddingVertical: 0 }]} />
+          <TextInput testID="agent-org-member-search" value={query} onChangeText={setQuery} placeholder={searchPlaceholder} accessibilityLabel={searchPlaceholder} placeholderTextColor={colors.textMuted} style={[styles.searchInput, { minHeight: 34, paddingVertical: 0 }]} />
         </View> : null}
         {p.tab !== 'people' && p.focus === null && filtered.length > 0 && p.onBulkAssign && p.data.departments.length > 0 ? (
           <View style={styles.bulkAction}>
@@ -1262,7 +1315,7 @@ function DepartmentDetail(p: { data: AgentOrgData; placed: PlacedAgent[]; focus:
           </View>
         ) : null}
       </View>
-      {p.phone ? (deptPath && deptPath !== title ? <Text numberOfLines={1} testID="agent-org-dept-path" style={styles.note}>{deptPath}</Text> : null) : <Text style={styles.note}>{t('agentOrg.directMembers')}</Text>}
+      {p.phone ? (deptPath && deptPath !== title ? <Text numberOfLines={1} testID="agent-org-dept-path" style={styles.note}>{deptPath}</Text> : null) : <Text style={styles.note}>{isAll ? t('agentOrg.wholeOrgSummary', { departments: p.data.departments.length, agents: agents.length, unowned: agentCount(p.placed, p.data, null) }) : p.focus === null ? t('agentOrg.unassignedHint') : t('agentOrg.directMembers')}</Text>}
       {bulkOpen ? <StructureSelector title={t('agentOrg.bulkPickDept')} onClose={() => setBulkOpen(false)}
             options={flattenTree(orgTree(p.data)).map(row => ({ id: row.dept.id, label: row.dept.name, testID: `agent-org-bulk-dept-${row.dept.id}` }))}
             selected={undefined}
@@ -1278,7 +1331,7 @@ function DepartmentDetail(p: { data: AgentOrgData; placed: PlacedAgent[]; focus:
       </DialogFrame> : null}
       <View style={styles.search}>
         <Ionicons name="search-outline" size={17} color={colors.textMuted} />
-        <TextInput testID="agent-org-member-search" value={query} onChangeText={setQuery} placeholder={t(children.length ? 'agentOrg.searchDirect' : 'agentOrg.searchAgents')} accessibilityLabel={t(children.length ? 'agentOrg.searchDirect' : 'agentOrg.searchAgents')} placeholderTextColor={colors.textMuted} style={styles.searchInput} />
+        <TextInput testID="agent-org-member-search" value={query} onChangeText={setQuery} placeholder={searchPlaceholder} accessibilityLabel={searchPlaceholder} placeholderTextColor={colors.textMuted} style={styles.searchInput} />
       </View>
       {(() => {
         const listBody = (

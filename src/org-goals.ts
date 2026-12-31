@@ -2,13 +2,25 @@
 // 零 React Native 依赖，单测直接 import；缓存严格按 [serverUrl, token, networkId] 隔离。
 import { appFetch } from './app-fetch';
 import type { HubConfig } from './api';
-import { staleDays, type PlacedAgent } from './agent-org-model';
+import { isOrgAllFocus, staleDays, type PlacedAgent } from './agent-org-model';
 import { pathTo, subtreeIds, type Department } from './org-model';
 import { registerClearMemoryCacheHook } from './swr-cache';
 
 export const ORG_ROOT_SCOPE_ID = 'root';
 export const ORG_GOAL_MAX_CHARS = 200;
 export const ORG_GOAL_DOC_MAX_CHARS = 20_000;
+
+/**
+ * 部门详情页焦点 → 近期大目标 scope_id：
+ * - 显式「整个组织（全部）」顶层节点（ORG_ALL_FOCUS）→ 全网根目标（ORG_ROOT_SCOPE_ID = 'root'）
+ * - 具体部门 ID → 该部门目标
+ * - 「未归属」（null）或未选中（undefined）→ null（不再把全网根目标误挂在「未归属」顶部）
+ */
+export function orgGoalScopeForFocus(focus: string | null | undefined): string | null {
+  if (isOrgAllFocus(focus)) return ORG_ROOT_SCOPE_ID;
+  if (typeof focus === 'string' && focus.length > 0) return focus;
+  return null;
+}
 const TIMEOUT_MS = 12_000;
 // Leave room for appFetch to fall back to a fresh connection on a stalled desktop GET.
 const DETAIL_POOL_MS = 2_500;

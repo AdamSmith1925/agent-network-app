@@ -19,6 +19,7 @@ import {
   ORG_GOAL_DOC_MAX_CHARS,
   ORG_GOAL_MAX_CHARS,
   ORG_ROOT_SCOPE_ID,
+  orgGoalScopeForFocus,
   peekOrgGoals,
   putOrgGoal,
   resolveFreshOrgGoalDetail,
@@ -32,7 +33,7 @@ import { clearSwrMemoryCaches } from './swr-cache';
 import { DEPT_MENU_LABEL_KEY, deptMenuActions } from './agent-org-dept-menu';
 import { agentOrgTranslations } from './i18n-agent-org';
 import type { Department } from './org-model';
-import type { PlacedAgent } from './agent-org-model';
+import { ORG_ALL_FOCUS, type PlacedAgent } from './agent-org-model';
 import type { HubConfig } from './api';
 
 let pass = 0;
@@ -656,6 +657,72 @@ const cfgB: HubConfig = { serverUrl: 'https://hub-a.example', token: 'utok_b', n
     globalThis.fetch = prevFetch;
     clearOrgGoalsCache();
   }
+}
+
+// 13. #8 Top-level "Whole Organization (All)" node, root goal decoupled from Unassigned, and save feedback
+{
+  ck('#8 orgGoalScopeForFocus 精确映射：ORG_ALL_FOCUS -> root，部门 id -> 部门，未归属(null/undefined/空) -> null',
+    orgGoalScopeForFocus(ORG_ALL_FOCUS) === ORG_ROOT_SCOPE_ID
+    && orgGoalScopeForFocus('dept_tmai') === 'dept_tmai'
+    && orgGoalScopeForFocus(null) === null
+    && orgGoalScopeForFocus(undefined) === null
+    && orgGoalScopeForFocus('') === null);
+
+  const screenSrc = readFileSync(join(import.meta.dir, 'AgentOrgScreen.tsx'), 'utf8');
+  const cardSrc = readFileSync(join(import.meta.dir, 'OrgGoalCard.tsx'), 'utf8');
+  const workspaceSrc = readFileSync(join(import.meta.dir, 'OrgWorkspace.tsx'), 'utf8');
+  const deptPeopleSrc = readFileSync(join(import.meta.dir, 'OrgDeptPeople.tsx'), 'utf8');
+
+  const treeSrc = screenSrc.slice(screenSrc.indexOf('function DepartmentTree'), screenSrc.indexOf('function PhoneDepartmentList'));
+  const compactIdx = treeSrc.indexOf('if (!p.fill)');
+  const fillIdx = treeSrc.indexOf('return (\n    <View testID="agent-org-departments" style={{ flex: 1', compactIdx);
+  const compactTree = treeSrc.slice(compactIdx, fillIdx);
+  const fillTree = treeSrc.slice(fillIdx);
+
+  ck('#8 左侧部门树（桌面宽栏与非宽栏）均在「部门」下方、「未归属」上方渲染整个组织（全部）顶层节点',
+    treeSrc.includes('testID="agent-org-dept-all"')
+    && fillTree.includes('{wholeOrgRow}')
+    && fillTree.indexOf('{wholeOrgRow}') < fillTree.indexOf('{unassignedRow}')
+    && compactTree.includes('{wholeOrgRow}')
+    && compactTree.indexOf('{wholeOrgRow}') < compactTree.indexOf('{unassignedRow}'));
+
+  ck('#8 桌面端默认聚焦 ORG_ALL_FOCUS，右侧按 orgGoalScopeForFocus 挂载 OrgGoalCard，彻底与「未归属」解耦',
+    screenSrc.includes('if (p.phone || !data) return undefined;\n    return ORG_ALL_FOCUS;')
+    && screenSrc.includes('const detailGoalScopeId = orgGoalScopeForFocus(focus);')
+    && !screenSrc.includes('focus ?? ORG_ROOT_SCOPE_ID')
+    && screenSrc.includes('focusDept(ORG_ALL_FOCUS);'));
+
+  ck('#8 OrgWorkspace 传入当前网络名称，顶层节点支持展示网络名与全网 Agent 总览，OrgDeptPeople 安全归一化 ORG_ALL_FOCUS',
+    workspaceSrc.includes('networkName={networkDisplayName}')
+    && screenSrc.includes("t('agentOrg.wholeOrgNamed', { name: p.networkName })")
+    && screenSrc.includes("t('agentOrg.wholeOrg')")
+    && deptPeopleSrc.includes('const resolvedDeptId: DeptKey = isOrgAllFocus(p.deptId) ? null : p.deptId;'));
+
+  ck('#8 保存组织/部门目标后给出清晰反馈（卡片内联提示 + 桌面悬浮 Toast）',
+    cardSrc.includes('testID="org-goal-saved-notice"')
+    && cardSrc.includes("t('orgGoal.savedNotice')")
+    && cardSrc.includes('flashSavedNotice()')
+    && screenSrc.includes("setDeptNote(t('orgGoal.savedNotice'))"));
+
+  const dict = agentOrgTranslations as Record<string, readonly [string, string]>;
+  const requiredKeys = [
+    'agentOrg.wholeOrg',
+    'agentOrg.wholeOrgNamed',
+    'agentOrg.wholeOrgSummary',
+    'agentOrg.wholeOrgPeopleSub',
+    'agentOrg.allAgents',
+    'agentOrg.allAgentsResults',
+    'agentOrg.noAllAgents',
+    'orgGoal.emptyRootHint',
+    'orgGoal.savedNotice',
+    'orgGoal.savedToast',
+  ];
+  const ph = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort().join(',');
+  ck('#8 新增与更新的中英文 i18n 词条齐全、占位符一致且英文不含中文字符',
+    requiredKeys.every(k => {
+      const pair = dict[k];
+      return Boolean(pair?.[0] && pair?.[1] && ph(pair[0]) === ph(pair[1]) && !/[\u4e00-\u9fff]/.test(pair[1]));
+    }));
 }
 
 console.log(`\nSUMMARY: ${pass}/${total} passed`);
