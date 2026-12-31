@@ -67,11 +67,14 @@ import {
   grokConfigScopeKey,
   grokEffortLabel,
   isGrokExplicitConfigReject,
+  mergeGrokConfigReadback,
   nextGrokWriteGen,
   resolveGrokEffortChipColors,
   resolveGrokPaletteState,
+  resolveGrokSwitchAxes,
   setGrokPendingWriteGuarded,
   type GrokPendingConfigWrite,
+  type GrokSwitchAxisView,
 } from './grok-model-palette';
 import { nodeProviderDaemon } from './node-provider-target';
 import { modelControlAvailability } from './node-model-change';
@@ -1036,8 +1039,17 @@ export default function ComposerModelPalette({
       currentModel,
       readbackEffort: config?.flags?.modelReasoningEffort,
     });
-    if (grokPalette.models.length > 0 || grokCatalog.hotConfigCapable || grokCatalog.hotModelCapable) {
-      const grokHotCapable = grokCatalog.hotConfigCapable || grokCatalog.hotModelCapable;
+    const grokSwitchAxes = resolveGrokSwitchAxes({
+      config: config ?? null,
+      node,
+      activeModel: grokPalette.activeModel,
+      activeEffort: grokPalette.activeEffort,
+      allowedEfforts: grokPalette.efforts,
+      pendingWrite: grokPendingWrite,
+      activeScopeKey: activeGrokScope,
+    });
+    if (grokPalette.models.length > 0 || grokCatalog.hotConfigCapable || grokCatalog.hotModelCapable || grokSwitchAxes.model !== null) {
+      const grokHotCapable = grokSwitchAxes.hotModelCapable === true || grokSwitchAxes.hotConfigCapable === true;
       const grokAvailability = modelControlAvailability(config ?? null, { hotModel: grokHotCapable });
       const q = query.trim().toLowerCase();
       const filteredModels = q
@@ -1049,6 +1061,22 @@ export default function ComposerModelPalette({
       const grokFocusRingColor = pickAccessibleColor(colors.accent, colors.card, 3, colors.text);
       const grokSubText = pickAccessibleColor(colors.textSecondary, colors.card, 4.5, colors.text);
       const grokRefreshText = pickAccessibleColor(colors.accent, colors.card, 4.5, colors.text);
+      const formatGrokAxisStatus = (axis: GrokSwitchAxisView, axisLabel: string, valueLabel?: string | null) => {
+        const code = axis.rpcCode;
+        const statusText = axis.state === 'unsupported'
+          ? (code !== undefined ? t('chat.modelPicker.grokStatus.unsupportedCode', { code }) : t('chat.modelPicker.grokStatus.unsupported'))
+          : axis.state === 'unconfirmed'
+            ? (code !== undefined ? t('chat.modelPicker.grokStatus.unconfirmedCode', { code }) : t('chat.modelPicker.grokStatus.unconfirmed'))
+            : t(`chat.modelPicker.grokStatus.${axis.state}`);
+        return valueLabel ? `${axisLabel} (${valueLabel}) · ${statusText}` : `${axisLabel} · ${statusText}`;
+      };
+      const axisStatusColor = (state: GrokSwitchAxisView['state']) => (
+        state === 'confirmed'
+          ? pickAccessibleColor(colors.running, colors.card, 4.5, colors.text)
+          : state === 'unsupported' || state === 'unconfirmed'
+            ? pickAccessibleColor(colors.blocked, colors.card, 4.5, colors.text)
+            : grokSubText
+      );
 
       const handleRefreshGrokReadback = async () => {
         if (!node || grokRefreshing) return;
@@ -1077,8 +1105,9 @@ export default function ComposerModelPalette({
           if (!pendingStillSame) return;
 
           if (latest) {
-            setConfig(latest);
-            readbackRef.current(latest);
+            const mergedLatest = mergeGrokConfigReadback(config ?? null, latest) ?? latest;
+            setConfig(mergedLatest);
+            readbackRef.current(mergedLatest);
             if (pendingAtStart && pendingAtStart.scopeKey === scopeAtStart) {
               const outcome = evaluateGrokConfigReadback({
                 expectedModel: pendingAtStart.expectedModel,
@@ -1087,13 +1116,16 @@ export default function ComposerModelPalette({
                 baseRevision: pendingAtStart.baseRevision,
                 baseUpdateId: pendingAtStart.baseUpdateId,
                 updateId: pendingAtStart.updateId,
-                after: latest,
+                after: mergedLatest,
               });
               if (outcome.kind === 'confirmed') {
                 clearGrokPendingWrite(pendingAtStart.scopeKey, pendingAtStart.writeGen);
                 setAcpNotice(pendingAtStart.hot
                   ? t('chat.modelPicker.grokHotApplied', { value: pendingAtStart.label })
                   : t('chat.modelPicker.grokRestartApplied', { value: pendingAtStart.label }));
+              } else if (outcome.kind === 'unsupported') {
+                clearGrokPendingWrite(pendingAtStart.scopeKey, pendingAtStart.writeGen);
+                setAcpNotice(t('chat.modelPicker.grokUnsupportedNotice', { value: pendingAtStart.label }));
               } else if (outcome.kind === 'rejected') {
                 clearGrokPendingWrite(pendingAtStart.scopeKey, pendingAtStart.writeGen);
                 setAcpError(t('chat.modelPicker.failed', { message: outcome.reason }));
@@ -1209,8 +1241,10 @@ export default function ComposerModelPalette({
               return;
             }
             if (after) {
-              setConfig(after);
-              readbackRef.current(after);
+              const mergedAfter: NodeConfigRead = mergeGrokConfigReadback(activeConfig, after) ?? after;
+              activeConfig = mergedAfter;
+              setConfig(mergedAfter);
+              readbackRef.current(mergedAfter);
               outcome = evaluateGrokConfigReadback({
                 expectedModel: patch.model,
                 expectedEffort: patch.flags?.modelReasoningEffort,
@@ -1218,7 +1252,7 @@ export default function ComposerModelPalette({
                 baseRevision: lockedBaseRevision,
                 baseUpdateId: lockedBaseUpdateId,
                 updateId: receiptUpdateId,
-                after,
+                after: mergedAfter,
               });
               if (outcome.kind !== 'unconfirmed') break;
             }
@@ -1231,6 +1265,9 @@ export default function ComposerModelPalette({
             setAcpNotice(expectHot
               ? t('chat.modelPicker.grokHotApplied', { value: label })
               : t('chat.modelPicker.grokRestartApplied', { value: label }));
+          } else if (outcome.kind === 'unsupported') {
+            clearGrokPendingWrite(scopeAtStart, myWriteGen);
+            setAcpNotice(t('chat.modelPicker.grokUnsupportedNotice', { value: label }));
           } else if (outcome.kind === 'rejected') {
             clearGrokPendingWrite(scopeAtStart, myWriteGen);
             setAcpError(t('chat.modelPicker.failed', { message: outcome.reason }));
@@ -1370,6 +1407,15 @@ export default function ComposerModelPalette({
             })}
           </ScrollView>
 
+          {grokSwitchAxes.model ? (
+            <Text
+              style={[styles.source, { paddingTop: spacing.xs, paddingBottom: 0, color: axisStatusColor(grokSwitchAxes.model.state) }]}
+              testID="model-palette-grok-model-status"
+            >
+              {formatGrokAxisStatus(grokSwitchAxes.model, t('chat.modelPicker.grokAxisModel'), grokSwitchAxes.model.desired)}
+            </Text>
+          ) : null}
+
           {grokPalette.efforts.length > 0 ? (
             <View style={{ paddingHorizontal: spacing.md, paddingTop: spacing.sm, paddingBottom: spacing.xs, gap: spacing.xs }} testID="model-palette-grok-effort">
               <Text style={[styles.source, { paddingHorizontal: 0, paddingVertical: 0, color: grokSubText }]}>
@@ -1447,6 +1493,18 @@ export default function ComposerModelPalette({
                   );
                 })}
               </View>
+              {grokSwitchAxes.effort ? (
+                <Text
+                  style={[styles.source, { paddingHorizontal: 0, paddingVertical: 0, color: axisStatusColor(grokSwitchAxes.effort.state) }]}
+                  testID="model-palette-grok-effort-status"
+                >
+                  {formatGrokAxisStatus(
+                    grokSwitchAxes.effort,
+                    t('chat.modelPicker.grokAxisEffort'),
+                    grokSwitchAxes.effort.desired ? grokEffortLabel(grokSwitchAxes.effort.desired, paletteLang) : null,
+                  )}
+                </Text>
+              ) : null}
             </View>
           ) : null}
 
