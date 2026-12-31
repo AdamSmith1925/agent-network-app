@@ -545,12 +545,19 @@ export function resolveComposerVariantPillState(input: {
     return { kind: 'loading' };
   }
 
-  // 只有当前模型的成功读回能判定不支持。旧节点缺字段、刷新失败仍可重试。
+  if (input.configState?.scope === input.scope && input.configState.status === 'error') {
+    return { kind: 'unfetched', readFailed: true };
+  }
+
+  // 仅在当前模型配置读回成功、没有可选档位时隐藏入口。后续上报的列表优先。
   if (entry && !entry.stale && input.configState?.status === 'ready' && input.hasTargetNode
       && (!entry.model || entry.model === input.effectiveModel.trim()) && input.choices.kind !== 'list') {
-    const explicitlyDisabled = !entry.variantCapable && (entry.config.opencode_variant_config_capable === false
-      || entry.config.variant_capable === false);
-    if (input.choices.kind === 'none' || explicitlyDisabled) return { kind: 'unavailable' };
+    if (input.choices.kind === 'none') return { kind: 'unavailable' };
+    if (!entry.variantCapable) {
+      const unknownCapability = entry.config.opencode_variant_config_capable !== false
+        && entry.config.variant_capable !== false;
+      return { kind: 'unavailable', unknownCapability };
+    }
   }
 
   return { kind: 'unfetched' };

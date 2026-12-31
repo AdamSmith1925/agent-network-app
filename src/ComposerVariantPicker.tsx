@@ -26,7 +26,7 @@ import { t } from './i18n';
 import { colors as appColors, radius } from './theme';
 import { elevated } from './elevation';
 import { useModalSafePadding } from './safe-area-runtime';
-import { composerVariantOptionMeta, composerVariantValueLabel } from './composer-model-label';
+import { composerVariantOptionMeta, composerVariantValueLabel, type ComposerVariantPillState } from './composer-model-label';
 import {
   buildVariantPickerOptions,
   pickAccessibleAccent,
@@ -49,7 +49,7 @@ export interface ComposerVariantPickerProps {
   /** 是否正在补拉当前模型可选档位。 */
   loadingOptions: boolean;
   /** The picker may already be open when config or catalog reads finish. */
-  unavailable: boolean;
+  pillState: ComposerVariantPillState;
   /** 当前是否可写（已授权唯一目标 + variantWritable.ok）。 */
   writable: boolean;
   /** 是否明确无授权或未绑定节点。 */
@@ -111,7 +111,7 @@ export default function ComposerVariantPicker({
   currentVariant,
   choices,
   loadingOptions,
-  unavailable,
+  pillState,
   writable,
   unauthorized,
   writeLocked,
@@ -135,6 +135,7 @@ export default function ComposerVariantPicker({
   selectRef.current = onSelect;
 
   const displayedVariant = writeState.kind === 'pending' ? writeState.requestedVariant : currentVariant;
+  const unavailable = pillState.kind === 'unavailable';
   const canShowWritableOptions = writable && !unauthorized && !unavailable && choices.kind === 'list';
   const showUnconfirmedBanner = writeState.kind === 'unconfirmed' || unconfirmedLocked;
   const optionsDisabled = writeLocked || writeState.kind === 'pending' || showUnconfirmedBanner;
@@ -221,7 +222,11 @@ export default function ComposerVariantPicker({
 
   const readOnlyReason = (() => {
     if (unauthorized) return t('chat.variantPicker.unauthorizedHint');
-    if (unavailable) return t('chat.variantPicker.noOptionsHint');
+    if (unavailable) {
+      return pillState.unknownCapability ? t('chat.variantPicker.optionsUnknownHint') : t('chat.variantPicker.noOptionsHint');
+    }
+    if (pillState.kind === 'loading') return t('chat.variantPill.loading');
+    if (pillState.kind === 'unfetched' && pillState.readFailed) return t('chat.variantPicker.readFailedHint');
     if (currentVariant === undefined && !loadingOptions) return t('chat.variantPicker.unfetchedHint');
     if (!writable) return t('chat.variantPicker.readOnlyHint');
     if (choices.kind === 'none') return t('chat.variantPicker.noOptionsHint');
@@ -383,7 +388,7 @@ export default function ComposerVariantPicker({
               {readOnlyReason}
             </Text>
           ) : null}
-          {!unauthorized && !unavailable && (currentVariant === undefined || stale) ? (
+          {!unauthorized && !unavailable && pillState.kind !== 'loading' && (currentVariant === undefined || stale) ? (
             <Pressable
               testID="variant-picker-reload"
               accessibilityRole="button"

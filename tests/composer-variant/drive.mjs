@@ -168,7 +168,7 @@ function fixtureScript() {
     const cfgMatch = /^\/api\/nodes\/(n_[^/]+)\/config$/.exec(url.pathname);
     if (cfgMatch) {
       window.__vConfigReads += 1;
-      if (window.__vConfigFailOnce) {
+      if (window.__vConfigFailOnce || (window.__vFailNoLevels && cfgMatch[1] === window.__vNodes.NoLevels.node_id)) {
         window.__vConfigFailOnce = false;
         return { __status: 500, error: 'synthetic_config_read_error' };
       }
@@ -825,15 +825,31 @@ try {
       && (document.querySelector('[data-testid="composer-variant"]')?.textContent || '').trim() === '思考 · 未获取', readsBeforeMissing, { timeout: 10000 });
     ck('1280 missing modelVariant renders 思考 · 未获取 (never infers default)', (await variantText(page)).trim() === '思考 · 未获取', await variantText(page));
 
-    // #17: only the second read explicitly rules out levels, while the picker is open.
+    // #17: a successful read with no capability or levels must not suggest retrying.
     await page.evaluate(() => {
       delete window.__vNodes.NoLevels.opencode_variant_config_capable;
       window.__anetLayoutSweep.setScreen({ name: 'chat', alias: '通信无档位' });
     });
     await page.waitForFunction(() => document.querySelector('[data-testid="composer-model"]')?.textContent.includes('MiniMax-M4')
-      && document.querySelector('[data-testid="composer-variant"]')?.textContent.includes('未获取'));
-    await page.evaluate(() => { window.__vNodes.NoLevels.opencode_variant_config_capable = false; });
+      && !document.querySelector('[data-testid="composer-variant-entry"]'));
+    ck('unknown capability without levels hides the entry', await page.getByTestId('composer-variant-entry').count() === 0);
+
+    // Fail both the initial config read and the automatic refresh when opening the picker.
+    await page.evaluate(() => window.__anetLayoutSweep.setScreen({ name: 'chat', alias: '通信缺档' }));
+    await page.getByText('思考 · 未获取', { exact: true }).waitFor();
+    await page.evaluate(() => {
+      window.__vFailNoLevels = true;
+      window.__anetLayoutSweep.setScreen({ name: 'chat', alias: '通信无档位' });
+    });
+    await page.getByText('思考 · 读取失败', { exact: true }).waitFor();
     await page.getByTestId('composer-variant-entry').click();
+    await page.getByText('节点配置读取失败', { exact: true }).waitFor();
+    ck('config read failure offers a retry', await page.getByTestId('variant-picker-reload').isVisible());
+    await page.evaluate(() => {
+      window.__vFailNoLevels = false;
+      window.__vNodes.NoLevels.opencode_variant_config_capable = false;
+    });
+    await page.getByTestId('variant-picker-reload').click();
     await page.getByText('当前模型不支持切换思考档位', { exact: true }).waitFor();
     ck('OpenCode v2 without thinking levels hides the entry and stops offering retries',
       await page.getByTestId('variant-picker-reload').count() === 0

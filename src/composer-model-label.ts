@@ -107,8 +107,8 @@ export function composerVariantOptionMeta(value: string | null): { primary: stri
 export type ComposerVariantPillState =
   | { kind: 'loading' }
   | { kind: 'value'; value: string | null; readOnly?: boolean; stale?: boolean; pending?: boolean }
-  | { kind: 'unfetched' }
-  | { kind: 'unavailable' };
+  | { kind: 'unfetched'; readFailed?: boolean }
+  | { kind: 'unavailable'; unknownCapability?: boolean };
 
 /** 底部胶囊固定前缀「思考 · 」文案（#6159）。 */
 export function composerVariantPillText(state: ComposerVariantPillState): string {
@@ -116,7 +116,7 @@ export function composerVariantPillText(state: ComposerVariantPillState): string
     case 'loading':
       return t('chat.variantPill.prefix', { value: t('chat.variantPill.loading') });
     case 'unfetched':
-      return t('chat.variantPill.prefix', { value: t('chat.variantPill.unfetched') });
+      return t('chat.variantPill.prefix', { value: state.readFailed ? t('chat.variantPill.readFailed') : t('chat.variantPill.unfetched') });
     case 'unavailable':
       return t('chat.variantPill.prefix', { value: t('chat.variantPill.unavailable') });
     case 'value':
@@ -124,7 +124,7 @@ export function composerVariantPillText(state: ComposerVariantPillState): string
   }
 }
 
-/** 明确不支持（unavailable）时不展示下拉箭头。 */
+/** 无可用档位入口时不展示下拉箭头。 */
 export function composerVariantPillHasChevron(state: ComposerVariantPillState): boolean {
   return state.kind !== 'unavailable';
 }
@@ -133,7 +133,7 @@ export function composerVariantPillHasChevron(state: ComposerVariantPillState): 
 export function composerVariantPillA11y(state: ComposerVariantPillState): string {
   switch (state.kind) {
     case 'loading': return t('chat.variantA11y.loading');
-    case 'unfetched': return t('chat.variantA11y.unfetched');
+    case 'unfetched': return state.readFailed ? t('chat.variantA11y.readFailed') : t('chat.variantA11y.unfetched');
     case 'unavailable': return t('chat.variantA11y.unavailable');
     case 'value': {
       const value = composerVariantValueLabel(state.value);
