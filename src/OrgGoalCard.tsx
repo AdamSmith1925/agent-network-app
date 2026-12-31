@@ -95,6 +95,7 @@ export default function OrgGoalCard(p: OrgGoalCardProps) {
   const [saving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState('');
   const [savedToast, setSavedToast] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
   const [syncMode, setSyncMode] = useState<OrgGoalSyncMode>('inclusive');
@@ -108,8 +109,15 @@ export default function OrgGoalCard(p: OrgGoalCardProps) {
   const goalTouchedRef = useRef(false);
   const docTouchedRef = useRef(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const savedNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const onSavedRef = useRef(p.onSaved);
   onSavedRef.current = p.onSaved;
+
+  const flashSavedNotice = () => {
+    setSavedNotice(true);
+    clearTimeout(savedNoticeTimerRef.current);
+    savedNoticeTimerRef.current = setTimeout(() => setSavedNotice(false), 4500);
+  };
 
   const scopeDetail = useMemo(
     () => resolveFreshOrgGoalDetail({ scopeId: p.scopeId, summary, detail }),
@@ -127,6 +135,7 @@ export default function OrgGoalCard(p: OrgGoalCardProps) {
     goalTouchedRef.current = false;
     docTouchedRef.current = false;
     clearTimeout(toastTimerRef.current);
+    clearTimeout(savedNoticeTimerRef.current);
     setLoaded(null);
     setDocExpanded(false);
     setDocLoadFailed(false);
@@ -134,6 +143,7 @@ export default function OrgGoalCard(p: OrgGoalCardProps) {
     setEditorOpen(false);
     setConfirmDiscard(false);
     setSavedToast(false);
+    setSavedNotice(false);
     setSyncOpen(false);
     setSyncNote('');
     setSaveErr('');
@@ -149,10 +159,11 @@ export default function OrgGoalCard(p: OrgGoalCardProps) {
       if (ev.scopeId === p.scopeId) {
         currentReader.current.cancel();
         setLoaded({ scopeKey: scopeKeyRef.current, value: ev.detail });
+        flashSavedNotice();
       }
       onSavedRef.current(ev.detail);
     }).then(off => { if (alive) unlisten = off; else off(); });
-    return () => { alive = false; clearTimeout(toastTimerRef.current); unlisten?.(); };
+    return () => { alive = false; clearTimeout(toastTimerRef.current); clearTimeout(savedNoticeTimerRef.current); unlisten?.(); };
   }, [p.cfg, p.networkId, p.scopeId]);
 
   const loadDetail = async (): Promise<OrgGoalDetail | null> => {
@@ -350,6 +361,7 @@ export default function OrgGoalCard(p: OrgGoalCardProps) {
       docTouchedRef.current = false;
       setConfirmDiscard(false);
       p.onSaved(saved);
+      flashSavedNotice();
       if (opts?.keepOpen) {
         setSavedToast(true);
         clearTimeout(toastTimerRef.current);
@@ -464,11 +476,18 @@ export default function OrgGoalCard(p: OrgGoalCardProps) {
       ) : canEdit ? (
         <View style={styles.emptyRow}>
           <Ionicons name="flag-outline" size={14} color={colors.textMuted} />
-          <Text testID="org-goal-empty" style={[styles.emptyText, { color: colors.textMuted }]} numberOfLines={2}>{t('orgGoal.emptyHint')}</Text>
+          <Text testID="org-goal-empty" style={[styles.emptyText, { color: colors.textMuted }]} numberOfLines={2}>{t(isRoot ? 'orgGoal.emptyRootHint' : 'orgGoal.emptyHint')}</Text>
           <Pressable testID="org-goal-write-btn" accessibilityRole="button" onPress={openEditor}
             style={({ pressed }) => [styles.writeBtn, isCompact && styles.touchActionBtn, { backgroundColor: colors.tonalBg }, pressed && { opacity: 0.78 }]}>
             <Text dense style={[styles.actionText, { color: colors.accent }]}>{t('orgGoal.write')}</Text>
           </Pressable>
+        </View>
+      ) : null}
+
+      {savedNotice ? (
+        <View testID="org-goal-saved-notice" accessibilityLiveRegion="polite" style={[styles.savedNoticeRow, { backgroundColor: colors.tonalBg }]}>
+          <Ionicons name="checkmark-circle" size={14} color={colors.running} />
+          <Text style={[styles.savedNoticeText, { color: colors.running }]}>{t('orgGoal.savedNotice')}</Text>
         </View>
       ) : null}
 
@@ -580,6 +599,8 @@ const makeStyles = () => StyleSheet.create({
   statusText: { fontSize: typeScale.small, flexShrink: 1 },
   emptyRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   emptyText: { flex: 1, minWidth: 0, fontSize: typeScale.small, lineHeight: 18 },
+  savedNoticeRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: spacing.sm, paddingVertical: 6, borderRadius: radius.item },
+  savedNoticeText: { flex: 1, minWidth: 0, fontSize: typeScale.caption, fontWeight: weight.medium, lineHeight: 17 },
   errText: { fontSize: typeScale.small },
   footerRow: { flexDirection: 'row', justifyContent: 'flex-end', flexWrap: 'wrap', gap: spacing.sm },
   secondaryBtn: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.control, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },

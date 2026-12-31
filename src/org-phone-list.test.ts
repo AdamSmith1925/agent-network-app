@@ -1,7 +1,7 @@
 // admin 2026-11-17「这个里面真的是有点太丑了……要有那种很舒适的感觉」—— 手机「组织」页每行的数据与布局约束。
 import { readFileSync } from 'node:fs';
 import { attentionAgents, needsAttention, phoneDeptFacts, phoneLevel, phoneRowAction, phoneSearch, PHONE_SEARCH_CAP } from './org-phone-list';
-import { agentsDirectlyIn, orgTree, type AgentOrgData, type PlacedAgent } from './agent-org-model';
+import { agentsDirectlyIn, ORG_ALL_FOCUS, orgTree, type AgentOrgData, type PlacedAgent } from './agent-org-model';
 import { childrenOf } from './org-model';
 
 let pass = 0;
@@ -29,6 +29,8 @@ ck('running counts only active, recently seen agents', root.running === 2);
 ck('avatar stack shows running agents first, at most 3', root.avatars.length === 3 && root.avatars[0] === 'alpha' && root.avatars[1] === 'beta');
 const child = phoneDeptFacts(placed, data, 'child');
 ck('child department counts only its own subtree', child.count === 2 && child.running === 1);
+const all = phoneDeptFacts(placed, data, ORG_ALL_FOCUS);
+ck('整个组织（全部）counts every agent across all departments and unassigned', all.count === 5 && all.running === 2 && all.avatars.length === 3 && all.avatars[0] === 'alpha' && all.avatars[1] === 'beta');
 const none = phoneDeptFacts(placed, data, null);
 ck('未归属 counts agents without a department', none.count === 1 && none.avatars[0] === 'delta');
 ck('empty department has no avatars', phoneDeptFacts([], data, 'root').avatars.length === 0);
@@ -39,7 +41,8 @@ ck('phone page drops the summary toolbar and the settings-style chart row', scre
 ck('phone shows the chart as a card carrying the totals', screen.includes('<PhoneChartCard data={data} placed={placed}') && screen.includes("t('agentOrg.phone.chartSub'"));
 const list = screen.slice(screen.indexOf('function PhoneDepartmentList'), screen.indexOf('function IconAction'));
 ck('phone department rows: avatar stack + name + count/running line, no folder icon', list.includes('<AvatarStack aliases={f.avatars} />') && list.includes("t('agentOrg.phone.deptSub'") && !list.includes('folder-outline'));
-ck('long-press only on touch (mouse press selects text)', (screen.match(/onLongPress=\{pointerUi\(\) \? undefined : p\.onMenu \?/g) ?? []).length === 2);
+ck('phone list renders whole-organization node above unassigned', list.includes('testID="agent-org-dept-all"') && list.includes('testID="agent-org-dept-unassigned"') && list.indexOf('testID="agent-org-dept-all"') < list.indexOf('testID="agent-org-dept-unassigned"'));
+ck('long-press only on touch (mouse press selects text)', (screen.match(/onLongPress=\{pointerUi\(\) \? undefined : p\.onMenu \?/g) ?? []).length === 3);
 ck('avatar stack has a fixed width so names line up', screen.includes('phoneStack: { width: PHONE_STACK_WIDTH,') && screen.includes('size={PHONE_AVATAR} fixedSize'));
 ck('phone hides the jargon info line', screen.includes('{data && !p.fill && !p.phone ? <View testID="agent-org-info"'));
 

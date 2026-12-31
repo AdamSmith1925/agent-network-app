@@ -12,6 +12,7 @@ import { fetchOrg } from './org-api';
 import { fetchNetworkMembers } from './user-admin-api';
 import type { NetworkMember } from './user-admin';
 import type { DeptKey, OrgData } from './org-model';
+import { isOrgAllFocus } from './agent-org-model';
 import { OrgDesktopPanel } from './OrgChart';
 import { resolveAccountsShortcut } from './org-dept-people-shortcut';
 import { useTranslation } from './i18n-react';
@@ -63,7 +64,8 @@ export default function OrgDeptPeople(p: { cfg: HubConfig; networkId: string; ne
   const toolbar = <OrgDeptPeopleToolbar canManage={p.canManage === true} onOpenAccounts={p.onOpenAccounts} />;
   if (org === undefined || members === undefined) return <View style={{ flex: 1, minHeight: 0 }}>{toolbar}<View testID="org-dept-people-loading" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.md, padding: spacing.xl }}><ActivityIndicator size="large" color={colors.accent} /><Text style={{ color: colors.textMuted, fontSize: typeScale.small }}>{t('agentOrg.people.loading')}</Text></View></View>;
   if (!org || !members) return <View style={{ flex: 1, minHeight: 0 }}>{toolbar}<Note testID="org-dept-people-unavailable" text={t('agentOrg.people.unavailable')} /></View>;
-  return <View style={{ flex: 1, minHeight: 0 }}>{toolbar}<View style={{ flex: 1, minHeight: 0 }}><OrgDesktopPanel cfg={p.cfg} networkId={p.networkId} networkName={p.networkName} org={org} people={members} onChanged={reloadOrg} embed={{ selected: p.deptId, onSelect: p.onSelect }} /></View></View>;
+  const resolvedDeptId: DeptKey = isOrgAllFocus(p.deptId) ? null : p.deptId;
+  return <View style={{ flex: 1, minHeight: 0 }}>{toolbar}<View style={{ flex: 1, minHeight: 0 }}><OrgDesktopPanel cfg={p.cfg} networkId={p.networkId} networkName={p.networkName} org={org} people={members} onChanged={reloadOrg} embed={{ selected: resolvedDeptId, onSelect: p.onSelect }} /></View></View>;
 }
 
 function Note(p: { text: string; testID: string }) {

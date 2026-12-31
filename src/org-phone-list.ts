@@ -3,7 +3,7 @@
 // 用户打开这一页要的是：哪个部门有谁、有多少在干活，点进去就能找到人。所以每一行给：
 //   头像叠 3 个（在跑的排前面）+ 部门名 + 「N 个 Agent · M 个运行中」+ 箭头，不再是文件夹图标 + 一个光秃的数字。
 // 纯逻辑，不 import react-native。
-import { matchesPlacedAgentQuery, orgTree, type AgentOrgData, type PlacedAgent } from './agent-org-model';
+import { isOrgAllFocus, matchesPlacedAgentQuery, orgTree, type AgentOrgData, type PlacedAgent } from './agent-org-model';
 import { isAgentLive } from './org-showcase-model';
 import { childrenOf, subtreeIds } from './org-model';
 
@@ -17,6 +17,7 @@ export interface PhoneDeptFacts {
 export const PHONE_AVATAR_STACK = 3;
 
 function agentsIn(placed: readonly PlacedAgent[], data: Pick<AgentOrgData, 'departments'>, dept: string | null): PlacedAgent[] {
+  if (isOrgAllFocus(dept)) return [...placed];
   if (dept === null) return placed.filter(a => a.departmentId === null);
   const ids = subtreeIds(orgTree(data), dept);
   return placed.filter(a => a.departmentId !== null && ids.has(a.departmentId));

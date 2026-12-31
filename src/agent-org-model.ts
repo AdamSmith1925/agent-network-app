@@ -62,6 +62,14 @@ export type AgentOrgData = {
 
 export type DemoMove = { nodeId: string; departmentId: string | null };
 
+/** 组织页左侧「整个组织（全部）」显式顶层节点的选中标识，不与任何真实部门 ID 冲突。 */
+export const ORG_ALL_FOCUS = '__org_all__' as const;
+export type OrgFocus = typeof ORG_ALL_FOCUS | string | null;
+
+export function isOrgAllFocus(focus: string | null | undefined): focus is typeof ORG_ALL_FOCUS {
+  return focus === ORG_ALL_FOCUS;
+}
+
 export type PlacedAgent = {
   nodeId: string;
   alias: string;
