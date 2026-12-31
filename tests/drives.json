@@ -362,6 +362,10 @@
       "kind": "stub",
       "secs": 66
     },
+    "test-initial-password/drive.mjs": {
+      "kind": "stub",
+      "secs": 23
+    },
     "test-list-inline-edit/drive.mjs": {
       "kind": "stub",
       "secs": 68

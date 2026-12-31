@@ -912,18 +912,36 @@ pub fn packaged_smoke() -> Result<(), String> {
     let run = || -> Result<(), String> {
         let preferred_port_guard = TcpListener::bind(("127.0.0.1", PREFERRED_PORT))
             .map_err(|error| format!("cannot reserve preferred smoke port: {error}"))?;
+        // The reinstall audit runs this command twice against the same data directory.
+        let registering = !local_root()?.join("data").join("commhub.db").exists();
         let first_raw = start_local_hub()?;
         let first: serde_json::Value =
             serde_json::from_str(&first_raw).map_err(|error| error.to_string())?;
-        let initial = first["initialPassword"]
-            .as_str()
-            .filter(|value| !value.is_empty())
-            .ok_or_else(|| "first start omitted initial password".to_string())?;
-        if first["session"].to_string().contains(initial)
-            || local_hub_status()?.contains(initial)
-            || start_local_hub()?.contains(initial)
+        if first.get("initialPassword").is_some() != registering
+            || first["session"].get("initialPassword").is_some()
         {
-            return Err("initial password leaked beyond registration".into());
+            return Err("initial password was not isolated to registration".into());
+        }
+        let initial = first["initialPassword"].as_str();
+        if registering {
+            let stored = keyring::Entry::new(SESSION_SERVICE, LOCAL_PASSWORD_ACCOUNT)
+                .and_then(|entry| entry.get_password())
+                .map_err(|error| error.to_string())?;
+            if stored.is_empty() || initial != Some(stored.as_str()) {
+                return Err("initial password differed from native credential".into());
+            }
+            if first["session"].to_string().contains(&stored) {
+                return Err("initial password leaked into the session".into());
+            }
+        }
+        for raw in [local_hub_status()?, start_local_hub()?] {
+            let response: serde_json::Value =
+                serde_json::from_str(&raw).map_err(|error| error.to_string())?;
+            if response.get("initialPassword").is_some()
+                || initial.is_some_and(|password| raw.contains(password))
+            {
+                return Err("initial password leaked beyond registration".into());
+            }
         }
         let endpoint = first["endpoint"]
             .as_str()
@@ -1069,7 +1087,9 @@ pub fn packaged_smoke() -> Result<(), String> {
         let second_raw = start_local_hub()?;
         let second: serde_json::Value =
             serde_json::from_str(&second_raw).map_err(|error| error.to_string())?;
-        if second.get("initialPassword").is_some() {
+        if second.get("initialPassword").is_some()
+            || initial.is_some_and(|password| second_raw.contains(password))
+        {
             return Err("restart returned initial password".into());
         }
         let second_session = second["session"]
