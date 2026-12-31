@@ -146,7 +146,7 @@ import { openRememberedChatWindow } from './src/desktop-chat-windows';
 import { NEED_COMPOSER_NOTICE } from './src/voice-shortcut-model';
 import { ShortcutToast } from './src/ShortcutToast';
 import InitialPasswordDialog from './src/InitialPasswordDialog';
-import { activateHubProfile, LOCAL_HUB_PROFILE_ID, localHubStatus, startLocalHub } from './src/local-hub';
+import { activateHubProfile, LOCAL_HUB_PROFILE_ID, localHubStatus, localRegistrationAddress, startLocalHub } from './src/local-hub';
 import { installLocalDaemon, scanLocalDaemon } from './src/local-daemon';
 import {
   canReturnToLocalFromLogin,
@@ -623,7 +623,7 @@ function AppRoot() {
     return () => clearTimeout(id);
   }, [accountSwitchToast]);
   const [showRemoteLogin, setShowRemoteLogin] = useState(false);
-  const [initialLogin, setInitialLogin] = useState<{ hubUrl: string; username?: string; password: string; done: () => void } | null>(null);
+  const [initialLogin, setInitialLogin] = useState<{ addressLabel: string; username?: string; password: string; done: () => void } | null>(null);
   const [localHubStarting, setLocalHubStarting] = useState(false);
   const [localHubStage, setLocalHubStage] = useState<'preparing' | 'starting' | 'migrating' | 'daemon' | null>(null);
   const [localHubError, setLocalHubError] = useState<string | null>(null);
@@ -1439,7 +1439,7 @@ function AppRoot() {
           <IncomingShareBar picking={screen.name === 'agents'} />
         ) : null}
       {initialLogin && (
-        <InitialPasswordDialog hubUrl={initialLogin.hubUrl} username={initialLogin.username} password={initialLogin.password}
+        <InitialPasswordDialog addressLabel={initialLogin.addressLabel} username={initialLogin.username} password={initialLogin.password}
           onClose={() => {
             setInitialLogin(null);
             initialLogin.done();
@@ -1470,7 +1470,12 @@ function AppRoot() {
                 const { initialPassword, session } = local;
                 if (initialPassword) {
                   delete local.initialPassword;
-                  await new Promise<void>(done => setInitialLogin({ hubUrl: session.serverUrl, username: session.username, password: initialPassword, done }));
+                  await new Promise<void>(done => setInitialLogin({
+                    addressLabel: localRegistrationAddress(session.serverUrl),
+                    username: session.username,
+                    password: initialPassword,
+                    done,
+                  }));
                 }
                 await hydrateProfileLocalState(local.session);
                 // admin 2026-11-17 / #6241：接着把本机 daemon 装好、起好（同一次点击的一部分），

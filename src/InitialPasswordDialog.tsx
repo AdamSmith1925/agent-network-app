@@ -7,8 +7,8 @@ import { buttonStyle, buttonTextStyle } from './elevation';
 import { useTranslation } from './i18n-react';
 import './i18n-onboarding-cloud';
 
-export default function InitialPasswordDialog({ hubUrl, username, password, onClose }: {
-  hubUrl: string;
+export default function InitialPasswordDialog({ addressLabel, username, password, onClose }: {
+  addressLabel: string;
   username?: string;
   password: string;
   onClose: () => void;
@@ -57,7 +57,7 @@ export default function InitialPasswordDialog({ hubUrl, username, password, onCl
           <Text selectable style={{ color: colors.text }}>{username}</Text>
         </> : null}
         <Text style={{ color: colors.textSecondary }}>{t('onboarding.local.hub')}</Text>
-        <Text selectable testID="initial-password-hub" style={{ color: colors.text }}>{hubUrl}</Text>
+        <Text selectable testID="initial-password-hub" style={{ color: colors.text }}>{addressLabel}</Text>
         <Text style={{ color: colors.textSecondary }}>{t('onboarding.local.phone')}</Text>
       </View>
     </DialogFrame>

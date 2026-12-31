@@ -1,6 +1,13 @@
 import type { HubConfig } from './api';
+import { maskHubAddress } from './mask-hub-address';
 
 export const LOCAL_HUB_PROFILE_ID = 'local-workspace';
+
+/** Only the native loopback endpoint may be shown in full during registration. */
+export function localRegistrationAddress(address: string): string {
+  const port = /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})$/.exec(address)?.[1];
+  return port && Number(port) <= 65535 ? `http://127.0.0.1:${port}` : maskHubAddress(address);
+}
 
 export interface LocalHubResult {
   state: 'running' | 'running_external' | 'stopped' | 'not_provisioned' | 'error';
