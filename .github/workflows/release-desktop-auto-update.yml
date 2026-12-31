@@ -649,6 +649,12 @@ jobs:
           releaseBody: |-
             ANet 桌面版有 macOS（Apple Silicon）与 Windows（x64）安装包；Ubuntu 24.04 在提供安装包的版本里才会出现。
 
+            What's new in 0.2.842:
+            - **手机端组织页补齐人类成员入口并支持成员昵称编辑（#2627）**：在手机端「设置 → 组织与成员」补齐人类成员入口（与桌面端权限口径一致，现网立即可用），并在桌面端与手机端支持编辑成员显示昵称（对尚未支持该接口的旧版 Hub 优雅提示「请升级 Hub」）。
+            - **Phone org human members entry and member display-name editing (#2627)**: Added the human members entry on mobile under Settings → Organization & Members (available immediately with desktop-aligned permissions) and enabled editing member display names on desktop and mobile (gracefully prompting to upgrade Hub on older servers).
+            - **新增「跨 Hub 联邦」配对/白名单管理界面与跨 Hub 来源徽章（#2628）**：面向 Hub 管理员与网络 Owner/Admin 在服务器管理页新增「跨 Hub 联邦」弹窗，提供本 Hub 身份与指纹一键复制、30 秒双模式配对向导、已建联 Hub 暂停/恢复/吊销/删除管理，以及「默认零暴露、显式勾选才互通」的入站/出站节点白名单配置；聊天消息与节点收件箱新增克制的「外部 Hub · alias@peer」来源徽章；对未启用联邦或旧版 Hub 优雅降级，不影响现有单 Hub 用户。
+            - **Cross-Hub Federation pairing/whitelist UI and origin badge (#2628)**: Added a Cross-Hub Federation management modal in Server settings (visible only to Hub admins and network owners/admins) with one-click Hub identity/fingerprint copy, a 30-second pairing wizard, paired Hub pause/resume/revoke/delete controls, and explicit inbound/outbound node whitelists (zero exposure by default), plus restrained "External Hub · alias@peer" origin badges in Chat and Node Inbox; degrades cleanly on older or non-federated Hubs with zero impact on single-Hub users.
+
             What's new in 0.2.841:
             - **节点运行日志中英文国际化（#2607）**：补齐节点详情「日志」页的筛选、加载状态、错误提示与操作文案的中英双语支持，切换英文界面不再残留中文硬编码。
             - **Node runtime logs bilingual i18n (#2607)**: Completed full Chinese/English localization for the Node Detail Logs panel, including filters, status banners, error messages, and actions.
@@ -1830,46 +1836,6 @@ jobs:
 
             - 修复：在聊天卡片里保存密钥后不用再手动重启 —— 节点空闲时会自动生效；它正在干活时会提示「做完这件事后自动生效」。
             - 修复：节点的「密钥」页不再一直转圈锁住表单；读不到已有名称时照样能直接保存新密钥。
-
-            What's new in 0.2.625:
-
-            - 新功能：服务器统一语音。设置 → 语音输入 里最下面新增「服务器统一语音服务」：管理员填一次火山引擎凭据，全网成员就不用各自配 Key（建议单独开子账号并设用量上限）；管理员还能给子账号设用量上限。没配凭据时这一块不会出现。
-            - 修复：设置页不再因为读不到语音配置就凭空出现语音卡片，也不会挤掉下方的麦克风选择行。
-
-            What's new in 0.2.624:
-
-            - 新功能：节点日志面板更好用 —— 最新的日志显示在最上面；第一次只读最新 150 行，往下翻到底点「加载更早的」才继续要；「详细」开关看每行原文和调试行，简洁模式只留主句；复制与导出始终是原文；实时跟随从 3 秒改成 5 秒一轮，少占服务器。
-            - 说明：这条原计划随 0.2.622 发布，但那次合并没有成功；0.2.622 与 0.2.623 都没有它，从本版开始才有。
-
-            What's new in 0.2.623:
-
-            - 新功能：agy 模型面板升级 —— 支持搜索、按来源分组，模型更多也更好找。
-            - 修复：@ 提及选择器支持句中触发、更稳；点头像跳到对应聊天更可靠；组织页「运行中」计数与实际一致；去掉头像下方重复的模型行；按住说话时转写直接插入输入框草稿；推理档位按钮只在支持的节点上显示。
-            - 修复：更新页与更新日志不再出现裸井号小标题，统一归入「新功能 / 说明」分组。
-            - 说明：以上都是界面层改动，安装即生效，不需要重启服务端。
-
-            What's new in 0.2.622:
-            ### 新功能与修复
-
-            - 节点日志面板改进（随 0.2.624 提供）。
-            - 权限说明写清楚了（#1743）：成员列表与成员编辑器里写明「所有者和管理员默认能看见全部 Agent，管理员可在『管理范围』限定到某个部门」。
-
-            ### 验证状态与已知问题
-
-            - 日志面板用假 Hub 跑了浅色/深色真界面测试（26/26），App 全量测试 569/569、类型检查通过；管理员说明的文案在成员编辑器真界面测试里覆盖（浅深各一次）。
-
-            What's new in 0.2.621:
-            ### 新功能与修复
-
-            - Windows 独立设置窗改用透明自绘标题栏（#1730）：去掉系统纯白标题栏，融入整窗暖色渐变，保留 Win11 圆角/阴影与边缘缩放，与主窗保持一致。
-            - 聊天右侧「任务 → 项管」卡片重做与弹窗打开（#1733）：重做为独立圆角卡片（带状态圆点、优先级徽标、截止日期、子任务进度、短号与标签胶囊），点击卡片直接弹出独立任务详情窗。
-            - 聊天右侧「任务 → 最近完成」展开体验优化（#1728）：点开已完成任务分区展示「任务内容」与「回复结果」，支持选中复制与一键「定位到聊天」。
-            - 「新消息 ↓ / 回到最新」胶囊定位修复（#1729）：桌面端正确跟随输入卡顶部不再被压在输入框背后，展开右侧任务栏时始终在聊天列内居中不再越界。
-            - 任务与服务器左栏暖光配色对齐（#1732）：任务「视图」左栏与服务器左栏透出整窗暖黄渐变，浅色看板列改用低透明中性色，不再出现生硬白块。
-
-            ### 验证状态与已知问题
-
-            - 上述 5 项的单元测试、类型检查与 Playwright stub drives 已在 PR CI 全量通过；Windows 设置窗标题栏与右侧任务弹窗的真机手感需在 0.2.621 安装包上抽检确认。
           releaseDraft: true
           prerelease: false
           updaterJsonPreferNsis: true
