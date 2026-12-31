@@ -12,9 +12,9 @@ function fixture({ theme, language }) {
   localStorage.setItem('theme_mode_v1', theme);
   const network_id = 'net-sweep';
   const reports = [
-    ['alpha', '开发助手', 1285000, 317000, 8117000, 92],
+    ['alpha', '客户端牛2号', 1285000, 317000, 8117000, 92],
     ['beta', '文档助手', 345000, 162500, 300000, 54],
-    ['gamma', '数据分析', 107900, 12100, 9300, 15],
+    ['gamma', '数据分析与自动化测试助手', 107900, 12100, 9300, 15],
     ['zero', '值班助手', 0, 0, 0, 0],
   ];
   window.usageReads = [];
@@ -115,9 +115,31 @@ async function check(width, theme, language = 'zh') {
     assert.equal(await page.evaluate(() => window.usageReads.some(r => r.node_id)), false);
     const checkWidth = async () => assert.deepEqual(await get('hub-usage').evaluate(el => [...el.querySelectorAll('*')]
       .filter(n => n.clientWidth && n.tagName !== 'INPUT' && getComputedStyle(n).whiteSpace !== 'nowrap' && n.scrollWidth > n.clientWidth + 1)
+      // AliasAvatar paints to the outside edge of its 1px ring.
+      .filter(n => !n.querySelector('img') || n.scrollWidth > n.offsetWidth)
       .map(n => [n.dataset?.testid, n.clientWidth, n.scrollWidth, n.textContent.slice(0, 55)])), []);
     await checkWidth();
     await usage('filter-reported').click();
+    if (width === 390) {
+      // Unfold after entering via the phone settings. The six-column layout starts at 660.
+      const original = page.viewportSize();
+      await page.setViewportSize({ ...original, width: 660 });
+      await usage('search').waitFor();
+      const nameSize = (id, name) => usage('row-' + id).getByText(name, { exact: true }).evaluate(el => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return {
+          clipped: el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1,
+          lines: new Set([...range.getClientRects()].map(r => Math.round(r.top))).size,
+        };
+      });
+      assert.deepEqual(await nameSize('alpha', '客户端牛2号'), { clipped: false, lines: 1 });
+      assert.deepEqual(await nameSize('gamma', '数据分析与自动化测试助手'), { clipped: false, lines: 2 });
+      await checkWidth();
+      await snap('unfolded');
+      await page.setViewportSize(original);
+      await usage('toggle-search').waitFor();
+    }
     await snap('summary');
     await usage('row-alpha').click();
     await usage('detail-alpha').getByText('model-a', { exact: true }).waitFor();
