@@ -663,7 +663,9 @@ export async function fetchAndMergeTokenUsage(
 ): Promise<{ index: TokenUsageIndex; changed: boolean }> {
   const first = await fetchWindow(24, true).catch(() => null);
   if (hasCombinedWindowsPayload(first)) {
-    const next = mergeTokenUsageIndex(prev, { rawH24: first, rawD7: first, networkId, fetchedAt: now });
+    // One parse reads both explicit windows. Replaying the response as a 168h
+    // request would let its top-level 24h nodes overwrite the real d7 values.
+    const next = mergeTokenUsageIndex(prev, { rawH24: first, networkId, fetchedAt: now });
     return { index: next, changed: next !== prev };
   }
   const second = await fetchWindow(168, false).catch(() => null);

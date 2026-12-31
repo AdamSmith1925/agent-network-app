@@ -1,8 +1,8 @@
 // #6054 — Reusable Apple/GitHub-inspired SVG micro-visualizations for Token Usage & Context:
 //   - ContextRingSvg: crisp circular progress ring (or muted dashed ring "—" when unreported)
-//   - HourlyUsageCurve: Apple Battery-style 56px smooth area curve (`hourly_24h`)
+//   - HourlyUsageCurve: 56px area curve for hourly or daily buckets
 //   - DailyHeatmapGrid: GitHub Contribution 5-level low-saturation mint grid (`daily_30d`)
-//   - TokenUsageVizPanel: `24h | 30d` switcher that silently returns null on legacy Hubs
+//   - TokenUsageVizPanel: selected window curve and optional 30-day heatmap
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient as SvgLinearGradient, Path, Rect, Stop } from 'react-native-svg';
@@ -10,7 +10,7 @@ import { Text } from './ui-text';
 import { colors, onThemeChange, radius, spacing, themeMode, weight } from './theme';
 import { useTranslation } from './i18n-react';
 import './i18n-chat';
-import { formatTokenCount, type ContextUsageTone } from './token-usage-model';
+import { formatTokenCount, type ContextUsageTone, type TokenUsageWindowKey } from './token-usage-model';
 import {
   buildDailyHeatmap,
   buildHourlyAreaChart,
@@ -18,6 +18,7 @@ import {
   hasRenderableUsageSeries,
   heatmapCellColor,
   resolveVizActiveTab,
+  usageCurvePoints,
   type ContextRingState,
   type HeatmapLevel,
   type NodeTokenUsageSeries,
@@ -112,10 +113,12 @@ export function ContextRingSvg({
 
 export function HourlyUsageCurve({
   hourly,
+  windowKey = '24h',
   height = 56,
   testID = 'token-usage-curve-24h',
 }: {
   hourly: readonly TokenUsageHourlyPoint[];
+  windowKey?: TokenUsageWindowKey;
   height?: number;
   testID?: string;
 }) {
@@ -130,6 +133,7 @@ export function HourlyUsageCurve({
     [hourly, width, height],
   );
   const accent = curveAccentColor();
+  const daily = windowKey === '7d';
 
   return (
     <View
@@ -165,13 +169,15 @@ export function HourlyUsageCurve({
       </View>
       <View style={styles.axisRow}>
         <Text style={[styles.axisText, { color: colors.textMuted }]} numberOfLines={1}>
-          {t('token.viz.tick24hAgo')}
+          {t(daily ? 'token.viz.tick7dAgo' : 'token.viz.tick24hAgo')}
         </Text>
         <Text style={[styles.axisText, { color: colors.textMuted }]} numberOfLines={1}>
-          {chart.hasAnyUsage ? t('token.viz.peak', { value: formatTokenCount(chart.maxTokens) }) : t('token.viz.tick12hAgo')}
+          {chart.hasAnyUsage
+            ? t(daily ? 'token.viz.dailyPeak' : 'token.viz.peak', { value: formatTokenCount(chart.maxTokens) })
+            : daily ? '' : t('token.viz.tick12hAgo')}
         </Text>
         <Text style={[styles.axisText, { color: colors.textMuted }]} numberOfLines={1}>
-          {t('token.viz.tickNow')}
+          {t(daily ? 'token.viz.tickToday' : 'token.viz.tickNow')}
         </Text>
       </View>
     </View>
@@ -253,39 +259,42 @@ export function DailyHeatmapGrid({
 }
 
 /**
- * Reusable `24h | 30d` micro-chart switcher.
+ * The parent summary controls the curve window. The heatmap always spans 30 days.
  * Silently returns null on legacy Hubs that don't return `hourly_24h` / `daily_30d`.
  */
 export function TokenUsageVizPanel({
   series,
+  windowKey,
   testID = 'token-usage-viz',
 }: {
   series: NodeTokenUsageSeries | null | undefined;
+  windowKey: TokenUsageWindowKey;
   testID?: string;
 }) {
   const { t } = useTranslation();
-  const has24h = (series?.hourly_24h?.length ?? 0) > 0;
+  const curve = useMemo(() => usageCurvePoints(series, windowKey), [series, windowKey]);
   const has30d = (series?.daily_30d?.length ?? 0) > 0;
-  // Keep user intent as `null` until manually clicked so an initial `series === null`
-  // frame never latches the panel onto `'30d'` once both `24h` and `30d` arrive.
+  // A partial initial response must not latch the panel onto the heatmap.
   const [preferredTab, setPreferredTab] = useState<TokenUsageVizTab | null>(null);
 
   if (!hasRenderableUsageSeries(series)) return null;
 
-  const activeTab = resolveVizActiveTab(preferredTab, series);
+  const activeTab = resolveVizActiveTab(preferredTab, series, windowKey);
+  if (!activeTab) return null;
 
   return (
     <View style={styles.vizWrap} testID={testID}>
-      {has24h && has30d ? (
+      {curve.length > 0 && has30d ? (
         <View style={styles.vizTabRow}>
           <View style={[styles.vizSegWrap, { backgroundColor: colors.subtleFill }]} testID={`${testID}-tabs`}>
-            {(['24h', '30d'] as const).map(k => {
+            {([windowKey, '30d'] as const).map(k => {
               const on = activeTab === k;
               return (
                 <Pressable
                   key={k}
                   accessibilityRole="button"
                   accessibilityState={{ selected: on }}
+                  aria-selected={on}
                   onPress={() => setPreferredTab(k)}
                   testID={`${testID}-tab-${k}`}
                   style={[
@@ -302,7 +311,7 @@ export function TokenUsageVizPanel({
                       on && styles.vizSegTextOn,
                     ]}
                   >
-                    {k === '24h' ? t('token.viz.tab24h') : t('token.viz.tab30d')}
+                    {t(k === '30d' ? 'token.viz.tab30d' : k === '7d' ? 'token.viz.tab7d' : 'token.viz.tab24h')}
                   </Text>
                 </Pressable>
               );
@@ -311,8 +320,8 @@ export function TokenUsageVizPanel({
         </View>
       ) : null}
 
-      {activeTab === '24h' && series?.hourly_24h ? (
-        <HourlyUsageCurve hourly={series.hourly_24h} testID={`${testID}-curve-24h`} />
+      {activeTab === windowKey && curve.length > 0 ? (
+        <HourlyUsageCurve hourly={curve} windowKey={windowKey} testID={`${testID}-curve-${windowKey}`} />
       ) : activeTab === '30d' && series?.daily_30d ? (
         <DailyHeatmapGrid daily={series.daily_30d} testID={`${testID}-heatmap-30d`} />
       ) : null}

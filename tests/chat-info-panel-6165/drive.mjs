@@ -307,6 +307,16 @@ const fixtureInit = ({ themeStyle, fontSize }) => {
       return {
         ok: true,
         network_id: 'net-sweep',
+        ...(url.searchParams.get('include_series') === '1' ? {
+          hourly_24h: Array.from({ length: 24 }, (_, i) => ({
+            hour: new Date(Date.UTC(2026, 10, 30, i)).toISOString(), input_tokens: i === 19 ? 280000 : 40000, output_tokens: 0,
+          })),
+          daily_30d: Array.from({ length: 30 }, (_, i) => ({
+            date: `2026-11-${String(i + 1).padStart(2, '0')}`,
+            input_tokens: i < 23 ? 5000000 : [100000, 600000, 2100000, 800000, 1600000, 900000, 1200000][i - 23],
+            output_tokens: 0,
+          })),
+        } : {}),
         windows: {
           h24: {
             nodes: [
@@ -384,6 +394,30 @@ const fixtureInit = ({ themeStyle, fontSize }) => {
     }
   };
 };
+
+async function verifyUsageWindows(page, tag, id = 'chat-info-token-usage') {
+  const part = name => page.getByTestId(`${id}-${name}`);
+  const curve = async key => {
+    const view = part(`viz-curve-${key}`);
+    await view.waitFor({ state: 'visible', timeout: 5000 });
+    return { text: await view.innerText(), path: await view.locator('path[fill="none"]').getAttribute('d') };
+  };
+  const day = await curve('24h');
+  const dayTotal = await part('total-value').innerText();
+  await part('tab-7d').click();
+  const week = await curve('7d');
+  ck(tag, '7d replaces hourly samples, hourly peak and axis with daily values',
+    dayTotal === '1.2M' && await part('total-value').innerText() === '7.3M'
+    && !!day.path && !!week.path && day.path !== week.path
+    && day.text.includes('24h前') && day.text.includes('280K') && day.text.includes('现在')
+    && week.text.includes('7天前') && week.text.includes('2.1M') && week.text.includes('今天')
+    && (await part('viz-tab-7d').innerText()).includes('7d 曲线'));
+  await part('viz-tab-30d').click();
+  await part('viz-heatmap-30d').waitFor({ state: 'visible', timeout: 5000 });
+  await part('tab-24h').click();
+  const again = await curve('24h');
+  ck(tag, '24h restores the hourly chart after the heatmap', again.text === day.text && again.path === day.path);
+}
 
 async function openChatAndInfo(page, alias, phone) {
   await page.evaluate((a) => window.__anetLayoutSweep.setScreen({ name: 'chat', alias: a, networkId: 'net-sweep' }), alias);
@@ -662,6 +696,10 @@ try {
           && Math.abs(ocExpanded.token.sep.r - ocExpanded.refRowInnerRight) <= 1
           && ocExpanded.token.expanded === 'true',
           `Δx=${r1(ocExpanded.token.card.x - ocCollapsed.token.card.x)} sepLΔ=${r1(ocExpanded.token.sep.x - ocExpanded.token.title.x)}`);
+
+        if (themeStyle === 'neutral' && mode === 'light') {
+          await verifyUsageWindows(page, tag);
+        }
 
         // DoD #4 hit areas >= 44x44 & non-overlapping
         const targets = [

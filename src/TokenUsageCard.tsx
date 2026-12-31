@@ -114,7 +114,7 @@ export default function TokenUsageCard({
   usage: NodeTokenUsageSummary | null | undefined;
   opencodeUsage?: OpencodeUsageSnapshot | null;
   agyQuota?: AgyQuotaSnapshot | null;
-  /** Optional Hub config & node scope for on-demand #6054 24h curve / 30d heatmap visualization. */
+  /** Optional Hub config & node scope for the selected trend and 30d heatmap. */
   cfg?: HubConfig | null;
   nodeId?: string | null;
   networkId?: string | null;
@@ -341,7 +341,8 @@ export default function TokenUsageCard({
         </View>
       ) : null}
 
-      <TokenUsageVizPanel series={series} testID={`${testID}-viz`} />
+      {/* A new summary window opens its own curve, even after viewing the heatmap. */}
+      <TokenUsageVizPanel key={windowKey} windowKey={windowKey} series={series} testID={`${testID}-viz`} />
     </>
   );
 
