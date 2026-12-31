@@ -1,6 +1,6 @@
 {
   "name": "agent-network-app",
-  "version": "0.2.836",
+  "version": "0.2.837",
   "main": "index.ts",
   "expo": {
     "autolinking": {

@@ -649,6 +649,12 @@ jobs:
           releaseBody: |-
             ANet 桌面版有 macOS（Apple Silicon）与 Windows（x64）安装包；Ubuntu 24.04 在提供安装包的版本里才会出现。
 
+            What's new in 0.2.837:
+            - **组织全网总目标入口（#2610）**：组织页左侧「部门」下方、「未归属」上方新增顶层节点「整个组织（全部）」（桌面与移动端均适配），点击后右侧直接查看和编辑全网总目标及全网总览，与「未归属」彻底解耦；保存组织/部门目标后新增清晰反馈提示。
+            - **Whole-organization root goal entry (#2610)**: Added a top-level "Whole organization (All)" node above "Unassigned" in the organization sidebar (desktop & mobile) so users can directly view and edit the org-wide root goal and full-network overview, decoupled from "Unassigned", with clear save feedback notices.
+            - **从此处开支线讨论（#2605）**：消息右键菜单与移动端长按菜单新增「从此处开支线讨论 / 开支线」选项，支持基于具备精确会话边界的消息直接开启 BTW 旁路追问并显示分支锚点，不污染主会话上下文。
+            - **Start side thread from here (#2605)**: Added a "Side thread from here" option to the desktop message context menu and mobile long-press menu so users can open a BTW side thread anchored to an exact historical message boundary without interrupting the main chat.
+
             What's new in 0.2.836:
             - **本地工作区初始密码（#2603）**：桌面端首次创建本地账号后，通过弹窗一次性展示初始密码与本机连接地址，支持一键复制并说明手机连接方式；关闭后不再重复显示。
             - **Local workspace initial password (#2603)**: After creating a local account on desktop for the first time, display the initial password and local loopback address once in a dialog with one-click copy and phone connection guidance; it is not shown again afterward.
@@ -2004,32 +2010,6 @@ jobs:
 
             What's new in 0.2.590:
             - 模型选择面板等待超过 4 秒时，会显示「再等最多多少秒」；超时会给出原因和「重试」，不再让人对着一句话干等。
-
-            What's new in 0.2.589:
-            - 聊天输入框的「/」菜单不再串号：读不到当前节点的技能时，会清空旧的候选并说明原因，不会再列着别的节点的技能。
-            - 用中文输入法打字时，按 Enter/Tab 只会确认输入法候选，不会再被「/」菜单抢走。
-
-            What's new in 0.2.588:
-            - 内部质量：修掉「更早消息」自动化用例的偶发失败（不再靠列表惯性踩点），以后判断回归更可信。
-
-            What's new in 0.2.587:
-            - 模型选择面板不再卡在「正在读取这台节点的模型目录…」：读取超时或出错会直接显示原因，并给出「重试」，不用关掉面板重开。
-
-            What's new in 0.2.586:
-            - Antigravity 登录完成后，节点页会自动刷新出登录态，不用手动退出重进。
-            - 兼容多种能力字段投影：老版本 Hub 上报的登录能力字段也能被识别，不再出现“明明支持却没入口”。
-
-            What's new in 0.2.585:
-            - Agent 在会话里「举手要密钥」时，节点密钥页会出现一张加密输入卡：填完即写进那台节点的 secrets.env，值只发给节点、不经过对话模型；已配置过的 key 不会再提示。
-
-            What's new in 0.2.584:
-            - 节点详情里为 Antigravity（agy）补上登录入口：节点上报能力后，可直接在 App 内完成 Google 登录（打开授权链接、粘贴授权码），授权码只发给这台节点、不经过对话模型。
-
-            What's new in 0.2.583:
-            - 节点概览页：Antigravity（agy）登录状态读不到时（凭据在系统 keyring），现在会显示可一键复制的登录命令 `agy acp --login`，并提示「已登录可忽略」，不再是一片空白。
-
-            What's new in 0.2.582:
-            - 节点概览页补上 Antigravity（agy）的安装与登录指引：装 `agy` 用官方安装脚本，登录用 `agy acp --login`（SSH 下会打印授权链接）。
           releaseDraft: true
           prerelease: false
           updaterJsonPreferNsis: true
