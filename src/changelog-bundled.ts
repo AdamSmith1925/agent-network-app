@@ -5,6 +5,12 @@
 export const BUNDLED_RELEASE_BODY: string = [
   "ANet 桌面版有 macOS（Apple Silicon）与 Windows（x64）安装包；Ubuntu 24.04 在提供安装包的版本里才会出现。",
   "",
+  "What's new in 0.2.834:",
+  "- **退出账号（#2596）**：在「设置 → 账号 → 安全」的「切换账号」下方新增「退出账号」选项，可退出当前登录并返回登录页，同时完整保留账号记录与本地数据。",
+  "- **Sign out (#2596)**: Added a \"Sign out\" option below \"Switch account\" under Settings → Account → Security to sign out and return to the login screen while preserving saved account records and local data.",
+  "- **聊天信息（#2595）**：修复手机端修改人类负责人后重新打开选择器时，已确认负责人可能回退或未保持最新状态的问题。",
+  "- **Chat info (#2595)**: Fixed an issue where reopening the mobile Human Owner picker could lose the recently confirmed owner selection.",
+  "",
   "What's new in 0.2.833:",
   "- **聊天信息（#7052）**：打开「聊天信息」即可在首屏「所属部门」旁找到「人类负责人」快捷入口。",
   "- **Chat info (#7052)**: Open Chat Info to find the Human Owner shortcut next to Department on the first screen.",
@@ -3617,6 +3623,7 @@ export const BUNDLED_RELEASE_BODY: string = [
 
 /** Release date (published_at) per version, as far as it was known when this file was generated. */
 export const BUNDLED_RELEASE_DATES: Record<string, string> = {
+  "0.2.833": "2026-12-31T06:52:15Z",
   "0.2.831": "2026-12-31T05:01:01Z",
   "0.2.830": "2026-12-31T04:10:04Z",
   "0.2.829": "2026-12-30T15:51:32Z",
