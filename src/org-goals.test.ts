@@ -668,29 +668,41 @@ const cfgB: HubConfig = { serverUrl: 'https://hub-a.example', token: 'utok_b', n
     && orgGoalScopeForFocus(undefined) === null
     && orgGoalScopeForFocus('') === null);
 
-  const screenSrc = readFileSync(join(import.meta.dir, 'AgentOrgScreen.tsx'), 'utf8');
-  const cardSrc = readFileSync(join(import.meta.dir, 'OrgGoalCard.tsx'), 'utf8');
-  const workspaceSrc = readFileSync(join(import.meta.dir, 'OrgWorkspace.tsx'), 'utf8');
-  const deptPeopleSrc = readFileSync(join(import.meta.dir, 'OrgDeptPeople.tsx'), 'utf8');
+  const normalizeEol = (s: string) => s.replace(/\r\n/g, '\n');
+  const readSource = (file: string) => normalizeEol(readFileSync(join(import.meta.dir, file), 'utf8'));
+  const rawScreenSrc = readFileSync(join(import.meta.dir, 'AgentOrgScreen.tsx'), 'utf8');
+  const screenSrc = normalizeEol(rawScreenSrc);
+  const cardSrc = readSource('OrgGoalCard.tsx');
+  const workspaceSrc = readSource('OrgWorkspace.tsx');
+  const deptPeopleSrc = readSource('OrgDeptPeople.tsx');
 
-  const treeSrc = screenSrc.slice(screenSrc.indexOf('function DepartmentTree'), screenSrc.indexOf('function PhoneDepartmentList'));
-  const compactIdx = treeSrc.indexOf('if (!p.fill)');
-  const fillIdx = treeSrc.indexOf('return (\n    <View testID="agent-org-departments" style={{ flex: 1', compactIdx);
-  const compactTree = treeSrc.slice(compactIdx, fillIdx);
-  const fillTree = treeSrc.slice(fillIdx);
+  const verifyTreeAndFocus = (source: string) => {
+    const normalized = normalizeEol(source);
+    const treeSrc = normalized.slice(normalized.indexOf('function DepartmentTree'), normalized.indexOf('function PhoneDepartmentList'));
+    const compactIdx = treeSrc.indexOf('if (!p.fill)');
+    const fillIdx = treeSrc.indexOf('return (\n    <View testID="agent-org-departments" style={{ flex: 1', compactIdx);
+    const compactTree = compactIdx >= 0 && fillIdx > compactIdx ? treeSrc.slice(compactIdx, fillIdx) : '';
+    const fillTree = fillIdx > compactIdx ? treeSrc.slice(fillIdx) : '';
+    const treeOk = treeSrc.includes('testID="agent-org-dept-all"')
+      && fillTree.includes('{wholeOrgRow}')
+      && fillTree.indexOf('{wholeOrgRow}') < fillTree.indexOf('{unassignedRow}')
+      && compactTree.includes('{wholeOrgRow}')
+      && compactTree.indexOf('{wholeOrgRow}') < compactTree.indexOf('{unassignedRow}');
+    const focusOk = normalized.includes('if (p.phone || !data) return undefined;\n    return ORG_ALL_FOCUS;')
+      && normalized.includes('const detailGoalScopeId = orgGoalScopeForFocus(focus);')
+      && !normalized.includes('focus ?? ORG_ROOT_SCOPE_ID')
+      && normalized.includes('focusDept(ORG_ALL_FOCUS);');
+    return { treeOk, focusOk };
+  };
+
+  const lfCheck = verifyTreeAndFocus(screenSrc);
+  const crlfCheck = verifyTreeAndFocus(screenSrc.replace(/\n/g, '\r\n'));
 
   ck('#8 左侧部门树（桌面宽栏与非宽栏）均在「部门」下方、「未归属」上方渲染整个组织（全部）顶层节点',
-    treeSrc.includes('testID="agent-org-dept-all"')
-    && fillTree.includes('{wholeOrgRow}')
-    && fillTree.indexOf('{wholeOrgRow}') < fillTree.indexOf('{unassignedRow}')
-    && compactTree.includes('{wholeOrgRow}')
-    && compactTree.indexOf('{wholeOrgRow}') < compactTree.indexOf('{unassignedRow}'));
+    lfCheck.treeOk && crlfCheck.treeOk);
 
   ck('#8 桌面端默认聚焦 ORG_ALL_FOCUS，右侧按 orgGoalScopeForFocus 挂载 OrgGoalCard，彻底与「未归属」解耦',
-    screenSrc.includes('if (p.phone || !data) return undefined;\n    return ORG_ALL_FOCUS;')
-    && screenSrc.includes('const detailGoalScopeId = orgGoalScopeForFocus(focus);')
-    && !screenSrc.includes('focus ?? ORG_ROOT_SCOPE_ID')
-    && screenSrc.includes('focusDept(ORG_ALL_FOCUS);'));
+    lfCheck.focusOk && crlfCheck.focusOk);
 
   ck('#8 OrgWorkspace 传入当前网络名称，顶层节点支持展示网络名与全网 Agent 总览，OrgDeptPeople 安全归一化 ORG_ALL_FOCUS',
     workspaceSrc.includes('networkName={networkDisplayName}')
