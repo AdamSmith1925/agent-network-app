@@ -1,0 +1,405 @@
+// RFC-044 PR5 (#41) — Unit tests & source contracts for Cross-Hub Federation client UI & API.
+import { readFileSync } from 'node:fs';
+import { setLanguagePreference, t } from './i18n';
+import './i18n-federation';
+import {
+  acceptFederationInvite,
+  canManageFederation,
+  classifyFederationError,
+  createFederationInvite,
+  deleteFederationPeer,
+  federatedOriginFromMeta,
+  fetchFederationPeers,
+  fetchFederationSelf,
+  filterWhitelistCandidateNodes,
+  isAllowedFederationToken,
+  isValidFingerprint,
+  isValidPeerName,
+  normalizeFingerprint,
+  peerRouteSets,
+  saveFederationPeerRoutes,
+  shortFingerprint,
+  updateFederationPeerStatus,
+  validateAcceptDraft,
+  validateInviteDraft,
+  type FederationPeer,
+} from './hub-federation';
+import { parseNodeInboxResponse } from './node-inbox';
+import type { HubConfig } from './api';
+import type { AuthMe } from './user-admin';
+
+let pass = 0;
+let total = 0;
+const ck = (name: string, ok: boolean) => {
+  total++;
+  if (ok) pass++;
+  console.log(`${ok ? 'PASS' : 'FAIL'}: ${name}`);
+};
+
+const FP_A = 'a'.repeat(64);
+const FP_B = '0123456789abcdef'.repeat(4);
+const CFG: HubConfig = { serverUrl: 'https://hub-a.example.com/', token: 'utok_admin_secret', networkId: 'net_1' };
+
+// 1. Permissions & token safety
+const meHubAdmin: AuthMe = { user: { user_id: 'u1', username: 'root', role: 'admin' }, networks: [] };
+const meNetOwner: AuthMe = {
+  user: { user_id: 'u2', username: 'alice', role: 'member' },
+  networks: [{ network_id: 'net_1', network_name: 'Team', member_role: 'owner' }],
+};
+const meNetAdmin: AuthMe = {
+  user: { user_id: 'u3', username: 'bob', role: 'member' },
+  networks: [{ network_id: 'net_1', network_name: 'Team', member_role: 'admin' }],
+};
+const meMember: AuthMe = {
+  user: { user_id: 'u4', username: 'carol', role: 'member' },
+  networks: [{ network_id: 'net_1', network_name: 'Team', member_role: 'member' }],
+};
+
+ck('permissions: Hub admin allowed', canManageFederation(meHubAdmin, 'net_1') === true);
+ck('permissions: network owner allowed', canManageFederation(meNetOwner, 'net_1') === true);
+ck('permissions: network admin allowed', canManageFederation(meNetAdmin, 'net_1') === true);
+ck('permissions: regular member denied', canManageFederation(meMember, 'net_1') === false);
+ck('permissions: null user denied', canManageFederation(null, 'net_1') === false);
+ck('token guard: utok allowed, ntok and empty rejected',
+  isAllowedFederationToken('utok_abc') && !isAllowedFederationToken('ntok_xyz') && !isAllowedFederationToken(''));
+
+// 2. Fingerprint & peer_name validation
+ck('fingerprint: 64-char hex (case-insensitive) valid',
+  isValidFingerprint(FP_A) && isValidFingerprint(FP_B.toUpperCase()) && normalizeFingerprint(` ${FP_B.toUpperCase()} `) === FP_B);
+ck('fingerprint: short / long / non-hex rejected',
+  !isValidFingerprint('a'.repeat(63)) && !isValidFingerprint('a'.repeat(65)) && !isValidFingerprint('g'.repeat(64)));
+ck('shortFingerprint formats 64-hex cleanly', shortFingerprint(FP_B) === '01234567…89abcdef');
+
+ck('peer_name: valid lowercase slugs pass',
+  isValidPeerName('partner') && isValidPeerName('hub-2_prod') && isValidPeerName('a'));
+ck('peer_name: dots, uppercase, leading punctuation, >48 chars rejected',
+  !isValidPeerName('partner.hub')
+  && !isValidPeerName('Partner')
+  && !isValidPeerName('-partner')
+  && !isValidPeerName('_partner')
+  && !isValidPeerName('a'.repeat(49))
+  && !isValidPeerName(''));
+
+ck('validateInviteDraft accepts valid fp + optional alias', (() => {
+  const ok1 = validateInviteDraft({ peerFingerprint: FP_B.toUpperCase() });
+  const ok2 = validateInviteDraft({ peerFingerprint: FP_B, peerName: 'partner' });
+  const badFp = validateInviteDraft({ peerFingerprint: '123' });
+  const badAlias = validateInviteDraft({ peerFingerprint: FP_B, peerName: 'bad.alias' });
+  return ok1.ok && !ok1.peerName && ok2.ok && ok2.peerName === 'partner'
+    && !badFp.ok && badFp.field === 'fingerprint'
+    && !badAlias.ok && badAlias.field === 'peerName';
+})());
+
+ck('validateAcceptDraft validates code, fingerprint, and peerName', (() => {
+  const ok = validateAcceptDraft({ code: '  CODE123  ', fingerprint: FP_A.toUpperCase(), peerName: 'partner' });
+  const noCode = validateAcceptDraft({ code: '', fingerprint: FP_A, peerName: 'partner' });
+  const noAlias = validateAcceptDraft({ code: 'CODE123', fingerprint: FP_A, peerName: '' });
+  return ok.ok && ok.code === 'CODE123' && ok.fingerprint === FP_A && ok.peerName === 'partner'
+    && !noCode.ok && noCode.field === 'code'
+    && !noAlias.ok && noAlias.field === 'peerName';
+})());
+
+// 3. Route sets & node candidate filtering
+const samplePeer: FederationPeer = {
+  peer_id: 'peer_1',
+  peer_hub_id: 'hub_remote',
+  peer_name: 'partner',
+  management_network_id: 'net_1',
+  base_url: 'https://hub-b.example.com',
+  public_key: 'pk',
+  key_id: 'k1',
+  fingerprint: FP_B,
+  status: 'active',
+  requests_per_minute: 60,
+  routes: [
+    { direction: 'inbound', exposed_aliases: ['alpha', 'beta', 'alpha'], allowed_senders: [] },
+    { direction: 'outbound', exposed_aliases: [], allowed_senders: ['gamma'] },
+  ],
+};
+const sets = peerRouteSets(samplePeer);
+ck('peerRouteSets dedupes inbound exposed_aliases and outbound allowed_senders',
+  sets.exposedAliases.join(',') === 'alpha,beta' && sets.allowedSenders.join(',') === 'gamma');
+
+const candidates = filterWhitelistCandidateNodes(
+  [
+    { alias: 'zeta', status: 'online' },
+    { alias: 'host-sup', node_type: 'host_supervisor' } as any,
+    { alias: 'alpha', status: 'offline' },
+    { alias: 'remote@partner', status: 'online' },
+  ],
+  ['saved-offline'],
+);
+ck('filterWhitelistCandidateNodes excludes host_supervisor and @ aliases, keeps saved aliases sorted',
+  candidates.map(c => c.alias).join(',') === 'alpha,saved-offline,zeta');
+
+// 4. Federated origin parser (zero false positives)
+const fedFromJson = federatedOriginFromMeta(JSON.stringify({
+  origin_type: 'federated',
+  origin_hub_id: 'hub_partner',
+  origin_peer_name: 'partner',
+  origin_alias: 'ops_bot',
+  remote_task_id: 't_99',
+}));
+ck('federatedOriginFromMeta parses JSON meta_json with alias@peer_name',
+  fedFromJson !== null
+  && fedFromJson.sourceLabel === 'ops_bot@partner'
+  && fedFromJson.originPeerName === 'partner'
+  && fedFromJson.originAlias === 'ops_bot');
+
+const fedFromObj = federatedOriginFromMeta({ origin_type: 'federated', origin_peer_name: 'partner' });
+ck('federatedOriginFromMeta falls back to origin_peer_name when origin_alias omitted',
+  fedFromObj !== null && fedFromObj.sourceLabel === 'partner');
+
+ck('federatedOriginFromMeta rejects non-federated, malformed, and empty metadata',
+  federatedOriginFromMeta(JSON.stringify({ origin_type: 'node', origin_alias: 'local' })) === null
+  && federatedOriginFromMeta('not-json') === null
+  && federatedOriginFromMeta(null) === null
+  && federatedOriginFromMeta('') === null);
+
+// 5. Error classification (old Hub / disabled / conflict / revoked)
+ck('classifyFederationError maps old Hub & federation_disabled cleanly',
+  classifyFederationError(503, { ok: false, error: 'federation_disabled' }).code === 'disabled'
+  && classifyFederationError(404, { error: 'Not Found' }).code === 'disabled'
+  && classifyFederationError(405, null).code === 'disabled'
+  && classifyFederationError(501, null).code === 'disabled');
+ck('classifyFederationError distinguishes peer_not_found, public_url_required, conflict, invite_unavailable, revoked, forbidden',
+  classifyFederationError(404, { error: 'peer_not_found' }).code === 'not_found'
+  && classifyFederationError(503, { error: 'federation_public_url_required' }).code === 'public_url_required'
+  && classifyFederationError(409, { error: 'peer_conflict' }).code === 'peer_conflict'
+  && classifyFederationError(409, { error: 'invite_unavailable' }).code === 'invite_unavailable'
+  && classifyFederationError(409, { error: 'peer_revoked' }).code === 'peer_revoked'
+  && classifyFederationError(403, { error: 'forbidden' }).code === 'forbidden');
+
+// 6. Mocked HTTP tests for all 7 endpoints
+type RecordedReq = { url: string; method: string; headers: Record<string, string>; body: unknown };
+
+function makeMockFetch(responder: (req: RecordedReq) => { status: number; body: unknown }) {
+  const calls: RecordedReq[] = [];
+  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = (init?.method ?? 'GET').toUpperCase();
+    const headers: Record<string, string> = {};
+    if (init?.headers && typeof init.headers === 'object') {
+      for (const [k, v] of Object.entries(init.headers as Record<string, string>)) {
+        headers[k.toLowerCase()] = String(v);
+      }
+    }
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+    const rec: RecordedReq = { url, method, headers, body };
+    calls.push(rec);
+    const resp = responder(rec);
+    return new Response(JSON.stringify(resp.body), {
+      status: resp.status,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as unknown as typeof fetch;
+  return { calls, fetchImpl };
+}
+
+// 6a. GET /.well-known/anet-hub.json (ok + 503 disabled + 404 old Hub)
+{
+  const okMock = makeMockFetch(() => ({
+    status: 200,
+    body: { hub_id: 'hub_a', public_key: 'pk_a', key_id: 'kid_a', fingerprint: FP_A, federation_version: 1 },
+  }));
+  const res = await fetchFederationSelf(CFG, { fetchImpl: okMock.fetchImpl });
+  ck('GET /.well-known/anet-hub.json succeeds without Authorization header',
+    res.ok
+    && res.data.hub_id === 'hub_a'
+    && res.data.fingerprint === FP_A
+    && okMock.calls[0].url === 'https://hub-a.example.com/.well-known/anet-hub.json'
+    && !okMock.calls[0].headers.authorization);
+
+  const disMock = makeMockFetch(() => ({ status: 503, body: { ok: false, error: 'federation_disabled' } }));
+  const disRes = await fetchFederationSelf(CFG, { fetchImpl: disMock.fetchImpl });
+  ck('GET /.well-known/anet-hub.json 503 federation_disabled -> code=disabled',
+    !disRes.ok && disRes.code === 'disabled');
+
+  const oldMock = makeMockFetch(() => ({ status: 404, body: { error: 'Not Found' } }));
+  const oldRes = await fetchFederationSelf(CFG, { fetchImpl: oldMock.fetchImpl });
+  ck('GET /.well-known/anet-hub.json 404 old Hub -> code=disabled',
+    !oldRes.ok && oldRes.code === 'disabled');
+}
+
+// 6b. ntok_ rejection (never calls fetch)
+{
+  const mock = makeMockFetch(() => ({ status: 200, body: { peers: [] } }));
+  const res = await fetchFederationPeers({ ...CFG, token: 'ntok_node_secret' }, 'net_1', { fetchImpl: mock.fetchImpl });
+  ck('ntok_ token rejected locally before hitting network', !res.ok && res.code === 'forbidden' && mock.calls.length === 0);
+}
+
+// 6c. GET /api/federation/peers
+{
+  const mock = makeMockFetch(() => ({ status: 200, body: { peers: [samplePeer] } }));
+  const res = await fetchFederationPeers(CFG, 'net_1', { fetchImpl: mock.fetchImpl });
+  ck('GET /api/federation/peers sends Bearer header, network_id query, never token query',
+    res.ok
+    && res.data.length === 1
+    && res.data[0].peer_name === 'partner'
+    && mock.calls[0].url === 'https://hub-a.example.com/api/federation/peers?network_id=net_1'
+    && !mock.calls[0].url.includes('token=')
+    && mock.calls[0].headers.authorization === 'Bearer utok_admin_secret');
+}
+
+// 6d. POST /api/federation/invites
+{
+  const mock = makeMockFetch(() => ({
+    status: 200,
+    body: { code: 'INVITE-CODE-1', fingerprint: FP_A, expires_at: 1800000000 },
+  }));
+  const res = await createFederationInvite(CFG, 'net_1', { peerFingerprint: FP_B.toUpperCase(), peerName: 'partner' }, { fetchImpl: mock.fetchImpl });
+  const body = mock.calls[0].body as Record<string, unknown>;
+  ck('POST /api/federation/invites sends normalized fingerprint + optional peer_name',
+    res.ok
+    && res.data.code === 'INVITE-CODE-1'
+    && mock.calls[0].method === 'POST'
+    && mock.calls[0].url === 'https://hub-a.example.com/api/federation/invites'
+    && body.network_id === 'net_1'
+    && body.peer_fingerprint === FP_B
+    && body.peer_name === 'partner');
+}
+
+// 6e. POST /api/federation/peers/accept
+{
+  const mock = makeMockFetch(() => ({ status: 200, body: { ok: true, peer_id: 'peer_2', status: 'active' } }));
+  const res = await acceptFederationInvite(CFG, 'net_1', {
+    code: 'INVITE-CODE-1',
+    fingerprint: FP_B,
+    peerName: 'partner',
+  }, { fetchImpl: mock.fetchImpl });
+  const body = mock.calls[0].body as Record<string, unknown>;
+  ck('POST /api/federation/peers/accept sends exact contract payload',
+    res.ok
+    && res.data.peer_id === 'peer_2'
+    && mock.calls[0].method === 'POST'
+    && mock.calls[0].url === 'https://hub-a.example.com/api/federation/peers/accept'
+    && body.network_id === 'net_1'
+    && body.code === 'INVITE-CODE-1'
+    && body.peer_name === 'partner'
+    && body.fingerprint === FP_B);
+}
+
+// 6f. PATCH & DELETE /api/federation/peers/:peer_id
+{
+  const mock = makeMockFetch(() => ({ status: 200, body: { ok: true } }));
+  const patchRes = await updateFederationPeerStatus(CFG, 'net_1', 'peer_1', 'suspended', { fetchImpl: mock.fetchImpl });
+  const delRes = await deleteFederationPeer(CFG, 'net_1', 'peer_1', { fetchImpl: mock.fetchImpl });
+  ck('PATCH & DELETE /api/federation/peers/:peer_id match backend contract',
+    patchRes.ok && delRes.ok
+    && mock.calls[0].method === 'PATCH'
+    && mock.calls[0].url === 'https://hub-a.example.com/api/federation/peers/peer_1'
+    && JSON.stringify(mock.calls[0].body) === JSON.stringify({ network_id: 'net_1', status: 'suspended' })
+    && mock.calls[1].method === 'DELETE'
+    && mock.calls[1].url === 'https://hub-a.example.com/api/federation/peers/peer_1?network_id=net_1');
+}
+
+// 6g. PUT /api/federation/peers/:peer_id/routes (CRITICAL: 2 separate single-direction PUT calls!)
+{
+  const mock = makeMockFetch(() => ({ status: 200, body: { ok: true } }));
+  const res = await saveFederationPeerRoutes(
+    CFG,
+    'net_1',
+    'peer_1',
+    { exposedAliases: ['alpha', 'beta', 'alpha'], allowedSenders: ['gamma'] },
+    { fetchImpl: mock.fetchImpl },
+  );
+  const b1 = mock.calls[0]?.body as Record<string, unknown>;
+  const b2 = mock.calls[1]?.body as Record<string, unknown>;
+  ck('PUT /api/federation/peers/:peer_id/routes sends TWO single-direction PUT calls',
+    res.ok
+    && mock.calls.length === 2
+    && mock.calls[0].method === 'PUT'
+    && mock.calls[1].method === 'PUT'
+    && b1.direction === 'inbound'
+    && JSON.stringify(b1.exposed_aliases) === JSON.stringify(['alpha', 'beta'])
+    && JSON.stringify(b1.allowed_senders) === JSON.stringify([])
+    && b1.local_network_id === 'net_1'
+    && b2.direction === 'outbound'
+    && JSON.stringify(b2.exposed_aliases) === JSON.stringify([])
+    && JSON.stringify(b2.allowed_senders) === JSON.stringify(['gamma'])
+    && b2.local_network_id === 'net_1');
+
+  // If inbound PUT fails, outbound PUT must NOT run
+  const failMock = makeMockFetch(() => ({ status: 403, body: { error: 'peer_not_active' } }));
+  const failRes = await saveFederationPeerRoutes(
+    CFG,
+    'net_1',
+    'peer_1',
+    { exposedAliases: ['alpha'], allowedSenders: ['gamma'] },
+    { fetchImpl: failMock.fetchImpl },
+  );
+  ck('PUT routes stops immediately when inbound call fails', !failRes.ok && failMock.calls.length === 1);
+}
+
+// 7. Node inbox federated metadata passthrough
+{
+  const parsed = parseNodeInboxResponse(200, {
+    ok: true,
+    alias: 'alpha',
+    pending: 1,
+    returned: 1,
+    scope: 'self',
+    messages: [
+      {
+        id: 'msg_1',
+        from: 'ops@partner',
+        at: '2026-12-31T18:00:00Z',
+        preview: 'hello from remote hub',
+        acked: false,
+        is_task: false,
+        meta_json: JSON.stringify({
+          origin_type: 'federated',
+          origin_peer_name: 'partner',
+          origin_alias: 'ops',
+        }),
+      },
+    ],
+  }, 'alpha');
+  const origin = parsed.kind === 'ok'
+    ? federatedOriginFromMeta(parsed.data.messages[0]?.meta_json, parsed.data.messages[0]?.from)
+    : null;
+  ck('node-inbox preserves meta_json for federated origin badge',
+    parsed.kind === 'ok' && origin !== null && origin.sourceLabel === 'ops@partner');
+}
+
+// 8. Bilingual i18n coverage
+setLanguagePreference('zh');
+const zhBadge = t('federation.originBadge', { source: 'ops@partner' });
+const zhTitle = t('federation.title');
+setLanguagePreference('en');
+const enBadge = t('federation.originBadge', { source: 'ops@partner' });
+const enTitle = t('federation.title');
+setLanguagePreference('zh');
+ck('i18n renders bilingual federation title and cross-Hub origin badge',
+  zhTitle === '跨 Hub 联邦'
+  && enTitle === 'Cross-Hub Federation'
+  && zhBadge === '外部 Hub · ops@partner'
+  && enBadge === 'External Hub · ops@partner'
+  && !/\p{Script=Han}/u.test(enBadge)
+  && !/\p{Script=Han}/u.test(enTitle));
+
+// 9. Source wiring contracts (CRLF-safe)
+const read = (p: string) => readFileSync(p, 'utf8').replace(/\r\n?/g, '\n');
+const serverScreen = read('src/ServerScreen.tsx');
+const serverSidebar = read('src/ServerSidebar.tsx');
+const chatScreen = read('src/ChatScreen.tsx');
+const inboxSection = read('src/NodeInboxSection.tsx');
+const fedCard = read('src/HubFederationCard.tsx');
+
+ck('ServerScreen and ServerSidebar mount HubFederationEntry',
+  serverScreen.includes('<HubFederationEntry cfg={cfg} placement="server" />')
+  && serverSidebar.includes('<HubFederationEntry cfg={cfg} placement="nav" />'));
+ck('ChatScreen wires federatedOriginFromMeta and FederatedOriginBadge',
+  chatScreen.includes('federatedOriginFromMeta(')
+  && chatScreen.includes('<FederatedOriginBadge origin={federatedOrigin}'));
+ck('NodeInboxSection wires federatedOriginFromMeta and FederatedOriginBadge',
+  inboxSection.includes('federatedOriginFromMeta(')
+  && inboxSection.includes('<FederatedOriginBadge'));
+ck('HubFederationCard uses DialogFrame and ui-text, never raw Modal or query token',
+  fedCard.includes('<DialogFrame')
+  && fedCard.includes("from './ui-text'")
+  && !fedCard.includes('<Modal')
+  && !fedCard.includes('?token='));
+
+console.log(`\n${pass}/${total} passed`);
+if (pass !== total) process.exit(1);
