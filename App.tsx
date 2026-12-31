@@ -145,7 +145,8 @@ import { bindUnreadProfile, getUnreadSnapshot } from './src/unread-store';
 import { openRememberedChatWindow } from './src/desktop-chat-windows';
 import { NEED_COMPOSER_NOTICE } from './src/voice-shortcut-model';
 import { ShortcutToast } from './src/ShortcutToast';
-import { activateHubProfile, LOCAL_HUB_PROFILE_ID, localHubStatus, startLocalHub } from './src/local-hub';
+import InitialPasswordDialog from './src/InitialPasswordDialog';
+import { activateHubProfile, LOCAL_HUB_PROFILE_ID, localHubStatus, localRegistrationAddress, startLocalHub } from './src/local-hub';
 import { installLocalDaemon, scanLocalDaemon } from './src/local-daemon';
 import {
   canReturnToLocalFromLogin,
@@ -622,6 +623,7 @@ function AppRoot() {
     return () => clearTimeout(id);
   }, [accountSwitchToast]);
   const [showRemoteLogin, setShowRemoteLogin] = useState(false);
+  const [initialLogin, setInitialLogin] = useState<{ addressLabel: string; username?: string; password: string; done: () => void } | null>(null);
   const [localHubStarting, setLocalHubStarting] = useState(false);
   const [localHubStage, setLocalHubStage] = useState<'preparing' | 'starting' | 'migrating' | 'daemon' | null>(null);
   const [localHubError, setLocalHubError] = useState<string | null>(null);
@@ -1462,6 +1464,13 @@ function AppRoot() {
         (screen.name !== 'chat' || screen.daemonMgmt || isHostSupervisorAlias(screen.alias)) ? (
           <IncomingShareBar picking={screen.name === 'agents'} />
         ) : null}
+      {initialLogin && (
+        <InitialPasswordDialog addressLabel={initialLogin.addressLabel} username={initialLogin.username} password={initialLogin.password}
+          onClose={() => {
+            setInitialLogin(null);
+            initialLogin.done();
+          }} />
+      )}
       {profileCardHost}
       {screen.name !== 'login' && cfg ? <DesktopMessageListener cfg={cfg} onOpenTask={id => openTaskNotice(id, cfg, setScreen)} /> : null}
       {/* 0.2.107 手机系统通知:登出(cfg=null)也要挂着,好让运行时停掉轮询和前台服务。 */}
@@ -1483,6 +1492,17 @@ function AppRoot() {
                 await new Promise(resolve => setTimeout(resolve, 0));
                 const local = await startLocalHub();
                 if (!local.session) throw new Error(local.error || '本地工作区启动后没有返回会话');
+                // Show the one-time secret before daemon setup or navigation can interrupt onboarding.
+                const { initialPassword, session } = local;
+                if (initialPassword) {
+                  delete local.initialPassword;
+                  await new Promise<void>(done => setInitialLogin({
+                    addressLabel: localRegistrationAddress(session.serverUrl),
+                    username: session.username,
+                    password: initialPassword,
+                    done,
+                  }));
+                }
                 await hydrateProfileLocalState(local.session);
                 // admin 2026-11-17 / #6241：接着把本机 daemon 装好、起好（同一次点击的一部分），
                 // 已装好且版本配对就跳过；失败/超时照样进 App，但完整保留原始失败原因供「原地重试」。
