@@ -3,7 +3,7 @@ import { registerTranslations } from './i18n';
 export const aiAssistantTranslations = {
   'aiAssistant.setting.label': ['AI 助手悬浮窗', 'AI Assistant floating window'],
   'aiAssistant.setting.on': ['应用内显示可拖动的 AI 助手悬浮球，关闭软件或切后台自动消失。', 'Show a draggable in-app AI Assistant button. Hides automatically when closed or backgrounded.'],
-  'aiAssistant.setting.off': ['已隐藏应用内 AI 助手悬浮窗。', 'In-app AI Assistant floating window is hidden.'],
+  'aiAssistant.setting.off': ['默认关闭，开启后在应用内显示可拖动的 AI 助手悬浮球。', 'Off by default. Turn on to show a draggable in-app AI Assistant button.'],
   'aiAssistant.setting.footer': ['配置你自己的模型 API 后即可自由问答 ANet 用法或由助手协助处理软件配置，无需先添加节点。', 'Configure your own model API to ask about ANet or let the assistant handle app settings, even before adding any node.'],
 
   'aiAssistant.orb.label': ['打开 ANet AI 助手', 'Open ANet AI Assistant'],
