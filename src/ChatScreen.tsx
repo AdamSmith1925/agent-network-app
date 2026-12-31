@@ -1,4 +1,3 @@
-import { CommandBar } from './CommandBar';
 import { useChatTheme, chatStyles } from './chat-theme';
 import { createElement, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Svg, { Defs, LinearGradient as SvgLinearGradient, Rect, Stop } from 'react-native-svg';
@@ -7197,7 +7196,6 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
             {callEntry.labeled && <Text numberOfLines={1} style={{ color: colors.accent, fontWeight: '500', fontSize: 13 }}>{t('chat.call.entry')}</Text>}
           </Pressable>
         ) : null}
-        {!studioDocked && !daemonMgmt && <CommandBar cfg={cfg} network={cfg.networkId} />}
         {!moreInToolRail ? (
           <Pressable
             accessibilityRole="button"

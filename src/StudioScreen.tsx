@@ -1,6 +1,5 @@
 // #6329 + #6330 + #6331 + #6349 (parent #6289) — Independent Desktop Collaboration Studio screen.
 // 100% pure real-time LIVE system (zero replay controls, zero demo notices, zero coupling to OrgWorkspace).
-import { CommandBar } from './CommandBar';
 import { formatRuntimeBrandLabel } from './runtime-brand';
 import { setActiveStudioChromePalette, useStudioPalette } from './studio-appearance';
 import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -692,7 +691,6 @@ export default function StudioScreen({ cfg, externalAdapters, onSelectMember, on
   // breadcrumb and voice call. Reuse the tab row on narrow cover screens.
   const controlsBesideTabs = compactBar && !wide && !empty;
   const displayControls = <>
-    {!data.externalSnapshot && <CommandBar cfg={cfg} network={data.resolvedNetworkId ?? undefined} mode={P.mode} />}
     {onToggleAppearance && (
       <StudioThemeControl onToggle={onToggleAppearance} showName={wide && size.width >= 1260} />
     )}
