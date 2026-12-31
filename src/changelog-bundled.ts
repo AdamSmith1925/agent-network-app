@@ -5,6 +5,14 @@
 export const BUNDLED_RELEASE_BODY: string = [
   "ANet 桌面版有 macOS（Apple Silicon）与 Windows（x64）安装包；Ubuntu 24.04 在提供安装包的版本里才会出现。",
   "",
+  "What's new in 0.2.840:",
+  "- **修复：默认外观风格改回极简中性并重调暖光浅色调色板（#2619）**：新装与未显式切换外观风格的用户默认回归清爽的「极简中性（neutral）」配色（已保存其他风格的老用户完整保留原选择）；同步将「暖光氛围」浅色调色板优化为清爽浅象牙白底、降低四角暖晕强度并提升强调色与选中态对比度（WCAG AA/AAA），深色模式与其他风格不受影响。",
+  "- **Fix: Restore neutral default theme style and refine warm-glow light palette (#2619)**: Restored the clean neutral theme style as default for fresh installs and users without an explicit style preference (preserving existing selections), while refining the warm-glow light palette with cleaner ivory surfaces, softer corner glow, and WCAG AA/AAA accent contrast without affecting dark mode or other styles.",
+  "- **修复：隐藏未知思考档位入口并区分节点配置读取失败（#2620）**：当当前模型配置已读回且没有可用思考档位（含未上报能力字段）时隐藏聊天输入框的思考档位入口，弹窗按实际情况给出准确提示；节点配置真正读取失败时明确显示「读取失败」并保留点击重试路径。",
+  "- **Fix: Hide unknown thinking-level entry and distinguish config read errors (#2620)**: Automatically hide the composer thinking-level trigger when node config is loaded with no available levels (including unreported capability fields), while clearly showing a \"Read failed\" state with retry when loading node configuration fails.",
+  "- **优化：应用内 AI 助手悬浮窗开关改为默认关闭、可选择开启（#2621）**：新装或未显式配置时默认关闭应用内 AI 助手悬浮球，避免打扰；有需要的用户可随时在「设置 → 外观」中开启并跨窗口持久生效（已显式保存过的开关选择完整保留）。",
+  "- **Improvement: Default in-app AI Assistant floating window to OFF (#2621)**: Changed the in-app AI Assistant floating window toggle to off by default for fresh installs while preserving existing user choices; enable it anytime under Settings → Appearance.",
+  "",
   "What's new in 0.2.839:",
   "- **应用内 AI 助手悬浮窗与外观开关（#2615）**：全端新增可拖拽贴边的应用内 AI 助手悬浮球与对话面板，支持用户配置自己的 OpenAI / Anthropic / 本地 Ollama API 自由问答 ANet 用法，并通过安全确认卡片一键处理客户端配置（0 节点亦可用内置向导）；关软件或切后台自动消失不占屏，可在「设置 → 外观」自由开关（默认开启）。",
   "- **In-app AI Assistant floating window & Appearance toggle (#2615)**: Added a draggable in-app AI Assistant floating orb and expandable chat/config panel across all platforms, supporting self-configured OpenAI / Anthropic / local Ollama APIs, 0-node built-in ANet guide, and one-click confirmation cards for client settings; hides automatically when closed or backgrounded, with a default-on toggle in Settings → Appearance.",
@@ -3655,6 +3663,7 @@ export const BUNDLED_RELEASE_BODY: string = [
 
 /** Release date (published_at) per version, as far as it was known when this file was generated. */
 export const BUNDLED_RELEASE_DATES: Record<string, string> = {
+  "0.2.839": "2026-12-31T13:40:14Z",
   "0.2.838": "2026-12-31T12:22:08Z",
   "0.2.836": "2026-12-31T09:05:29Z",
   "0.2.835": "2026-12-31T08:32:22Z",
