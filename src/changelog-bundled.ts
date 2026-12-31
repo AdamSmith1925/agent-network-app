@@ -5,6 +5,12 @@
 export const BUNDLED_RELEASE_BODY: string = [
   "ANet 桌面版有 macOS（Apple Silicon）与 Windows（x64）安装包；Ubuntu 24.04 在提供安装包的版本里才会出现。",
   "",
+  "What's new in 0.2.836:",
+  "- **本地工作区初始密码（#2603）**：桌面端首次创建本地账号后，通过弹窗一次性展示初始密码与本机连接地址，支持一键复制并说明手机连接方式；关闭后不再重复显示。",
+  "- **Local workspace initial password (#2603)**: After creating a local account on desktop for the first time, display the initial password and local loopback address once in a dialog with one-click copy and phone connection guidance; it is not shown again afterward.",
+  "- **输入框表情选择器（#2602）**：在桌面端 Agent 与私信/群聊输入框下方工具栏新增表情按钮，点击弹出带「最近使用」与 4 组常用分类的表情选择器，并在当前光标处精准插入表情。",
+  "- **Composer emoji picker (#2602)**: Added an emoji button to the desktop composer toolbar in Agent and DM/group chats with Recent and 4 emoji categories, inserting directly at the cursor.",
+  "",
   "What's new in 0.2.835:",
   "- **手机退出保留备注**　点「设置」底部的「退出登录」，下次登录时仍能用本机备注区分同名账号。确认前可核对备注、用户名和打码的服务器地址。",
   "- **移除账号需单独确认**　在「账号」中点「移除当前账号」后需再次确认。移除成功后，才会清除这个账号的本机备注和上次打开的聊天位置。",
