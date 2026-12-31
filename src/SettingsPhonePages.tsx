@@ -20,6 +20,7 @@ import { localizedThemeSummary, localizedScaleSummary } from './i18n-settings-pr
 import type { ReactNode } from 'react';
 import LanguageSettings from './LanguageSettings';
 import ModelDisplaySetting from './ModelDisplaySetting';
+import AiAssistantSetting from './AiAssistantSetting';
 import ThemeStylePicker from './ThemeStylePicker';
 import UserAvatarEditor from './UserAvatarEditor';
 import UserGoalOkrEditor from './UserGoalOkrEditor';
@@ -428,6 +429,7 @@ function AppearancePage({ ctx }: { ctx: PhonePagesCtx }) {
       ) : null}
       {ctx.show('appearance', 'language') ? <LanguageSettings /> : null}
       {ctx.show('appearance', 'modelDisplay') ? <ModelDisplaySetting cfg={ctx.cfg} /> : null}
+      {ctx.show('appearance', 'aiAssistant') ? <AiAssistantSetting /> : null}
       {ctx.show('appearance', 'density') ? (
         <SettingsGroup title={tr('settings.copy.100')} footer={tr('settings.copy.192', { v0: summary.density })} testID="settings-density-row">
           {DENSITY_OPTIONS.map(o => (

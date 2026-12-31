@@ -30,7 +30,11 @@ import { fetchStatus, prefetchStatus, login, fetchHubNodes, fetchNetworkId, setN
 import { fetchAuthMe, registerHubAccount } from './src/user-admin-api';
 import { fetchHumans } from './src/human-dm-api';
 import { fetchConversationThreads } from './src/group-chat-api';
-import { loadModelDisplayPrefs, watchModelDisplayPrefs } from './src/model-display-prefs';
+import { loadModelDisplayPrefs, setShowModelInfo, watchModelDisplayPrefs } from './src/model-display-prefs';
+import FloatingAiAssistant from './src/FloatingAiAssistant';
+import { loadAiAssistantPrefs, setAiAssistantEnabled } from './src/ai-assistant-prefs';
+import type { AssistantAction } from './src/ai-assistant-model';
+import { persistUiScale } from './src/UiScaleSettings';
 import { clientLabelForLogin } from './src/login-sessions';
 import { isWindowsTauriShell, popoutChatChrome, tauriShellPlatform } from './src/window-shell';
 import DmChatScreen, { type GroupChatRef } from './src/DmChatScreen';
@@ -89,7 +93,7 @@ import LastCrashChip from './src/LastCrashChip';
 import WeakPasswordBanner from './src/WeakPasswordBanner';
 import { weakPasswordFlags } from './src/weak-password-flag';
 import type { HostSupervisorDaemon } from './src/api';
-import { clearConfig, listHubProfiles, loadConfig, loadHubProfile, loadLocalAvatars, loadOutbox, loadForwardOperations, saveForwardOperations, loadThemeMode, loadThemeStyle, loadThemeWhitePoint, loadUiScalePrefs, markHubProfileRequiresReauth, onDesktopThemeStorageChange, onDesktopThemeStyleStorageChange, onDesktopThemeWhitePointStorageChange, persistProfileNetworkId, onDesktopUiScaleStorageChange, removeHubProfile, saveConfig, saveLocalAvatars, saveOutbox, sessionIdOf, signOutHubProfile, switchHubProfile, type HubProfile } from './src/storage';
+import { clearConfig, listHubProfiles, loadConfig, loadHubProfile, loadLocalAvatars, loadOutbox, loadForwardOperations, saveForwardOperations, loadThemeMode, loadThemeStyle, loadThemeWhitePoint, loadUiScalePrefs, markHubProfileRequiresReauth, onDesktopThemeStorageChange, onDesktopThemeStyleStorageChange, onDesktopThemeWhitePointStorageChange, persistProfileNetworkId, onDesktopUiScaleStorageChange, removeHubProfile, saveConfig, saveLocalAvatars, saveOutbox, saveThemeMode, sessionIdOf, signOutHubProfile, switchHubProfile, type HubProfile } from './src/storage';
 import { clearProfileUnauthorized, isCurrentProfileCredential, onProfileUnauthorized, profileUnauthorizedReason } from './src/profile-auth-state';
 import { initOutbox } from './src/outbox';
 import { createForwardPersistence, initForwardController } from './src/forward-controller';
@@ -98,7 +102,7 @@ import { loadDesktopThemeStyle } from './src/desktop-theme-storage';
 import { loadDesktopThemeWhitePoint } from './src/desktop-theme-storage';
 import { loadDesktopUiScale } from './src/desktop-theme-storage';
 import { onUiScaleChange, parseStoredUiScale, parseUiScaleSim, setOsFontScale, setUiScaleLayoutWide, setUiScaleLegacySim, setUiScalePrefs, ds, uiScale, uiScaleKey } from './src/ui-scale';
-import { colors, onThemeChange, parseStoredThemePreference, parseStoredThemeStyle, parseStoredWhitePoint, setThemeMode, setThemePreference, setThemeStyle, setThemeWhitePoint, spacing, themeMode, themeVisualKey, themeWorkspaceKey, appIconRadius, radius } from './src/theme';
+import { colors, onThemeChange, parseStoredThemePreference, parseStoredThemeStyle, parseStoredWhitePoint, setThemeMode, setThemePreference, setThemeStyle, setThemeWhitePoint, spacing, themeMode, themePreference, themeVisualKey, themeWorkspaceKey, appIconRadius, radius } from './src/theme';
 import { installSystemThemeFollower } from './src/system-color-scheme';
 import { installWebScrollbarTheme } from './src/web-scrollbar';
 import MacTitleStrip from './src/mac-title-strip';
@@ -532,7 +536,7 @@ function SimulatedSafeArea({ children }: { children: React.ReactNode }) {
 }
 
 function AppRoot() {
-  const { t } = useTranslation();
+  const { t, preference: langPreference, setPreference: setLangPreference } = useTranslation();
   const [cfg, setCfg] = useState<HubConfig | null>(null);
   useEffect(() => cfg ? watchModelDisplayPrefs(cfg) : undefined, [cfg?.serverUrl, cfg?.token, cfg?.profileId, cfg?.username]);
   // #552 —— 保存的网络过期了(登录时落的是个人网络,之后管理员把人拉进团队并授权 Agent):改内存里的 cfg、
@@ -670,6 +674,7 @@ function AppRoot() {
   useEffect(() => onDesktopUiScaleStorageChange(raw => setUiScalePrefs(parseStoredUiScale(raw))), []);
   // Mobile has no sync store: load the saved scale once (desktop already did it above, before the first frame).
   useEffect(() => {
+    void loadAiAssistantPrefs();
     if (loadDesktopUiScale() !== undefined) return;
     let live = true;
     void loadUiScalePrefs().then(p => { if (live) setUiScalePrefs(p); });
@@ -1424,6 +1429,70 @@ function AppRoot() {
   const globalCallEnabled = !!cfg && !settingsWindow && !dedicatedChatWindow;
   const globalCallRoute = { screen: screen.name, alias: screen.name === 'chat' ? screen.alias : null };
   const globalCallTopInset = Math.max(insets.top, rootInset.paddingTop);
+  const assistantEnabled = !settingsWindow && !dedicatedChatWindow;
+  const assistantContext = {
+    signedIn: Boolean(cfg && screen.name !== 'login'),
+    platform: (tauriDesktop ? 'desktop' : Platform.OS === 'web' ? 'web' : 'mobile') as 'desktop' | 'mobile' | 'web',
+    theme: themePreference(),
+    language: langPreference,
+    currentScreen: screen.name,
+  };
+  const executeAssistantAction = async (action: AssistantAction) => {
+    switch (action.kind) {
+      case 'set_theme':
+        setThemePreference(action.mode);
+        await saveThemeMode(action.mode);
+        return;
+      case 'set_language':
+        setLangPreference(action.lang);
+        return;
+      case 'set_font_scale':
+        persistUiScale({ font: action.font });
+        return;
+      case 'set_density':
+        persistUiScale({ density: action.density });
+        return;
+      case 'set_model_display':
+        if (cfg) await setShowModelInfo(cfg, action.show);
+        return;
+      case 'set_assistant_visible':
+        await setAiAssistantEnabled(action.enabled);
+        return;
+      case 'navigate': {
+        if (!cfg || screen.name === 'login') return;
+        const openSettingsCat = (cat?: 'appearance' | 'account' | 'shortcuts' | 'about') => {
+          if (cat) rememberSettingsCategory(cat);
+          if (desktop) {
+            void openSettingsWindow(cat).then(opened => { if (!opened) setScreen({ name: 'settings' }); });
+          } else {
+            setScreen({ name: 'settings' });
+          }
+        };
+        switch (action.target) {
+          case 'settings': openSettingsCat(); return;
+          case 'settings_appearance': openSettingsCat('appearance'); return;
+          case 'settings_account': openSettingsCat('account'); return;
+          case 'settings_shortcuts': openSettingsCat('shortcuts'); return;
+          case 'settings_about': openSettingsCat('about'); return;
+          case 'agents': setScreen({ name: 'agents' }); return;
+          case 'org': setScreen({ name: 'org' }); return;
+          case 'tasks': setScreen({ name: 'tasks' }); return;
+          case 'schedules': setScreen({ name: 'scheduled' }); return;
+          case 'usage': setScreen({ name: 'hubUsage', back: screen }); return;
+          case 'providers': setScreen({ name: 'hubProviders', back: screen }); return;
+          case 'quick_create': setScreen(desktop ? { name: 'quickCreate' } : { name: 'picker' }); return;
+        }
+      }
+    }
+  };
+  const floatingAiAssistant = assistantEnabled ? (
+    <FloatingAiAssistant
+      enabled={assistantEnabled}
+      topInset={globalCallTopInset}
+      context={assistantContext}
+      onExecuteAction={executeAssistantAction}
+    />
+  ) : null;
 
   if (desktop && cfg && screen.name !== 'login') {
     return (
@@ -1446,6 +1515,7 @@ function AppRoot() {
         <DesktopMessageListener cfg={cfg} onOpenTask={id => openTaskNotice(id, cfg, setScreen)} />
         {trayWindow ? <DesktopNotifier onOpenChat={(alias, messageId) => setScreen({ name: 'chat', alias, ...(messageId ? { focusTaskId: messageId, focusSilent: true } : {}) })} onOpenTask={(id, net) => openTaskRef(id, net, cfg, setScreen)} profileKey={notifyProfileKey(cfg)} /> : null}
         <LastCrashChip cfg={cfg} />
+        {floatingAiAssistant}
       </SafeAreaView>
       </GlobalCallProvider>
     );
@@ -1921,6 +1991,7 @@ function AppRoot() {
       )}
       {/* 上次异常退出:角落小提示,~8 秒自动隐藏(fatal-runtime / LastCrashChip)。 */}
       {screen.name !== 'login' && cfg ? <LastCrashChip cfg={cfg} /> : null}
+      {floatingAiAssistant}
       </IncomingShareHost>
     </SafeAreaView>
     </StudioAppearance.Provider>
