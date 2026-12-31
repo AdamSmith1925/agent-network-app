@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { fetchHubNodes, type HubConfig } from './api';
-import { colors, mixHex, onThemeChange, radius, spacing, type, weight } from './theme';
+import { colors, mixHex, onThemeChange, radius, spacing, themeMode, type, weight } from './theme';
+import AliasAvatar from './AliasAvatar';
+import { hydrateHubAvatars } from './lib/avatars';
 import { Text, TextInput } from './ui-text';
 import { uiScale } from './ui-scale';
 import { useTranslation } from './i18n-react';
@@ -15,7 +17,8 @@ import { UsageScopeBar, UsageScopePicker, useUsageTrees } from './HubUsageScope'
 import { allUsage, groupUsage, scopeUsage, type UsageAxis, type UsageItem, type UsageSelection, type UsageView } from './hub-usage-groups';
 import { readUsage, resolveUsageNetwork, UsageHttpError } from './hub-usage-api';
 import {
-  compactUsage, parseUsageModels, parseUsageResponse, summarizeUsage, usageNodeErrorKey, visibleUsageRows,
+  compactUsage, parseUsageModels, parseUsageResponse, summarizeUsage, usageMedalPalette, usageNodeErrorKey,
+  usageRankMedal, usageRowAvatarAlias, visibleUsageRows,
   type Counts, type UsageAccessScope, type UsageDirectory, type UsageFilter, type UsageHours, type UsageRow,
 } from './hub-usage-model';
 
@@ -110,7 +113,13 @@ function UsagePage({ cfg, onBack, desktop }: Props) {
     if (!network) return;
     let active = true;
     void fetchHubNodes({ ...cfg, networkId: network }, { light: true }).then(result => {
-      if (active) setDirectory(Array.isArray(result.nodes) ? result.nodes : null);
+      if (!active) return;
+      if (Array.isArray(result.nodes)) {
+        hydrateHubAvatars(result.nodes);
+        setDirectory(result.nodes);
+      } else {
+        setDirectory(null);
+      }
     }).catch(() => { if (active) setDirectory(null); });
     return () => { active = false; };
   }, [cfg.serverUrl, cfg.token, network, tick]);
@@ -280,7 +289,7 @@ function UsagePage({ cfg, onBack, desktop }: Props) {
     <View testID="hub-usage" style={s.root} onLayout={e => setWidth(e.nativeEvent.layout.width)}>
       <View style={[s.page, narrow && s.narrowPage]}>
         {header}
-        {rows ? <FlatList<UsageItem> key={JSON.stringify([view, selection.org, selection.team])} testID="usage-list" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
+        {rows ? <FlatList<UsageItem> key={JSON.stringify([view, selection.org, selection.team])} extraData={theme} testID="usage-list" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
           style={s.flex} contentContainerStyle={s.list} data={problem ? [] : visible} keyExtractor={row => view + ':' + row.id}
           ListHeaderComponent={summary}
           ListEmptyComponent={problem ? null : query.trim() ? <View style={s.message}>
@@ -295,7 +304,7 @@ function UsagePage({ cfg, onBack, desktop }: Props) {
               <Text style={s.activeLabel}>{t('hubUsage.returnToNodes')}</Text>
             </Pressable>
           </View> : null}
-          renderItem={({ item, index }) => <NodeRow row={item} network={network} hours={hours} cfg={cfg} total={totals.total}
+          renderItem={({ item, index }) => <NodeRow row={item} view={view} network={network} hours={hours} cfg={cfg} total={totals.total}
             s={s} wide={wide} first={index === 0} last={index === visible.length - 1} open={expanded === item.id}
             toggle={() => {
               if (!byNode && item.group) {
@@ -429,35 +438,100 @@ function ExactCounts({ counts, s, wide, node }: { counts: Counts; s: Styles; wid
   );
 }
 
-function NodeRow({ row, total, cfg, network, hours, s, wide, open, first, last, toggle }: Scope & {
-  row: UsageItem; total: number; s: Styles; wide: boolean; open: boolean;
+function UsageGroupAvatar({ aliases, axis, muted, ringColor, wide, testID, s }: {
+  aliases: readonly string[]; axis: UsageAxis; muted: boolean; ringColor?: string; wide: boolean; testID: string; s: Styles;
+}) {
+  const avatarSize = wide ? 26 : 24;
+  if (!aliases.length) {
+    return (
+      <View testID={testID} style={[s.groupIconBadge, ringColor && { borderColor: ringColor, borderWidth: 1.5 }, muted && s.avatarMuted]}>
+        <Ionicons name={axis === 'org' ? 'business-outline' : 'people-outline'} size={wide ? 17 : 16} color={ringColor ?? colors.accent} />
+      </View>
+    );
+  }
+  return (
+    <View testID={testID} style={[s.groupAvatarStack, muted && s.avatarMuted]}>
+      {aliases.map((alias, idx) => (
+        <View
+          key={alias}
+          style={[
+            s.groupAvatarItem,
+            idx > 0 && s.groupAvatarOverlap,
+            ringColor && idx === 0 && { borderColor: ringColor },
+            { zIndex: aliases.length - idx },
+          ]}
+        >
+          <AliasAvatar alias={alias} size={avatarSize} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function NodeRow({ row, view, total, cfg, network, hours, s, wide, open, first, last, toggle }: Scope & {
+  row: UsageItem; view: UsageView; total: number; s: Styles; wide: boolean; open: boolean;
   first: boolean; last: boolean; toggle: () => void;
 }) {
   const { t, language } = useTranslation();
   const showModelInfo = useShowModelInfo();
   const c = row.counts;
   const name = row.name || row.alias || row.id;
-  const top = !!row.rank && row.rank <= 3 && !!c?.total;
+  const avatarAlias = usageRowAvatarAlias(row);
+  const medal = usageRankMedal(row.rank, !!c?.total);
+  const palette = medal ? usageMedalPalette(medal, themeMode()) : null;
   const meter = c && total > 0 ? (
     <View style={s.track}>
-      <View style={[s.bar, { width: `${100 * c.total / total}%` }]} />
+      <View style={[s.bar, palette && { backgroundColor: palette.bar }, { width: `${100 * c.total / total}%` }]} />
     </View>
   ) : null;
   return (
-    <View style={[s.row, first && s.first, last && s.last]}>
+    <View style={[
+      s.row,
+      palette && { backgroundColor: palette.rowWash, borderLeftColor: palette.ring },
+      first && s.first,
+      last && s.last,
+    ]}>
       <Pressable testID={`usage-${row.group ? 'group' : 'row'}-${row.id}`} accessibilityRole="button"
         accessibilityState={row.group ? undefined : { expanded: open }} aria-expanded={row.group ? undefined : open} onPress={toggle}
         style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) =>
           [s.node, (hovered || open) && s.hover, pressed && s.pressed]}>
-        <View style={[s.rankBox, top && s.rankTop]}>
-          <Text dense style={[s.rank, top && s.activeLabel]}>{row.rank ?? '—'}</Text>
+        <View
+          testID={`usage-rank-${row.id}`}
+          style={[
+            s.rankBox,
+            palette && { backgroundColor: palette.bg, borderColor: palette.border, borderWidth: 1 },
+          ]}
+        >
+          <Text dense style={[s.rank, palette && { color: palette.text, fontWeight: weight.strong }]}>{row.rank ?? '—'}</Text>
         </View>
+        {row.group ? (
+          <UsageGroupAvatar
+            testID={`usage-group-avatar-${row.id}`}
+            aliases={row.group.previewAliases ?? []}
+            axis={view === 'org' ? 'org' : 'team'}
+            muted={!c}
+            ringColor={palette?.ring}
+            wide={wide}
+            s={s}
+          />
+        ) : (
+          <View
+            testID={`usage-avatar-${row.id}`}
+            style={[
+              s.avatarWrap,
+              palette && { borderColor: palette.ring, backgroundColor: palette.bg },
+              !c && s.avatarMuted,
+            ]}
+          >
+            <AliasAvatar alias={avatarAlias} size={wide ? 34 : 32} />
+          </View>
+        )}
         <View style={[s.flex, s.nameColumn]}>
-          <Text style={s.name} numberOfLines={open ? undefined : 1}>{name}</Text>
+          <Text style={[s.name, medal === 1 && s.nameLeader]} numberOfLines={open ? undefined : 1}>{name}</Text>
           {row.group && <Text dense style={s.muted} numberOfLines={1}>
             {t('hubUsage.coverage', { reported: row.group.reported, total: row.group.size })}
           </Text>}
-          {wide && row.alias && row.alias !== name ? <Text numberOfLines={1} style={s.muted}>@{row.alias}</Text> : null}
+          {wide && !row.group && row.alias && row.alias !== name ? <Text numberOfLines={1} style={s.muted}>@{row.alias}</Text> : null}
           {!wide && meter}
         </View>
         {wide && metrics.map(k => <View key={k} style={s.column}>
@@ -465,7 +539,7 @@ function NodeRow({ row, total, cfg, network, hours, s, wide, open, first, last, 
         </View>)}
         <View style={wide ? s.column : s.number}>
           {c ? <>
-            <Text dense testID={`usage-amount-${row.id}`} accessibilityLabel={integer(c.total)} style={s.value}>
+            <Text dense testID={`usage-amount-${row.id}`} accessibilityLabel={integer(c.total)} style={[s.value, palette && { color: palette.text }]}>
               {compactUsage(c.total, language)}
             </Text>
             {!wide && <Text dense style={s.muted}>{share(c.total, total)}</Text>}
@@ -480,8 +554,13 @@ function NodeRow({ row, total, cfg, network, hours, s, wide, open, first, last, 
         </View>
       </Pressable>
       {open ? <View style={s.details} testID={`usage-detail-${row.id}`}>
-        {row.name && row.alias && row.alias !== name ? <Text selectable style={s.figure}>@{row.alias}</Text> : null}
-        <Text selectable style={s.muted}>{t('hubUsage.id')}　{row.id}</Text>
+        <View style={s.detailIdentity}>
+          <AliasAvatar alias={avatarAlias} size={28} />
+          <View style={s.flex}>
+            {row.name && row.alias && row.alias !== name ? <Text selectable style={s.figure}>@{row.alias}</Text> : null}
+            <Text selectable style={s.muted}>{t('hubUsage.id')}　{row.id}</Text>
+          </View>
+        </View>
         {c && <>
           <ExactCounts counts={c} s={s} wide={wide} node />
           {showModelInfo ? <ModelDetail cfg={cfg} hours={hours} network={network} id={row.id} s={s} /> : null}
@@ -602,16 +681,25 @@ const makeStyles = () => StyleSheet.create({
   shareColumn: { width: '17%', paddingLeft: spacing.sm },
   right: { textAlign: 'right' },
   shareNumber: { minWidth: 44, textAlign: 'right', fontVariant: ['tabular-nums'] },
-  row: { backgroundColor: colors.card, overflow: 'hidden', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  row: { backgroundColor: colors.card, overflow: 'hidden', borderLeftWidth: 3, borderLeftColor: 'transparent', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   first: { borderTopLeftRadius: radius.surface, borderTopRightRadius: radius.surface },
   last: { borderBottomLeftRadius: radius.surface, borderBottomRightRadius: radius.surface, borderBottomWidth: 0 },
-  node: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 54, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-  rankBox: { width: 24, height: 24, borderRadius: radius.item, alignItems: 'center', justifyContent: 'center' },
-  rankTop: { backgroundColor: colors.tonalBg },
+  node: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 58, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  rankBox: { width: 26, height: 26, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
   rank: { color: colors.textSecondary, fontSize: type.small, fontVariant: ['tabular-nums'] },
-  nameColumn: { gap: 5 },
+  avatarWrap: { borderRadius: radius.pill, borderWidth: 1.5, borderColor: 'transparent', padding: 2, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  avatarMuted: { opacity: 0.55 },
+  groupIconBadge: {
+    width: 34, height: 34, borderRadius: radius.pill, backgroundColor: colors.tonalBg,
+    alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+  },
+  groupAvatarStack: { flexDirection: 'row', alignItems: 'center', flexShrink: 0 },
+  groupAvatarItem: { borderRadius: radius.pill, borderWidth: 1.5, borderColor: colors.card, backgroundColor: colors.card },
+  groupAvatarOverlap: { marginLeft: -8 },
+  nameColumn: { gap: 4 },
   name: { color: colors.text, fontSize: type.body, fontWeight: weight.medium },
-  track: { overflow: 'hidden', backgroundColor: colors.subtleFill, height: 4, borderRadius: radius.pill },
+  nameLeader: { fontWeight: weight.strong },
+  track: { overflow: 'hidden', backgroundColor: colors.subtleFill, height: 5, borderRadius: radius.pill },
   bar: { height: '100%', borderRadius: radius.pill, backgroundColor: colors.accent },
   column: { alignItems: 'flex-end', width: '12%' },
   number: { alignItems: 'flex-end', maxWidth: '42%', minWidth: '24%' },
@@ -619,6 +707,7 @@ const makeStyles = () => StyleSheet.create({
   figure: { color: colors.text, fontSize: type.body - 1, fontVariant: ['tabular-nums'] },
   chevron: { width: 16, alignItems: 'center' },
   hover: { backgroundColor: colors.subtleFill },
-  details: { padding: spacing.lg, gap: spacing.md, borderTopColor: colors.border, borderTopWidth: StyleSheet.hairlineWidth },
+  details: { padding: spacing.lg, gap: spacing.md, borderTopColor: colors.border, borderTopWidth: StyleSheet.hairlineWidth, backgroundColor: colors.card },
+  detailIdentity: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   models: { gap: spacing.sm },
 });

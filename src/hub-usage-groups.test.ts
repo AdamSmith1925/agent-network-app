@@ -48,6 +48,23 @@ const children = groupUsage(see('group:studio', null), org, 'group:studio');
 assert.deepEqual(children.map(c => [c.name, c.group?.size, c.group?.reported, c.counts?.total]), [
   ['mobile', 3, 2, 168], ['studio · Direct', 1, 1, 42],
 ]);
+assert.deepEqual(children[0].group?.previewAliases, ['same alias', 'Zero', 'Waiting']);
+assert.deepEqual(children[1].group?.previewAliases, ['same alias']);
+const manyDir: UsageDirectory = [
+  { node_id: 'm1', alias: 'Alpha', department_id: 'big' },
+  { node_id: 'm2', alias: 'Beta', department_id: 'big' },
+  { node_id: 'm3', alias: 'Alpha', department_id: 'big' },
+  { node_id: 'm4', alias: 'Gamma', department_id: 'big' },
+  { node_id: 'm5', alias: 'Delta', department_id: 'big' },
+];
+const manySummary = summarizeUsage(
+  [node('m1', 10), node('m2', 20), node('m3', 15), node('m4', 5), node('m5', 1)],
+  manyDir,
+  'net',
+);
+const manyTree = usageTree('org', [group('big', null)], manyDir, 'net', manySummary.rows, names);
+const manyGroups = groupUsage(manySummary, manyTree, null);
+assert.deepEqual(manyGroups[0].group?.previewAliases, ['Beta', 'Alpha', 'Gamma']);
 const picked = groupUsage(see('group:mobile', 'group:red'), team, 'group:red');
 assert.equal(picked[1].counts, null);
 assert.equal(visibleUsageRows(picked, '', true)[1].id, 'direct:red');

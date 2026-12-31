@@ -1,7 +1,8 @@
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
 import {
   compactUsage, parseUsageModels, parseUsageReport, parseUsageResponse, parseUsageScope,
-  summarizeUsage, usageNodeErrorKey, visibleUsageRows,
+  summarizeUsage, usageMedalPalette, usageNodeErrorKey, usageRankMedal, usageRowAvatarAlias, visibleUsageRows,
 } from './hub-usage-model';
 import { setLanguagePreference, t as translate } from './i18n';
 import './i18n-hub-usage';
@@ -138,4 +139,27 @@ assert.equal(translate('hubUsage.noVisibleNodes'), 'No visible nodes in your acc
 assert.equal(translate('hubUsage.nodeDenied'), "No permission to view this node's usage");
 setLanguagePreference('zh');
 
-console.log('PASS hub usage scope, totals, missing vs zero, sort, search, models, permission scope and navigation');
+// #10: Token ranking avatars, Top 3 medal tiers/palettes, and HubUsageScreen wiring
+assert.equal(usageRankMedal(1, true), 1);
+assert.equal(usageRankMedal(2, true), 2);
+assert.equal(usageRankMedal(3, true), 3);
+assert.equal(usageRankMedal(4, true), null);
+assert.equal(usageRankMedal(1, false), null, 'zero-volume row does not receive a podium medal');
+assert.equal(usageRankMedal(null, true), null);
+assert.equal(usageRowAvatarAlias({ id: 'n1', alias: '客户端鸽', name: 'Client Pigeon' }), '客户端鸽');
+assert.equal(usageRowAvatarAlias({ id: 'n1', alias: '  ', name: 'Client Pigeon' }), 'Client Pigeon');
+assert.equal(usageRowAvatarAlias({ id: 'n1', alias: '', name: '' }), 'n1');
+for (const mode of ['light', 'dark'] as const) {
+  for (const tier of [1, 2, 3] as const) {
+    const p = usageMedalPalette(tier, mode);
+    assert.ok(p.bg.startsWith('#') && p.border.startsWith('#') && p.text.startsWith('#') && p.ring.startsWith('#') && p.bar.startsWith('#') && p.rowWash.startsWith('#'));
+  }
+}
+const screenSrc = readFileSync(new URL('./HubUsageScreen.tsx', import.meta.url), 'utf8');
+assert.ok(screenSrc.includes("import AliasAvatar from './AliasAvatar'"), 'HubUsageScreen imports AliasAvatar');
+assert.ok(screenSrc.includes('hydrateHubAvatars(result.nodes)'), 'HubUsageScreen hydrates Hub node avatars from directory');
+assert.ok(screenSrc.includes('testID={`usage-avatar-${row.id}`}'), 'node ranking rows render avatar wrapper');
+assert.ok(screenSrc.includes('testID={`usage-group-avatar-${row.id}`}'), 'team/org ranking rows render group avatar stack');
+assert.ok(screenSrc.includes('<AliasAvatar alias={avatarAlias}'), 'node ranking row renders AliasAvatar with resolved alias');
+
+console.log('PASS hub usage scope, totals, missing vs zero, sort, search, models, permission scope, avatars and navigation');
