@@ -18,7 +18,7 @@ import { colors, onThemeChange, radius, spacing } from './theme';
 import { useTranslation } from './i18n-react';
 import { t as tr } from './i18n';
 import './i18n-users';
-import { SettingsButton, SettingsCardContent, SettingsChoiceRow, SettingsGroup, SettingsRow } from './settings-kit';
+import { SettingsButton, SettingsCardContent, SettingsChoiceRow, SettingsGroup, SettingsRow, SettingsTextField } from './settings-kit';
 import type { SettingsHeaderOverride } from './settings-model';
 import DialogFrame from './DialogFrame';
 import RemoveSheet from './RemoveSheet';
@@ -34,7 +34,8 @@ import {
   agentMeta, filterAgentGroups, memberSaveRequests, pickerSections, pickerTabs, roleHintKey, sectionCount, selectGroups, selectedChips,
   type MemberDraft, type PickerTab, type SelectedChip,
 } from './member-editor';
-import { removeNetworkMember, saveAgentGrants, saveTaskGrants, fetchAgentGrants, updateMemberRole } from './user-admin-api';
+import { removeNetworkMember, saveAgentGrants, saveTaskGrants, fetchAgentGrants, updateMemberDisplayName, updateMemberRole } from './user-admin-api';
+import { classifyDisplayNameError, displayNameErrorKey, displayNameValidationKey, validateMemberDisplayName } from './member-display-name';
 
 const ROLE_KEY: Record<string, string> = { owner: 'users.role.owner', admin: 'users.role.admin', member: 'users.role.member', viewer: 'users.role.viewer' };
 export const roleLabel = (role: MemberRole) => (ROLE_KEY[role] ? tr(ROLE_KEY[role]) : String(role));
@@ -51,6 +52,7 @@ export function useMemberEditor(cfg: HubConfig, me: AuthMe | null, networkId: st
   const [mode0, setMode0] = useState<AgentAccess>('granted');
   const [mode, setModeState] = useState<AgentAccess>('granted');
   const [role, setRole] = useState<MemberRole>(member.role);
+  const [displayName, setDisplayName] = useState(member.display_name ?? '');
   const picker = useAgentPicker(agents, role);
   const { selection, setSelection } = picker;
   const [busy, setBusy] = useState(false);
@@ -83,21 +85,32 @@ export function useMemberEditor(cfg: HubConfig, me: AuthMe | null, networkId: st
     if (next === 'granted' && mode === 'all') setSelection(s => prefillOnRestrict(s, agents ?? [], role));
     setModeState(next);
   };
+  const displayNameCheck = validateMemberDisplayName(displayName);
+  const displayNameInvalid = acts.editDisplayName && !displayNameCheck.ok;
+  const displayNameError = displayNameInvalid ? tr(displayNameValidationKey(displayNameCheck.error)) : '';
   // 任务权限(RFC-038 §9):Hub 没有 task-grants 时 tasks.supported=false,区块不画、不发。
   const tasks = useTaskAccessState(cfg, networkId, member.user_id, role, needGrants);
   const draft: MemberDraft = {
     role: member.role, nextRole: role, mode: mode0, nextMode: mode, original, selection, canEditAccess: acts.editAccess,
     ...(groupsSupported ? { groups: { before: groupsBefore, after: groupSel } } : {}),
     ...(tasks.supported ? { tasks: { before: tasks.before, mode: tasks.mode, selection: tasks.selection } } : {}),
+    displayName: { before: member.display_name, after: displayName, canEdit: acts.editDisplayName },
   };
   const requests = memberSaveRequests(draft);
   const accessEditable = acts.editAccess && grantsEditable({ role });
   const save = () => {
+    if (displayNameInvalid) return;
     setBusy(true); setError('');
     void (async () => {
-      // 顺序:角色 → 任务权限 → Agent 授权(按新角色写)。每一步失败就停,错误显示在编辑器里。
+      // 顺序:昵称(独立请求，不与角色混改) → 角色 → 任务权限 → Agent 授权(按新角色写)。每一步失败就停,错误显示在编辑器里。
       for (const r of requests) {
-        if (r.kind === 'role') await updateMemberRole(cfg, networkId, member.user_id, r.body.role);
+        if (r.kind === 'displayName') {
+          try {
+            await updateMemberDisplayName(cfg, networkId, member.user_id, r.body.display_name, member.username);
+          } catch (e) {
+            throw new Error(tr(displayNameErrorKey(classifyDisplayNameError(e))));
+          }
+        } else if (r.kind === 'role') await updateMemberRole(cfg, networkId, member.user_id, r.body.role);
         else if (r.kind === 'tasks') await saveTaskGrants(cfg, networkId, member.user_id, r.body);
         else await saveAgentGrants(cfg, networkId, member.user_id, r.body);
       }
@@ -119,6 +132,7 @@ export function useMemberEditor(cfg: HubConfig, me: AuthMe | null, networkId: st
   const clearPicked = () => { picker.clearAll(); setGroupSel(new Map()); };
   return {
     acts, name, agents, picker, selection, setSelection, mode, setMode, role, setRole,
+    displayName, setDisplayName, displayNameError, displayNameInvalid,
     agentGroups: groups, groupSel, setGroupSel, tabs: pickerTabs(groups.length > 0), chips, removeChip, clearPicked,
     tasks,
     busy, error, confirmRemove, setConfirmRemove, accessEditable, changed: requests.length > 0, save, remove,
@@ -141,6 +155,7 @@ export function MemberDialog({ cfg, me, networkId, member, agentGroups, onClose,
   const [showHelp, setShowHelp] = useState(false);
   const left = (
     <>
+      {ed.acts.editDisplayName ? <DisplayNameSection ed={ed} /> : null}
       {ed.acts.editRole ? <RoleSection ed={ed} /> : null}
       {tasksShown ? (
         <TaskAccessSection variant="desktop" mode={ed.tasks.mode} onModeChange={ed.tasks.setMode} projects={ed.tasks.projects} selection={ed.tasks.selection} onSelectionChange={ed.tasks.setSelection} role={ed.role} />
@@ -192,6 +207,36 @@ export function MemberDialog({ cfg, me, networkId, member, agentGroups, onClose,
         </View>
       )}
     </DialogFrame>
+  );
+}
+
+function DisplayNameSection({ ed }: { ed: MemberEditorState }) {
+  return (
+    <View style={styles.section} testID="member-display-name-section">
+      <SectionLabel>{tr('users.displayName')}</SectionLabel>
+      <View style={styles.search}>
+        <TextInput
+          value={ed.displayName}
+          onChangeText={ed.setDisplayName}
+          placeholder={tr('users.displayName.placeholder')}
+          placeholderTextColor={colors.textMuted}
+          accessibilityLabel={tr('users.displayName')}
+          autoCapitalize="none"
+          autoCorrect={false}
+          maxLength={140}
+          style={styles.searchInput}
+          testID="member-display-name-input"
+        />
+        {ed.displayName ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('users.clearSearch')} onPress={() => ed.setDisplayName('')} hitSlop={8} testID="member-display-name-clear">
+            <Ionicons name="close-circle" size={16} color={colors.textMuted} />
+          </Pressable>
+        ) : null}
+      </View>
+      {ed.displayNameError
+        ? <Text style={styles.error} testID="member-display-name-error">{ed.displayNameError}</Text>
+        : <Text style={styles.hint} numberOfLines={2}>{tr('users.displayName.hint')}</Text>}
+    </View>
   );
 }
 
@@ -492,6 +537,23 @@ export function MemberPage({ cfg, me, networkId, member, agentGroups, onDone, ho
           </View>
         </SettingsCardContent>
       </SettingsGroup>
+      {ed.acts.editDisplayName ? (
+        <SettingsGroup
+          title={tr('users.displayName')}
+          footer={ed.displayNameError || tr('users.displayName.hint')}
+          footerTone={ed.displayNameError ? 'danger' : 'muted'}
+          testID="member-page-display-name"
+        >
+          <SettingsTextField
+            label={tr('users.displayName')}
+            value={ed.displayName}
+            onChangeText={ed.setDisplayName}
+            placeholder={tr('users.displayName.placeholder')}
+            maxLength={140}
+            testID="member-display-name-input"
+          />
+        </SettingsGroup>
+      ) : null}
       {ed.acts.editRole ? (
         <SettingsGroup title={tr('users.role')} footer={tr(roleHintKey(ed.role))} testID="member-page-role">
           {ASSIGNABLE_ROLES.map(r => (

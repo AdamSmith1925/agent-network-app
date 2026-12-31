@@ -31,10 +31,16 @@ import {
   type DeptKey, type Department, type OrgData, type OrgPerson,
 } from './org-model';
 import { MemberGoalDetailBody, MemberGoalOkrDialog, useNetworkMemberGoals } from './UserGoalOkrEditor';
+import type { AuthMe } from './user-admin';
+import { updateMemberDisplayName } from './user-admin-api';
+import {
+  canEditMemberDisplayName, classifyDisplayNameError, displayNameErrorKey, displayNameValidationKey,
+  memberDisplayNameChanged, validateMemberDisplayName,
+} from './member-display-name';
 
 /** 负责人模式:我负责的部门(含下级,来自 /api/auth/me),以及「本部门任务 / 本部门 Agent」两页画什么。 */
 export type OrgHeadMode = { managed: ReadonlySet<string>; renderTasks: (deptId: string) => ReactNode; renderAgents: (deptId: string) => ReactNode };
-type Common = { cfg: HubConfig; networkId: string; networkName: string; org: OrgData; people: readonly OrgPerson[]; onChanged: () => void; head?: OrgHeadMode };
+type Common = { cfg: HubConfig; me?: AuthMe | null; networkId: string; networkName: string; org: OrgData; people: readonly OrgPerson[]; onChanged: () => void; head?: OrgHeadMode };
 const union = (a: ReadonlySet<string> | undefined, b: ReadonlySet<string> | undefined): Set<string> | undefined => (a || b ? new Set([...(a ?? []), ...(b ?? [])]) : undefined);
 
 const deptName = (org: OrgData, id: DeptKey, networkName: string) => (id ? org.departments.find(d => d.id === id)?.name ?? '' : networkName);
@@ -257,6 +263,92 @@ function DeptFields({ mode, name, setName, idText, setIdText, parentLabel, onPic
   );
 }
 
+function MemberNicknameDialog({
+  cfg,
+  networkId,
+  person,
+  onSaved,
+  onClose,
+}: {
+  cfg: HubConfig;
+  networkId: string;
+  person: OrgPerson;
+  onSaved: () => void;
+  onClose: () => void;
+}) {
+  const [draft, setDraft] = useState(person.display_name ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const check = validateMemberDisplayName(draft);
+  const validationError = !check.ok ? orgText(displayNameValidationKey(check.error)) : '';
+  const dirty = memberDisplayNameChanged(person.display_name, draft);
+  const save = async () => {
+    if (!check.ok || !dirty || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await updateMemberDisplayName(cfg, networkId, person.user_id, check.value, person.username);
+      onSaved();
+    } catch (e) {
+      setError(orgText(displayNameErrorKey(classifyDisplayNameError(e))));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <DialogFrame
+      title={orgText('users.displayName.dialogTitle')}
+      subtitle={person.username}
+      closeLabel={orgText('users.close')}
+      onClose={() => { if (!busy) onClose(); }}
+      testID="org-nickname-dialog"
+      footer={
+        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm }}>
+          <Pressable
+            accessibilityRole="button"
+            disabled={busy}
+            onPress={onClose}
+            testID="org-nickname-cancel"
+            style={state => [{ minHeight: 38, paddingHorizontal: spacing.md, borderRadius: radius.control, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', opacity: busy ? 0.45 : 1 }, ((state as { hovered?: boolean }).hovered || state.pressed) ? { backgroundColor: colors.rowHover } : null]}
+          >
+            <Text style={{ color: colors.text, fontSize: typeScale.small }}>{orgText('users.cancel')}</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: busy || !check.ok || !dirty }}
+            disabled={busy || !check.ok || !dirty}
+            onPress={() => void save()}
+            testID="org-nickname-save"
+            style={state => [{ minHeight: 38, paddingHorizontal: spacing.lg, borderRadius: radius.control, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', opacity: busy || !check.ok || !dirty ? 0.45 : 1 }, state.pressed ? { opacity: 0.78 } : null]}
+          >
+            <Text style={{ color: colors.onAccent, fontSize: typeScale.small, fontWeight: weight.medium }}>{orgText('users.save')}</Text>
+          </Pressable>
+        </View>
+      }
+    >
+      <View style={{ padding: spacing.lg, gap: spacing.sm }}>
+        <Text style={{ color: colors.textSecondary, fontSize: typeScale.small, fontWeight: weight.medium }}>{orgText('users.displayName')}</Text>
+        <TextInput
+          value={draft}
+          onChangeText={v => { setDraft(v); if (error) setError(''); }}
+          placeholder={orgText('users.displayName.placeholder')}
+          placeholderTextColor={colors.textMuted}
+          accessibilityLabel={orgText('users.displayName')}
+          autoCapitalize="none"
+          autoCorrect={false}
+          maxLength={140}
+          editable={!busy}
+          testID="org-nickname-input"
+          style={{ minHeight: 40, paddingHorizontal: spacing.md, borderRadius: radius.control, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.inputBg, color: colors.text, fontSize: typeScale.body, ...(Platform.OS === 'web' ? { outlineStyle: 'none' } : null) } as object}
+        />
+        {validationError || error
+          ? <Text style={{ color: colors.failed, fontSize: typeScale.small }} accessibilityRole="alert" testID="org-nickname-error">{validationError || error}</Text>
+          : <Text style={{ color: colors.textMuted, fontSize: typeScale.small }}>{orgText('users.displayName.hint')}</Text>}
+      </View>
+    </DialogFrame>
+  );
+}
+
 // ── 手机:全屏「成员与部门」 ───────────────────────────────────────────────
 
 type PhoneView =
@@ -272,7 +364,7 @@ type PhoneView =
 
 type Sheet = { title: string; person?: OrgPerson; items: Array<{ label: string; onPress: () => void; danger?: boolean; disabled?: string; testID: string }> };
 
-export function OrgPhoneModal({ cfg, networkId, networkName, org, people, onChanged, onClose, head }: Common & { onClose: () => void }) {
+export function OrgPhoneModal({ cfg, me, networkId, networkName, org, people, onChanged, onClose, head }: Common & { onClose: () => void }) {
   const safe = useModalSafePadding('fullScreen');
   const perms = useMemo(() => orgPerms(org, head?.managed ?? null), [org, head?.managed]);
   const groupsOn = useGroupSupport(cfg, networkId);
@@ -284,6 +376,7 @@ export function OrgPhoneModal({ cfg, networkId, networkName, org, people, onChan
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [sheetGoalState, setSheetGoalState] = useState<{ userId: string; detail: MemberGoalDetail | null; loading: boolean } | null>(null);
   const [goalEdit, setGoalEdit] = useState<{ userId: string; memberName?: string; initial?: MemberGoalItem | null } | null>(null);
+  const [nicknamePerson, setNicknamePerson] = useState<OrgPerson | null>(null);
   const sheetReqRef = useRef(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -310,6 +403,7 @@ export function OrgPhoneModal({ cfg, networkId, networkName, org, people, onChan
     const where = departmentOf(org, p.user_id);
     const dept = where ? org.departments.find(d => d.id === where) : undefined;
     const items: Sheet['items'] = [
+        ...(canEditMemberDisplayName(me, networkId, p.user_id) ? [{ label: orgText('users.displayName.edit'), onPress: () => { setSheet(null); setNicknamePerson(p); }, testID: 'org-member-nickname' }] : []),
         ...(perms.canMoveMember(p.user_id) ? [{ label: '调动到其他部门…', onPress: () => { setSheet(null); push({ kind: 'move', userId: p.user_id }); }, testID: 'org-member-move' }] : []),
         ...(dept && perms.canManage(dept.id) ? [{ label: dept.leader_user_id === p.user_id ? `已是${dept.name}负责人` : `设为${dept.name}负责人`, disabled: dept.leader_user_id === p.user_id ? '已是负责人' : undefined, onPress: () => { setSheet(null); void run(() => updateDepartment(cfg, networkId, dept.id, { leader_user_id: p.user_id })); }, testID: 'org-member-leader' }] : []),
         ...(where && perms.canUnassign ? [{ label: '移出部门(设为未分配)', danger: true, onPress: () => { setSheet(null); void run(() => setMemberDepartment(cfg, networkId, p.user_id, null)); }, testID: 'org-member-remove' }] : []),
@@ -610,6 +704,18 @@ export function OrgPhoneModal({ cfg, networkId, networkName, org, people, onChan
           onClose={() => setGoalEdit(null)}
         />
       ) : null}
+      {nicknamePerson ? (
+        <MemberNicknameDialog
+          cfg={cfg}
+          networkId={networkId}
+          person={nicknamePerson}
+          onSaved={() => {
+            onChanged();
+            setNicknamePerson(null);
+          }}
+          onClose={() => setNicknamePerson(null)}
+        />
+      ) : null}
     </Modal>
   );
 }
@@ -623,15 +729,16 @@ type DeskDialog =
   | { kind: 'addMembers'; dept: DeptKey }
   | { kind: 'moveMember'; userId: string }
   | { kind: 'memberGoals'; person: OrgPerson }
-  | { kind: 'editGoals'; userId: string; memberName?: string; initial?: MemberGoalItem | null };
+  | { kind: 'editGoals'; userId: string; memberName?: string; initial?: MemberGoalItem | null }
+  | { kind: 'nickname'; person: OrgPerson };
 
 /**
  * embed(管理员 2026-11-15「这个 UI/UX 体验非常不好」—— 「成员与权限」里又嵌了一棵部门树,和左边侧栏的树并排两棵):
  * 一级栏「组织」里,部门由左侧栏选;这里只画选中部门的「人」那一半(负责人 / 部门群 / 直属成员 + 调动 / 设为负责人 / 移出),
  * 不画自己的树、标题行和子部门卡(侧栏都有)。
  */
-export type OrgPanelEmbed = { selected: DeptKey; onSelect: (id: DeptKey) => void };
-export function OrgDesktopPanel({ cfg, networkId, networkName, org, people, onChanged, head, embed }: Common & { embed?: OrgPanelEmbed }) {
+export type OrgPanelEmbed = { selected: DeptKey; onSelect: (id: DeptKey) => void; phone?: boolean };
+export function OrgDesktopPanel({ cfg, me, networkId, networkName, org, people, onChanged, head, embed }: Common & { embed?: OrgPanelEmbed }) {
   const perms = useMemo(() => orgPerms(org, head?.managed ?? null), [org, head?.managed]);
   const groupsOn = useGroupSupport(cfg, networkId);
   const goals = useNetworkMemberGoals(cfg, networkId);
@@ -721,23 +828,30 @@ export function OrgDesktopPanel({ cfg, networkId, networkName, org, people, onCh
 
   const memberRow = (p: OrgPerson) => {
     const goalItem = goals.supported ? goals.items[p.user_id] : undefined;
+    const canNickname = canEditMemberDisplayName(me, networkId, p.user_id);
     const personContent = <PersonLine person={p} leader={!!dept && dept.leader_user_id === p.user_id} goalItem={goalItem} subtitle={personName(p) === p.username ? undefined : p.username} />;
+    const actionsNode = (
+      <View style={embed?.phone ? { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, width: '100%' } : { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, flexShrink: 0 }}>
+        {canNickname ? btn(orgText('users.displayName.edit'), () => { setError(''); setDialog({ kind: 'nickname', person: p }); }, `org-desk-nickname-${p.username}`) : null}
+        {perms.canMoveMember(p.user_id) ? btn('调动…', () => { setError(''); setDialog({ kind: 'moveMember', userId: p.user_id }); }, `org-desk-move-${p.username}`) : null}
+        {dept && dept.leader_user_id !== p.user_id && perms.canManage(dept.id) ? btn('设为负责人', () => void run(() => updateDepartment(cfg, networkId, dept.id, { leader_user_id: p.user_id })), `org-desk-lead-${p.username}`) : null}
+        {sel && perms.canUnassign ? btn('移出', () => void run(() => setMemberDepartment(cfg, networkId, p.user_id, null)), `org-desk-remove-${p.username}`, 'danger') : null}
+      </View>
+    );
     return (
-      <View key={p.user_id} style={{ minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.md, paddingVertical: spacing.xs, borderBottomWidth: 1, borderBottomColor: colors.border }} testID={`org-desk-member-${p.username}`}>
+      <View key={p.user_id} style={{ minHeight: 52, flexDirection: embed?.phone ? 'column' : 'row', alignItems: embed?.phone ? 'stretch' : 'center', gap: embed?.phone ? spacing.sm : spacing.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.border }} testID={`org-desk-member-${p.username}`}>
         {goals.supported ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={personName(p)}
             onPress={() => setDialog({ kind: 'memberGoals', person: p })}
             testID={`org-desk-member-open-${p.username}`}
-            style={state => [{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderRadius: radius.item, paddingVertical: 4 }, ((state as { hovered?: boolean }).hovered || state.pressed) ? { backgroundColor: colors.rowHover } : null]}
+            style={state => [{ flex: embed?.phone ? undefined : 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderRadius: radius.item, paddingVertical: 4 }, ((state as { hovered?: boolean }).hovered || state.pressed) ? { backgroundColor: colors.rowHover } : null]}
           >
             {personContent}
           </Pressable>
-        ) : personContent}
-        {perms.canMoveMember(p.user_id) ? btn('调动…', () => { setError(''); setDialog({ kind: 'moveMember', userId: p.user_id }); }, `org-desk-move-${p.username}`) : null}
-        {dept && dept.leader_user_id !== p.user_id && perms.canManage(dept.id) ? btn('设为负责人', () => void run(() => updateDepartment(cfg, networkId, dept.id, { leader_user_id: p.user_id })), `org-desk-lead-${p.username}`) : null}
-        {sel && perms.canUnassign ? btn('移出', () => void run(() => setMemberDepartment(cfg, networkId, p.user_id, null)), `org-desk-remove-${p.username}`, 'danger') : null}
+        ) : <View style={{ flex: embed?.phone ? undefined : 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>{personContent}</View>}
+        {actionsNode}
       </View>
     );
   };
@@ -786,6 +900,20 @@ export function OrgDesktopPanel({ cfg, networkId, networkName, org, people, onCh
             onPick={id => void run(() => (dialog.kind === 'move' ? updateDepartment(cfg, networkId, dialog.dept.id, { parent_id: id }) : setMemberDepartment(cfg, networkId, dialog.userId, id)), close)} testID="org-pick-move" />
           {error ? <Text style={{ color: colors.failed, padding: spacing.md }} accessibilityRole="alert" testID="org-error">{error}</Text> : null}
         </DialogFrame>
+      );
+    }
+    if (dialog.kind === 'nickname') {
+      return (
+        <MemberNicknameDialog
+          cfg={cfg}
+          networkId={networkId}
+          person={dialog.person}
+          onSaved={() => {
+            onChanged();
+            close();
+          }}
+          onClose={close}
+        />
       );
     }
     if (dialog.kind === 'editGoals') {
@@ -914,8 +1042,9 @@ export function OrgDesktopPanel({ cfg, networkId, networkName, org, people, onCh
         ) : null}
         {head && sel && tab !== 'members' ? (
           <View style={{ flex: 1 }} testID={`org-head-${tab}-page`}>{tab === 'tasks' ? head.renderTasks(sel) : head.renderAgents(sel)}</View>
-        ) : (
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }}>
+        ) : (() => {
+        const bodyContent = (
+          <>
           {error && !dialog ? <Text style={{ color: colors.failed }} accessibilityRole="alert" testID="org-error">{error}</Text> : null}
           {goals.supported && (goals.selfCanEdit || !!goals.selfUserId) ? (
             <MyGoalQuickStrip
@@ -928,7 +1057,7 @@ export function OrgDesktopPanel({ cfg, networkId, networkName, org, people, onCh
           {dept ? (
             <View style={{ gap: spacing.sm }}>
               <Text style={{ color: colors.textSecondary, fontSize: typeScale.small, fontWeight: weight.medium }}>负责人</Text>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md, borderRadius: radius.control, borderWidth: 1, borderColor: colors.border }} testID="org-detail-leader">
+              <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: embed?.phone ? 'wrap' : 'nowrap', gap: spacing.md, padding: spacing.md, borderRadius: radius.control, borderWidth: 1, borderColor: colors.border }} testID="org-detail-leader">
                 {leader ? (
                   goals.supported ? (
                     <Pressable
@@ -977,8 +1106,12 @@ export function OrgDesktopPanel({ cfg, networkId, networkName, org, people, onCh
             <View style={{ borderTopWidth: 1, borderTopColor: colors.border }} testID="org-detail-members">{mine.map(memberRow)}</View>
             {!mine.length ? <Text style={{ color: colors.textMuted }}>没有成员</Text> : null}
           </View>
-        </ScrollView>
-        )}
+          </>
+        );
+        return embed?.phone
+          ? <View style={{ padding: spacing.md, gap: spacing.lg }}>{bodyContent}</View>
+          : <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }}>{bodyContent}</ScrollView>;
+        })()}
       </View>
       {dialogNode}
     </View>

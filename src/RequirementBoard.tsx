@@ -32,6 +32,7 @@ import { REQ_COLUMN_LABEL, REQ_COLUMNS, REQ_PRIORITIES, titleText, type Checklis
 import { readRequirements, requirementsKey, writeRequirements } from './requirements-store';
 import { createProject, createRequirementOnHub, fetchMyUserId, getRequirementOnHub, listArchivedRequirements, listProjectCatalog, listRequirementChanges, listRequirementsFull, searchRequirementsOnHub, setChecklistItemOnHub, updateProject, migrateLocalRequirements, moveRequirementOnHub, probeAgentOwnerSupport, RequirementsHubError, setRequirementArchivedOnHub, updateRequirementOnHub } from './requirements-hub';
 import { listRequirementPeople, saveRequirementAssignments } from './requirement-people-api';
+import { subscribeMemberDisplayName } from './member-display-name';
 import { applyCellEdit, cellRequest, rollbackCellEdit, type CellEdit } from './task-list-edit-model';
 import { personKey, type RequirementPerson, type RequirementPersonRef } from './requirement-people';
 import RequirementPeoplePicker, { measureAnchor } from './RequirementPeoplePicker';
@@ -387,7 +388,11 @@ function ScopedRequirementBoard({ cfg, desktop, dispatch, onOpenVoiceSettings, s
     if (!needPeople || !cfg.networkId) return;
     let dead = false;
     listRequirementPeople(cfg).then(rows => { if (!dead) patchTaskBoard(scope, { people: rows }); }).catch(() => {});
-    return () => { dead = true; };
+    const unsub = subscribeMemberDisplayName(ev => {
+      if (ev.serverUrl !== cfg.serverUrl || ev.networkId !== cfg.networkId) return;
+      listRequirementPeople(cfg).then(rows => { if (!dead) patchTaskBoard(scope, { people: rows }); }).catch(() => {});
+    });
+    return () => { dead = true; unsub(); };
   }, [cfg.serverUrl, cfg.token, cfg.networkId, needPeople, scope]);
 
   // 精简列表的卡打开时按 id 补读全文(描述 + 子任务)。读回来之前详情里显示「正在读取…」;卡在这期间又被

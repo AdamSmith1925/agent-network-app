@@ -75,6 +75,7 @@ import { DecisionAction, useDecisionPlugin } from './DecisionEntries';
 import { fetchGroup, fetchGroupMessages, markGroupRead, sendGroupMessage } from './group-chat-api';
 import { emitGroupChat, setActiveGroup, subscribeGroupChat } from './group-chat-bus';
 import { emitHumanDm, setActiveDmPeer, subscribeHumanDm } from './human-dm-bus';
+import { subscribeMemberDisplayName } from './member-display-name';
 import { keyboardAvoidEnabled, useKeyboardVisible } from './keyboard-visibility';
 import { useScreenKeyboardInset } from './screen-keyboard-inset';
 import { bubbleLayout, desktopBubbleCap } from './bubble-layout';
@@ -117,7 +118,10 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
   const pluginCfg = { ...cfg, networkId };
   const plugin = useDecisionPlugin(pluginCfg);
   const groupId = group?.group_id ?? '';
-  const name = isGroup ? group!.name : (peer.display_name ?? '').trim() || peer.username;
+  const [livePeerDisplayName, setLivePeerDisplayName] = useState<string | null | undefined>(undefined);
+  useEffect(() => { setLivePeerDisplayName(undefined); }, [peer.user_id, peer.display_name, isGroup]);
+  const effectivePeerDisplayName = livePeerDisplayName !== undefined ? livePeerDisplayName : peer.display_name;
+  const name = isGroup ? group!.name : (effectivePeerDisplayName ?? '').trim() || peer.username;
   // 群:发信人的显示名(人员表)和群人数(群资料)。读不到就用消息里的用户名、不写人数。
   const [groupPeople, setGroupPeople] = useState<Human[]>([]);
   const [memberCount, setMemberCount] = useState<number | null>(null);
@@ -130,6 +134,19 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
     void fetchGroup(cfg, networkId, groupId).then(d => { if (live) { setMemberCount(d.members.length || d.group.member_count || null); setCanPost(canPostInGroup(d.group)); } }).catch(() => {});
     return () => { live = false; };
   }, [cfg.serverUrl, cfg.token, networkId, groupId, isGroup]);
+  useEffect(() => {
+    let live = true;
+    return subscribeMemberDisplayName(ev => {
+      if (ev.serverUrl !== cfg.serverUrl || ev.networkId !== networkId) return;
+      if (!isGroup && peer.user_id && ev.userId === peer.user_id) {
+        setLivePeerDisplayName(ev.displayName);
+        return;
+      }
+      if (isGroup) {
+        void fetchHumans(cfg, networkId).then(h => { if (live) setGroupPeople(h); }).catch(() => {});
+      }
+    });
+  }, [cfg.serverUrl, cfg.token, networkId, isGroup, peer.user_id]);
   const readMarked = useRef(0);
   const [messages, setMessages] = useState<LocalDm[]>([]);
   const [loaded, setLoaded] = useState(false);

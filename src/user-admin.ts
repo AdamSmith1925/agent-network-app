@@ -10,7 +10,7 @@ export type AgentAccess = 'all' | 'granted';
 /** GET /api/auth/me 里我们用到的部分。 */
 export type AuthMe = {
   show_model_info?: boolean;
-  user?: { user_id?: string; username?: string; role?: string; avatar_url?: string | null } | null;
+  user?: { user_id?: string; username?: string; display_name?: string | null; role?: string; avatar_url?: string | null } | null;
   current_network?: string | { network_id?: string } | null;
   networks?: Array<{ network_id?: string; network_name?: string; member_role?: MemberRole; agent_access?: AgentAccess }> | null;
 };
@@ -188,11 +188,12 @@ export function myNetworkRole(me: AuthMe | null | undefined, networkId: string |
 
 /**
  * 对某个成员我能做什么(与 hub 路由逐条对齐,UI 不给出 hub 会拒的操作):
- *   editAccess —— 授权:目标是 member / viewer(owner/admin 恒为全部);面板本身只给 owner/admin/Hub 管理员。
- *   editRole   —— PUT /members/:uid 只认网络 **owner**(Hub 管理员不算);不改 owner、不改自己。
- *   remove     —— DELETE /members/:uid 认网络 owner / admin;owner 移不走、不移自己。
+ *   editAccess      —— 授权:目标是 member / viewer(owner/admin 恒为全部);面板本身只给 owner/admin/Hub 管理员。
+ *   editRole        —— PUT /members/:uid {role} 只认网络 **owner**(Hub 管理员不算);不改 owner、不改自己。
+ *   remove          —— DELETE /members/:uid 认网络 owner / admin;owner 移不走、不移自己。
+ *   editDisplayName —— PUT /members/:uid {display_name} 认本网 owner / admin 或本人(Hub #4746)。
  */
-export function memberActions(me: AuthMe | null | undefined, networkId: string | undefined, m: Pick<NetworkMember, 'user_id' | 'role'>): { editAccess: boolean; editRole: boolean; remove: boolean } {
+export function memberActions(me: AuthMe | null | undefined, networkId: string | undefined, m: Pick<NetworkMember, 'user_id' | 'role'>): { editAccess: boolean; editRole: boolean; remove: boolean; editDisplayName: boolean } {
   const mine = myNetworkRole(me, networkId);
   const self = !!me?.user?.user_id && me.user.user_id === m.user_id;
   const target = m.role !== 'owner' && !self;
@@ -200,6 +201,7 @@ export function memberActions(me: AuthMe | null | undefined, networkId: string |
     editAccess: grantsEditable(m),
     editRole: target && mine === 'owner',
     remove: target && (mine === 'owner' || mine === 'admin'),
+    editDisplayName: !!networkId && !!me?.user?.user_id && (mine === 'owner' || mine === 'admin' || (self && (mine !== undefined || !(me.networks?.length)))),
   };
 }
 

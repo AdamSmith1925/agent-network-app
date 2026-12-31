@@ -41,14 +41,15 @@ ck('missing callback hides shortcut even when canManage=true',
 ck('both omitted hides shortcut', !resolveAccountsShortcut({}).visible);
 
 // 4. Component & wiring guards: AgentOrgScreen -> OrgWorkspace -> OrgDeptPeople
-const agentOrg = readFileSync(new URL('./AgentOrgScreen.tsx', import.meta.url), 'utf8');
-const orgWorkspace = readFileSync(new URL('./OrgWorkspace.tsx', import.meta.url), 'utf8');
-const orgDeptPeople = readFileSync(new URL('./OrgDeptPeople.tsx', import.meta.url), 'utf8');
+const agentOrg = readFileSync(new URL('./AgentOrgScreen.tsx', import.meta.url), 'utf8').replace(/\r\n?/g, '\n');
+const orgWorkspace = readFileSync(new URL('./OrgWorkspace.tsx', import.meta.url), 'utf8').replace(/\r\n?/g, '\n');
+const orgDeptPeople = readFileSync(new URL('./OrgDeptPeople.tsx', import.meta.url), 'utf8').replace(/\r\n?/g, '\n');
 
-ck('AgentOrgScreen threads renderMembers-gated setView(members) callback into renderPeople',
-  agentOrg.includes("people={p.fill && p.renderPeople && deptTab === 'people' ? p.renderPeople(focus ?? null, id => focusDept(id), p.renderMembers ? () => setView('members') : undefined) : null}"));
-ck('OrgWorkspace preserves canManage gate when forwarding onOpenAccounts to OrgDeptPeople',
-  orgWorkspace.includes('renderPeople={canManage && networkId ? (deptId, onSelect, onOpenAccounts) => <OrgDeptPeople key={scope} cfg={cfg} networkId={networkId} networkName={networkName} deptId={deptId} onSelect={onSelect} canManage={canManage} onOpenAccounts={canManage ? onOpenAccounts : undefined} /> : undefined}'));
+ck('AgentOrgScreen threads renderMembers-gated setView(members) callback into renderPeople (desktop & phone)',
+  agentOrg.includes("people={(p.fill || p.phone) && p.renderPeople && deptTab === 'people' ? p.renderPeople(focus ?? null, id => focusDept(id), p.renderMembers ? () => setView('members') : undefined) : null}"));
+ck('OrgWorkspace preserves canManage gate when forwarding onOpenAccounts to OrgDeptPeople (desktop & phone)',
+  orgWorkspace.includes('renderPeople={canManage && networkId ? (deptId, onSelect, onOpenAccounts) => <OrgDeptPeople key={scope} cfg={cfg} me={authMe} networkId={networkId} networkName={networkName} deptId={deptId} onSelect={onSelect} canManage={canManage} onOpenAccounts={canManage ? onOpenAccounts : undefined} /> : undefined}')
+  && orgWorkspace.includes('renderPeople={canManage && networkId ? (deptId, onSelect, onOpenAccounts) => <OrgDeptPeople key={scope} cfg={cfg} me={authMe} networkId={networkId} networkName={networkName} deptId={deptId} onSelect={onSelect} canManage={canManage} phone onOpenAccounts={canManage ? onOpenAccounts : undefined} /> : undefined}'));
 ck('OrgDeptPeopleToolbar gates rendering on resolveAccountsShortcut and returns null when hidden',
   orgDeptPeople.includes('const shortcut = resolveAccountsShortcut(p);')
   && orgDeptPeople.includes('if (!shortcut.visible) return null;'));

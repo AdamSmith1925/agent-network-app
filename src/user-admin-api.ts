@@ -3,6 +3,8 @@
 import { appFetch } from './app-fetch';
 import type { HubConfig } from './api';
 import type { AgentGrant, AuthMe, GroupGrant, HubAgentGroup, MemberRole, NetworkMember } from './user-admin';
+import { notifyMemberDisplayNameChanged } from './member-display-name';
+import { invalidateOrgMemory } from './swr-cache';
 
 const TIMEOUT_MS = 12_000;
 
@@ -41,11 +43,13 @@ const net = (id: string) => encodeURIComponent(id);
  */
 export const AUTH_ME_TTL_MS = 60_000;
 const authMeCache = new Map<string, { at: number; pending: Promise<AuthMe> }>();
-export const fetchAuthMe = (cfg: Pick<HubConfig, 'serverUrl' | 'token'>): Promise<AuthMe> => {
-  const key = `${cfg.serverUrl}\u0000${cfg.token}`;
+export const fetchAuthMe = (cfg: Pick<HubConfig, 'serverUrl' | 'token'>, networkId?: string): Promise<AuthMe> => {
+  const scopedNet = networkId?.trim() || '';
+  const key = `${cfg.serverUrl}\u0000${cfg.token}\u0000${scopedNet}`;
   const hit = authMeCache.get(key);
   if (hit && Date.now() - hit.at < AUTH_ME_TTL_MS) return hit.pending;
-  const entry = { at: Date.now(), pending: call<AuthMe>(cfg.serverUrl, cfg.token, '/api/auth/me') };
+  const path = scopedNet ? `/api/auth/me?network_id=${net(scopedNet)}` : '/api/auth/me';
+  const entry = { at: Date.now(), pending: call<AuthMe>(cfg.serverUrl, cfg.token, path) };
   authMeCache.set(key, entry);
   // A settled success keeps its slot for the TTL (counted from when it landed); a failure frees it.
   entry.pending.then(() => { entry.at = Date.now(); }, () => { if (authMeCache.get(key) === entry) authMeCache.delete(key); });
@@ -54,7 +58,12 @@ export const fetchAuthMe = (cfg: Pick<HubConfig, 'serverUrl' | 'token'>): Promis
 /** Drop the shared /api/auth/me answers (test hook; also safe after a role change). */
 export const forgetAuthMe = (): void => { authMeCache.clear(); };
 /** #552 —— 只丢这一个 hub + 令牌的「我是谁」(发送回 404/400/403 网络类错误后要重新判网络,不能读 60 s 内的旧答案)。 */
-export const forgetAuthMeFor = (cfg: Pick<HubConfig, 'serverUrl' | 'token'>): void => { authMeCache.delete(`${cfg.serverUrl}\u0000${cfg.token}`); };
+export const forgetAuthMeFor = (cfg: Pick<HubConfig, 'serverUrl' | 'token'>): void => {
+  const prefix = `${cfg.serverUrl}\u0000${cfg.token}\u0000`;
+  for (const key of [...authMeCache.keys()]) {
+    if (key.startsWith(prefix)) authMeCache.delete(key);
+  }
+};
 
 export async function putModelDisplayPreference(cfg: HubConfig, showModelInfo: boolean): Promise<void> {
   await call(cfg.serverUrl, cfg.token, '/api/auth/preferences', { method: 'PUT', body: { show_model_info: showModelInfo } });
@@ -98,6 +107,52 @@ export const fetchNetworks = (cfg: HubConfig) =>
 /** PUT /api/networks/:id/members/:uid {role} —— hub 只认网络 owner。 */
 export const updateMemberRole = (cfg: HubConfig, networkId: string, userId: string, role: MemberRole) =>
   call<{ ok: true }>(cfg.serverUrl, cfg.token, `/api/networks/${net(networkId)}/members/${net(userId)}`, { method: 'PUT', body: { role } });
+
+/**
+ * PUT /api/networks/:id/members/:uid { display_name } —— 本人及本网 owner / admin 可改(Hub #4746)。
+ * 严禁与 role 混在同一个 body；校验回执防老 Hub 静默吞掉字段；成功后立即清缓存并广播刷新。
+ */
+export async function updateMemberDisplayName(
+  cfg: HubConfig,
+  networkId: string,
+  userId: string,
+  displayName: string | null,
+  username?: string,
+): Promise<string | null> {
+  const d = await call<{ ok?: boolean; user_id?: string; display_name?: string | null }>(
+    cfg.serverUrl,
+    cfg.token,
+    `/api/networks/${net(networkId)}/members/${net(userId)}`,
+    { method: 'PUT', body: { display_name: displayName } },
+  );
+  if (d?.ok !== true || d.user_id !== userId || !('display_name' in d)) {
+    throw new HubRequestError('display_name_unsupported', 501);
+  }
+  const saved = typeof d.display_name === 'string' && d.display_name.trim() ? d.display_name.trim() : null;
+  forgetAuthMeFor(cfg);
+  invalidateOrgMemory(cfg.profileId, networkId);
+  notifyMemberDisplayNameChanged({ serverUrl: cfg.serverUrl, networkId, userId, username, displayName: saved });
+  return saved;
+}
+
+/** PUT /api/auth/me { display_name } —— 编辑本人全局昵称(Hub #4746)。 */
+export async function updateMyDisplayName(
+  cfg: HubConfig,
+  displayName: string | null,
+  meta?: { networkId?: string; userId?: string; username?: string },
+): Promise<string | null> {
+  await call<{ ok?: boolean }>(cfg.serverUrl, cfg.token, '/api/auth/me', {
+    method: 'PUT',
+    body: { display_name: displayName },
+  });
+  const saved = displayName?.trim() || null;
+  forgetAuthMeFor(cfg);
+  invalidateOrgMemory(cfg.profileId, meta?.networkId);
+  if (meta?.networkId && meta?.userId) {
+    notifyMemberDisplayNameChanged({ serverUrl: cfg.serverUrl, networkId: meta.networkId, userId: meta.userId, username: meta.username, displayName: saved });
+  }
+  return saved;
+}
 
 /** DELETE /api/networks/:id/members/:uid —— 网络 owner / admin;hub 同时清掉授权、断开此人的实时流。 */
 export const removeNetworkMember = (cfg: HubConfig, networkId: string, userId: string) =>

@@ -34,6 +34,7 @@ import {
 import {
   createAgentGroup, createHubUser, deleteAgentGroup, fetchAgentGroups, fetchNetworkMembers, fetchNetworks, renameAgentGroup, saveAgentGroupMembers,
 } from './user-admin-api';
+import { subscribeMemberDisplayName } from './member-display-name';
 
 
 /** 手机:点成员 = 推三级页「成员」(SettingsScreen 的 detail 机制,顶栏返回 / 安卓返回键都走它)。 */
@@ -93,6 +94,9 @@ export default function UserManagementPanel({ cfg, me, networkId, phone, hideOrg
   }, [cfg, networkId]);
   const networkName = currentNetworkRow(me, networkId)?.network_name || networkId || '';
   useEffect(load, [load]);
+  useEffect(() => subscribeMemberDisplayName(ev => {
+    if (ev.serverUrl === cfg.serverUrl && ev.networkId === networkId) load();
+  }), [cfg.serverUrl, networkId, load]);
   // 三级页被返回键关掉了 → 丢掉编辑中的成员;三级页开着却没有成员(状态丢了)→ 退回列表。
   const memberOpen = !!phone?.memberOpen;
   useEffect(() => { if (phone && !memberOpen && editing) setEditing(null); }, [phone, memberOpen, editing]);
@@ -207,7 +211,7 @@ export default function UserManagementPanel({ cfg, me, networkId, phone, hideOrg
           const summary = accessSummaryText(memberAccessSummary(m));
           const value = tr(summary.key, summary.params);
           const acts = memberActions(me, networkId, m);
-          const editable = acts.editAccess || acts.editRole || acts.remove;
+          const editable = acts.editAccess || acts.editRole || acts.remove || acts.editDisplayName;
           const label = `${m.display_name || m.username}${m.user_id === myId ? tr('users.you') : ''}`;
           const badge = <View style={[styles.memberBadge, (m.role === 'owner' || m.role === 'admin') && styles.memberBadgeElevated]}><Text style={[styles.memberBadgeText, (m.role === 'owner' || m.role === 'admin') && styles.memberBadgeTextElevated]}>{roleLabel(m.role)}</Text></View>;
           const access = <Text style={[styles.memberAccessText, summary.empty && styles.memberAccessEmpty]} numberOfLines={compactMembers ? 2 : undefined} testID={`user-row-${m.username}-value`}>{value}</Text>;
@@ -259,7 +263,7 @@ export default function UserManagementPanel({ cfg, me, networkId, phone, hideOrg
         ) : (
           // Reuse the account card's margins and border.
           <SettingsGroup separators={false} testID="org-group">
-            <OrgDesktopPanel cfg={cfg} networkId={networkId} networkName={networkName} org={org} people={members} onChanged={reloadOrg} />
+            <OrgDesktopPanel cfg={cfg} me={me} networkId={networkId} networkName={networkName} org={org} people={members} onChanged={load} />
           </SettingsGroup>
         )
       ) : null}
@@ -267,7 +271,7 @@ export default function UserManagementPanel({ cfg, me, networkId, phone, hideOrg
       {members ? <AgentTeamsSection cfg={cfg} networkId={networkId} me={me} people={members} phone={!!phone}
         visible={!!phone || active === 'agentTeams'} onAvailable={phone ? undefined : setHasTeams} /> : null}
       {orgOpen && org && members ? (
-        <OrgPhoneModal cfg={cfg} networkId={networkId} networkName={networkName} org={org} people={members} onChanged={reloadOrg} onClose={() => setOrgOpen(false)} />
+        <OrgPhoneModal cfg={cfg} me={me} networkId={networkId} networkName={networkName} org={org} people={members} onChanged={load} onClose={() => setOrgOpen(false)} />
       ) : null}
       {creating ? (
         <NewUserDialog
