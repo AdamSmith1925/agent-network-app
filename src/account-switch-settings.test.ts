@@ -15,13 +15,15 @@ const settings = read('src/SettingsScreen.tsx');
 const app = read('App.tsx');
 const storage = read('src/storage.ts');
 const switcher = read('src/AccountSwitcher.tsx');
+const tauriLib = read('src-tauri/src/lib.rs');
 
 // ── model ──
 const account = SETTINGS_CATEGORIES.find(c => c.key === 'account')!;
 const keys = account.rows.map(r => r.key);
-ck('S1 the account category has a 切换账号 row directly above 移除当前账号 / 退出登录', keys.indexOf('switchAccount') >= 0 && keys.indexOf('switchAccount') === keys.indexOf('logout') - 1, keys.join(','));
+ck('S1 the account category has 切换账号 directly above 退出账号 and 移除当前账号', keys.indexOf('switchAccount') >= 0 && keys.indexOf('signOut') === keys.indexOf('switchAccount') + 1 && keys.indexOf('logout') === keys.indexOf('signOut') + 1, keys.join(','));
 ck('S2 searching 服务器 / switch finds it (account and server are one entry)', ['服务器', 'switch', '切换账号'].every(q => filterSettings(q).some(c => c.key === 'account' && c.rows.some(r => r.key === 'switchAccount'))));
-ck('S3 it exists on every platform (phone and desktop)', ['android', 'ios', 'desktop', 'web'].every(pl => filterSettings('', {}, undefined, pl as any).some(c => c.rows.some(r => r.key === 'switchAccount'))));
+ck('S2b searching 退出账号 / sign out / 登出 finds signOut', ['退出账号', '退出登录', '登出', 'sign out'].every(q => filterSettings(q).some(c => c.key === 'account' && c.rows.some(r => r.key === 'signOut'))));
+ck('S3 it exists on every platform (phone and desktop)', ['android', 'ios', 'desktop', 'web'].every(pl => filterSettings('', {}, undefined, pl as any).some(c => c.rows.some(r => r.key === 'switchAccount') && c.rows.some(r => r.key === 'signOut'))));
 
 // ── phone list: its own block right above 退出登录, same block style ──
 const phoneSwitch = settings.indexOf('testID="settings-switch-account-block"');
@@ -31,10 +33,12 @@ ck('S4 phone: 切换账号 block is rendered right before the 退出登录 block
 // #4093 v3:两块整宽按钮合成最下面一组两行(切换 = 主色、退出 = 红色,都居中),仍是切换在上、退出在下。
 ck('S5 phone: 切换账号 / 退出登录 are one bottom group, accent + danger rows', settings.includes(`<SettingsRow centered tone="accent" label={tr('accounts.switch')} onPress={() => setSwitcherOpen(true)} testID="settings-switch-account-block" />`) && settings.includes(`<SettingsRow centered tone="danger" label={tr('settings.copy.6')} onPress={() => setLogoutConfirm(true)} testID="settings-logout-block" />`) && settings.includes('<SettingsGroup testID="settings-group-session">') && phoneSwitch < phoneLogout);
 ck('S6 phone: shown even when 退出登录 is hidden (local workspace)', !settings.slice(settings.lastIndexOf('\n', phoneSwitch - 200), phoneSwitch).includes('canLogout ?'));
-// ── wide: a row above the 退出登录 row ──
+// ── wide: 切换账号 → 退出账号 inside security group, before 移除当前账号 ──
 const wideSwitch = settings.indexOf('testID="settings-switch-account-row"');
+const wideSignOut = settings.indexOf('testID="settings-sign-out-row"');
 const wideLogout = settings.indexOf("show('account', 'logout') && canLogout ?");
-ck('S7 wide/desktop: 切换账号 row sits before the 退出登录 row', wideSwitch > 0 && wideLogout > wideSwitch);
+ck('S7 wide/desktop: 切换账号 row sits directly before 退出账号, both before 移除当前账号', wideSwitch > 0 && wideSignOut > wideSwitch && wideLogout > wideSignOut && !settings.slice(wideSwitch, wideSignOut).includes('</SettingsGroup>'));
+ck('S7b wide/desktop: 退出账号 opens confirm dialog and clears chat process & local IPC before calling onSignOut', settings.includes('testID="settings-sign-out-dialog"') && settings.includes('testID="settings-sign-out-confirm"') && /testID="settings-sign-out-confirm"[\s\S]*?clearAllChatProcessHistory\(\)[\s\S]*?activateLocalIpcScope\(null\)[\s\S]*?onSignOut/.test(settings));
 // ── the switcher ──
 ck('S8 phone gets the bottom sheet, wide/desktop gets the dialog (not a phone sheet)', settings.includes("variant={compact ? 'sheet' : 'dialog'}"));
 ck('S9 sheet slides from the bottom, dialog fades in the centre', switcher.includes("animationType={dialog ? 'fade' : 'slide'}") && switcher.includes("dialog ? styles.rootCenter : styles.rootBottom"));
@@ -51,8 +55,23 @@ ck('S15 退出登录 removes only the current account', logout.includes('await r
 ck('S16 …then continues with the remaining account, or the login page when none is left', logout.includes('const next = await loadConfig();') && logout.includes("setScreen(next ? { name: 'agents' } : { name: 'login' });"));
 ck('S17 phone clearConfig removes the active account only (not every saved one)', /export const clearConfig = async[\s\S]*?const index = await mobileSessions\.loadIndex\(\);\s*if \(index\.active\) await removeHubProfile\(index\.active\);/.test(storage));
 
+// ── 退出账号（保留本地数据与账号记录，区别于移除当前账号） ──
+const signOut = app.slice(app.indexOf('const signOutActiveProfile = async'), app.indexOf('const removeActiveProfile = async'));
+ck('S17b 退出账号 calls signOutHubProfile, preserves nicknames/lastChat, returns to login, and closes settings window',
+  signOut.includes('await signOutHubProfile(curId)')
+  && !signOut.includes('removeHubProfile')
+  && !signOut.includes('forgetAccountNickname')
+  && !signOut.includes('forgetAccountLastChat')
+  && signOut.includes('setCfg(null);')
+  && signOut.includes("setScreen({ name: 'login' });")
+  && signOut.includes('await closeSettingsWindow()'));
+ck('S17c Rust desktop registers sign_out_desktop_profile without deleting profile directory',
+  tauriLib.includes('fn sign_out_desktop_profile(')
+  && tauriLib.includes('sign_out_desktop_profile,')
+  && !tauriLib.slice(tauriLib.indexOf('fn sign_out_desktop_profile_unlocked'), tauriLib.indexOf('fn mark_desktop_profile_requires_reauth')).includes('remove_dir_all'));
+
 // ── strings ──
-const ids = ['accounts.switch', 'accounts.add', 'accounts.manage', 'accounts.manageTitle', 'accounts.done', 'accounts.removeHint', 'accounts.relogin', 'accounts.remove', 'accounts.current', 'accounts.addTitle', 'accounts.cancelAdd'];
+const ids = ['accounts.switch', 'accounts.signOut', 'accounts.signOutHint', 'accounts.signOutConfirmTitle', 'accounts.signOutConfirmBody', 'accounts.signOutLocalConfirmBody', 'accounts.add', 'accounts.manage', 'accounts.manageTitle', 'accounts.done', 'accounts.removeHint', 'accounts.relogin', 'accounts.remove', 'accounts.current', 'accounts.addTitle', 'accounts.cancelAdd'];
 setLanguagePreference('zh');
 const zh = ids.map(id => translate(id));
 setLanguagePreference('en');

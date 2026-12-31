@@ -69,7 +69,11 @@ const parseIndex = (raw: string | null): SessionIndex | null => {
     const parsed = JSON.parse(raw);
     if (!parsed || parsed.v !== 2 || !Array.isArray(parsed.sessions)) return null;
     const sessions = parsed.sessions.filter((s: any): s is SessionMeta => !!s && typeof s.id === 'string' && !!s.id && typeof s.serverUrl === 'string');
-    const active = typeof parsed.active === 'string' && sessions.some((s: SessionMeta) => s.id === parsed.active) ? parsed.active : sessions[0]?.id ?? null;
+    const active = parsed.active === null
+      ? null
+      : typeof parsed.active === 'string' && sessions.some((s: SessionMeta) => s.id === parsed.active)
+        ? parsed.active
+        : sessions[0]?.id ?? null;
     return { v: 2, active, sessions };
   } catch {
     return null;
@@ -161,6 +165,15 @@ export function createSessionStore(kv: SessionKv, deps: SessionStoreDeps = {}) {
     return cfg;
   };
 
+  /** 退出登录(只清当前登录凭据并取消激活,保留账号记录与本机数据;下次切换/登录时重新验证)。 */
+  const signOut = async (id: string): Promise<void> => {
+    const index = await loadIndex();
+    const sessions = index.sessions.map(s => (s.id === id ? { ...s, requiresReauth: true, updatedAt: now() } : s));
+    const active = index.active === id ? null : index.active;
+    await writeIndex({ v: 2, active, sessions });
+    await kv.del(credentialKey(id));
+  };
+
   /** 移除一个账号(只删本机)。移除的是当前账号 → 当前账号换成剩下的第一个;一个都不剩 → null。 */
   const remove = async (id: string): Promise<string | null> => {
     const index = await loadIndex();
@@ -220,7 +233,7 @@ export function createSessionStore(kv: SessionKv, deps: SessionStoreDeps = {}) {
     await writeIndex({ ...index, sessions: index.sessions.map(s => (s.id === id ? { ...s, networkId, updatedAt: now() } : s)) });
   };
 
-  return { loadIndex, loadSession, activeConfig, save, switchTo, remove, removeActive, markReauth, update, setNetworkId };
+  return { loadIndex, loadSession, activeConfig, save, switchTo, signOut, remove, removeActive, markReauth, update, setNetworkId };
 }
 
 export type SessionStore = ReturnType<typeof createSessionStore>;

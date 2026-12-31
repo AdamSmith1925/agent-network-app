@@ -133,6 +133,31 @@ const B = { serverUrl: 'http://127.0.0.1:9311', token: 'utok_bbb', username: 'bo
   ck('D3 a later launch does not resurrect it by re-migrating', (await store(kv).activeConfig()) === null);
 }
 
+// ── F. 退出账号（保留账号记录与本地数据，仅清登录凭据并取消激活） ─────────────────────────────
+{
+  const { m, kv } = memKv({ [LEGACY_CONFIG_KEY]: JSON.stringify(A) });
+  const s = store(kv);
+  const b = await s.save(B);
+  await s.signOut(b.profileId!);
+  const idx = await s.loadIndex();
+  ck('F1 signOut clears active account instead of switching to another saved account', idx.active === null && (await s.activeConfig()) === null);
+  ck('F2 signOut keeps both profile rows and marks only the signed-out account requiresReauth',
+    idx.sessions.length === 2
+    && idx.sessions.find(x => x.id === b.profileId)?.requiresReauth === true
+    && !idx.sessions.find(x => x.id === LEGACY_SESSION_ID)?.requiresReauth);
+  ck('F3 signOut deletes only the signed-out account credential key', !m.has(credentialKey(b.profileId!)) && m.has(LEGACY_CONFIG_KEY));
+  ck('F4 a fresh store launch stays signed out (active remains null, no auto-switch)', (await store(kv).activeConfig()) === null && (await store(kv).loadIndex()).active === null);
+  // Logging back into the signed-out account reuses its row and clears requiresReauth.
+  const relogged = await s.save({ ...B, token: 'utok_bbb_relogged' });
+  const idxAfter = await s.loadIndex();
+  ck('F5 re-login into signed-out account reuses profileId, clears requiresReauth, and activates it',
+    relogged.profileId === b.profileId
+    && idxAfter.sessions.length === 2
+    && idxAfter.active === b.profileId
+    && !idxAfter.sessions.find(x => x.id === b.profileId)?.requiresReauth
+    && (await s.activeConfig())?.token === 'utok_bbb_relogged');
+}
+
 // ── helpers ──────────────────────────────────────────────────────────────────────────────────
 ck('E1 sameAccount ignores trailing slash + host case, not username', sameAccount({ serverUrl: 'https://H.x/', username: 'u' }, { serverUrl: 'https://h.x', username: 'u' }) && !sameAccount({ serverUrl: 'https://h.x', username: 'u' }, { serverUrl: 'https://h.x', username: 'v' }));
 

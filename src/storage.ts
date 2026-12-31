@@ -186,6 +186,16 @@ export const loadSavedProfileConfig = async (profileId: string): Promise<HubConf
   return mobileSessions.loadSession(profileId);
 };
 
+/** 退出账号：仅清除该账号登录凭据并取消当前激活，保留账号记录与本地数据目录。 */
+export const signOutHubProfile = async (profileId: string): Promise<void> => {
+  if (!isTauriDesktop()) {
+    await mobileSessions.signOut(profileId);
+    return;
+  }
+  const { invoke } = await import('@tauri-apps/api/core');
+  await invoke('sign_out_desktop_profile', { profileId });
+};
+
 export const removeHubProfile = async (profileId: string): Promise<void> => {
   if (!isTauriDesktop()) {
     await mobileSessions.remove(profileId);
