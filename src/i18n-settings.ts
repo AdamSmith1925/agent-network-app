@@ -325,6 +325,8 @@ const copy = [
   ['切回上个账号', 'Switch to previous account'],
   // 末尾追加(编号按位置):设置 → 账号「退出账号」（保留账号记录与本地数据，区别于「移除当前账号」）。
   ['退出账号', 'Sign out'],
+  // 末尾追加(编号按位置):设置 → 外观「AI 助手悬浮窗」显示开关。
+  ['AI 助手悬浮窗', 'AI Assistant floating window'],
 ] as const;
 export const settingsTranslations = Object.fromEntries(copy.map((pair, index) => [`settings.copy.${index}`, pair]));
 registerTranslations(settingsTranslations);

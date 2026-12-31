@@ -97,6 +97,7 @@ export const SETTINGS_CATEGORIES: readonly SettingsCategory[] = [
       { key: 'density', label: '界面密度', keywords: ['图标大小', '图标', '紧凑', '更紧凑', '宽松', '间距', '行高', '头像大小', 'density', 'icon', 'compact', 'spacing'] },
       // 2026-11-15 管理员「设置里面可以设置一级是否显示」:桌面左侧一级栏每项一个开关(rail-prefs.ts)。
       { key: 'rail', label: '左侧栏', keywords: ['一级', '导航', '侧栏', '左侧', '隐藏', '显示', '组织', '任务', '定时', '消息', '协作动态', 'activity', 'messages', 'sidebar', 'rail', 'navigation'] },
+      { key: 'aiAssistant', label: 'AI 助手悬浮窗', keywords: ['ai', 'assistant', '助手', '悬浮窗', '悬浮球', '问答', '配置', 'floating', 'copilot', 'help', 'api'] },
     ],
   },
   {

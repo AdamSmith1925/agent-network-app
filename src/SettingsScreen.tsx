@@ -75,6 +75,7 @@ import { getHubVoiceSnapshot, hasHubVoiceSettings, subscribeHubVoice } from './h
 import UiScaleSettings from './UiScaleSettings';
 import LanguageSettings from './LanguageSettings';
 import ModelDisplaySetting from './ModelDisplaySetting';
+import AiAssistantSetting from './AiAssistantSetting';
 import ThemeStylePicker from './ThemeStylePicker';
 import ShortcutsSettings from './ShortcutsSettings';
 import { ds } from './ui-scale';
@@ -1323,6 +1324,7 @@ export default function SettingsScreen({
                   ))}
                 </SettingsGroup>
               ) : null}
+              {show('appearance', 'aiAssistant') ? <AiAssistantSetting /> : null}
             </View>
           ) : null}
 
