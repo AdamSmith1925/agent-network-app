@@ -9,6 +9,8 @@
 // 纯逻辑,不 import react-native。
 
 import type { RulesTarget, Session } from './api';
+import { t } from './i18n';
+import './i18n-node-logs';
 import { isAgentNodeSession } from './node-rules';
 import { unknownOpMessage } from './node-op-unsupported';
 
@@ -46,12 +48,16 @@ export const LOGS_CONCISE_MAX = 200;
 export const LOGS_GREP_MAX = 200;
 export const LOGS_SEARCH_DEBOUNCE_MS = 400;
 
-export const LOG_LEVEL_CHIPS: readonly { key: LogLevelFilter; label: string }[] = [
-  { key: 'all', label: '全部' },
-  { key: 'info', label: '信息' },
-  { key: 'warn', label: '警告' },
-  { key: 'error', label: '错误' },
+export const LOG_LEVEL_CHIPS: readonly { key: LogLevelFilter; label: string; labelKey: string }[] = [
+  { key: 'all', label: '全部', labelKey: 'nodeLogs.level.all' },
+  { key: 'info', label: '信息', labelKey: 'nodeLogs.level.info' },
+  { key: 'warn', label: '警告', labelKey: 'nodeLogs.level.warn' },
+  { key: 'error', label: '错误', labelKey: 'nodeLogs.level.error' },
 ];
+
+export function logLevelLabel(key: LogLevelFilter): string {
+  return t(`nodeLogs.level.${key}`);
+}
 
 export const LOGS_OLD_NODE_MESSAGE = '节点版本过旧，升级后可查看日志';
 export const LOGS_OLD_HUB_MESSAGE = 'Hub 版本过旧，升级后可查看日志';
@@ -65,11 +71,11 @@ export type LogsSupport = { kind: 'capable' } | { kind: 'unsupported'; component
 
 export function logsSupport(session: (Pick<Session, 'agent'> & { logs_capable?: boolean }) | null | undefined): LogsSupport {
   if (session?.logs_capable === true) return { kind: 'capable' };
-  if (!session || !('logs_capable' in session)) return { kind: 'unsupported', component: 'hub', message: LOGS_OLD_HUB_MESSAGE };
+  if (!session || !('logs_capable' in session)) return { kind: 'unsupported', component: 'hub', message: t('nodeLogs.oldHub') };
   if (!isAgentNodeSession(session) && typeof session.agent === 'string' && session.agent.toLowerCase() === 'claude-code') {
-    return { kind: 'unsupported', component: 'node', message: 'Claude Code 会话没有 agent-node 运行日志' };
+    return { kind: 'unsupported', component: 'node', message: t('nodeLogs.claudeCodeUnsupported') };
   }
-  return { kind: 'unsupported', component: 'node', message: LOGS_OLD_NODE_MESSAGE };
+  return { kind: 'unsupported', component: 'node', message: t('nodeLogs.oldNode') };
 }
 
 /** 请求发给谁:有 nodes 行按 node_id,没有按 alias。只在 capable 时有目标。 */
@@ -167,29 +173,29 @@ export function logsExportName(alias: string, now: Date = new Date()): string {
 
 /** 终态 → 给人看的一句话(done 以外)。 */
 export function logsStatusMessage(status: string, error: string | null | undefined, session?: Pick<Session, 'agent' | 'version'> | null): string {
-  if (status === 'failed') return unknownOpMessage(error, session) ?? `节点读取日志失败：${error || '未知原因'}`;
-  if (status === 'timeout') return '节点没有响应（可能离线）';
-  if (status === 'pending' || status === 'in_progress') return '正在等节点回传日志…';
-  return `Hub 返回了认不出的状态「${status}」`;
+  if (status === 'failed') return unknownOpMessage(error, session) ?? t('nodeLogs.status.failed', { error: error || t('nodeLogs.status.unknownReason') });
+  if (status === 'timeout') return t('nodeLogs.status.timeout');
+  if (status === 'pending' || status === 'in_progress') return t('nodeLogs.status.pending');
+  return t('nodeLogs.status.unknownStatus', { status });
 }
 
 /** hub 在发请求这一步就拒绝时的错误码 → 人话。 */
 export function logsEnqueueError(error: string | null | undefined): string {
   switch (error) {
-    case 'logs_permission_denied': return '只有节点的所有者或网络管理员可以查看运行日志';
-    case 'node_token_cannot_read_logs': return '请用用户账号登录后查看运行日志';
-    case 'logs_target_not_found': return LOGS_OLD_NODE_MESSAGE;
-    case 'cross_network_node': return '这个节点不属于当前网络';
-    case 'node_not_found': return 'Hub 上找不到这个节点';
-    default: return error || '请求失败';
+    case 'logs_permission_denied': return t('nodeLogs.enqueue.permissionDenied');
+    case 'node_token_cannot_read_logs': return t('nodeLogs.enqueue.nodeToken');
+    case 'logs_target_not_found': return t('nodeLogs.oldNode');
+    case 'cross_network_node': return t('nodeLogs.enqueue.crossNetwork');
+    case 'node_not_found': return t('nodeLogs.enqueue.nodeNotFound');
+    default: return error || t('nodeLogs.enqueue.requestFailed');
   }
 }
 
 /** 空状态的说明:过滤了但没命中 vs 节点本来就没写日志。 */
 export function logsEmptyMessage(input: { files: number; level: LogLevelFilter; search: string }): string {
-  if (input.files === 0) return '节点还没有写运行日志';
-  if (input.level !== 'all' || input.search.trim()) return '没有匹配的日志行';
-  return '日志是空的';
+  if (input.files === 0) return t('nodeLogs.empty.noFiles');
+  if (input.level !== 'all' || input.search.trim()) return t('nodeLogs.empty.noMatches');
+  return t('nodeLogs.empty.empty');
 }
 
 /**

@@ -48,6 +48,7 @@ import './i18n-chat-only-me';
 import './i18n-parallel-sessions';
 import './i18n-node-mcp';
 import './i18n-node-inbox';
+import './i18n-node-logs';
 import './i18n-onboarding-cloud';
 import './i18n-local-tunnel';
 
@@ -121,6 +122,7 @@ migrated.push(
 migrated.push('src/ProfileCard.tsx');
 migrated.push('src/NodeMcpHealthCard.tsx');
 migrated.push('src/NodeInboxSection.tsx');
+migrated.push('src/NodeLogsSection.tsx');
 migrated.push('src/SystemVoiceSetting.tsx');
 migrated.push('src/CloudQuickEntry.tsx');
 migrated.push('src/LocalTunnelCard.tsx');

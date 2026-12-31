@@ -8,6 +8,8 @@
 
 import type { HubConfig, Session } from './api';
 import { isTauriDesktop } from './desktop-download';
+import { t } from './i18n';
+import './i18n-node-logs';
 import { registerClearMemoryCacheHook } from './swr-cache';
 import { logFileBase, normalizeLogKey, type LogLevel, type LogLevelFilter, type LogLine, type LogsTail } from './node-logs';
 import {
@@ -531,7 +533,7 @@ export async function readNodeLogDirect(
     return { ok: true, page };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    return { ok: false, message: `读取日志失败：${msg}` };
+    return { ok: false, message: t('nodeLogs.localReadFailed', { error: msg }) };
   }
 }
 
@@ -561,7 +563,7 @@ export function watchLocalNodeLogs(opts: LocalNodeLogWatchOptions): () => void {
           return;
         }
         if (payload.kind === 'error') {
-          opts.onError?.(typeof payload.error === 'string' && payload.error ? payload.error : '实时监听异常');
+          opts.onError?.(typeof payload.error === 'string' && payload.error ? payload.error : t('nodeLogs.localWatchError'));
         }
       });
       if (stopped) {

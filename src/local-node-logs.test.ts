@@ -27,6 +27,8 @@ import {
   setLocalNodeLogsInvokerForTest,
   watchLocalNodeLogs,
 } from './local-node-logs';
+import { setLanguagePreference, t as translate } from './i18n';
+import './i18n-node-logs';
 import type { Session } from './api';
 
 let pass = 0, total = 0;
@@ -203,6 +205,11 @@ const ck = (name: string, cond: boolean, extra = '') => {
     !bridge.includes('config_path') && !bridge.includes('project_dir')
     && !section.includes('configPath') && !section.includes('projectDir')
     && !detail.includes('configPath={') && !rail.includes('projectDir={'));
+  setLanguagePreference('zh');
+  const offlineHintZh = translate('nodeLogs.offlineHint');
+  setLanguagePreference('en');
+  const offlineHintEn = translate('nodeLogs.offlineHint');
+  setLanguagePreference('system');
   ck('界面零切换开关与内部词，日志标题旁显式克制来源标（本机直连/经 Hub）且节点离线展示自然提示',
     !section.includes('经 Hub 远程')
     && !section.includes('本机文件监听') && !section.includes('node-logs-source-switch')
@@ -210,7 +217,9 @@ const ck = (name: string, cond: boolean, extra = '') => {
     && section.includes('onSourceChange')
     && detail.includes('node-logs-source-badge')
     && rail.includes('node-logs-source-badge')
-    && section.includes('节点离线了，下面是它这台电脑上的日志'));
+    && section.includes("t('nodeLogs.offlineHint')")
+    && offlineHintZh === '节点离线了，下面是它这台电脑上的日志'
+    && /offline/i.test(offlineHintEn));
   ck('NodeDetailScreen 与 AgentsScreen 支持冷启动断网从 Rust 持久化离线授权恢复节点与日志',
     detail.includes('testID="node-detail-offline-logs"')
     && detail.includes('resolveAuthorizedNodeIdForAlias')

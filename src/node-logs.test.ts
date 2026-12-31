@@ -1,9 +1,10 @@
 // 节点页「运行日志」的纯逻辑 — run: bun src/node-logs.test.ts
 // @ts-expect-error app tsconfig 不带 node 类型(其余读源码的 ck 测试同样处理);运行时由 bun 提供。
 import { readFileSync } from 'node:fs';
+import { setLanguagePreference, t as translate } from './i18n';
 import {
   LOG_LEVEL_CHIPS, LOGS_GREP_MAX, LOGS_KEEP_MAX, LOGS_LINES, LOGS_OLD_HUB_MESSAGE, LOGS_OLD_NODE_MESSAGE,
-  lineTone, logFileBase, logsEmptyMessage, logsEnqueueError, logsExportName, logsQuery, logsStatusMessage, logsSupport, logsTarget,
+  lineTone, logFileBase, logLevelLabel, logsEmptyMessage, logsEnqueueError, logsExportName, logsQuery, logsStatusMessage, logsSupport, logsTarget,
   logsText, mergeFollow, nextSinceTs, normalizeLogKey, parseLogsTail, type LogLine,
   LOGS_FOLLOW_MS, LOGS_MORE_STEP, LOGS_NODE_MAX, LOGS_CONCISE_MAX, conciseLogText, displayLines, mergeOlder, moreLinesCount,
 } from './node-logs';
@@ -16,6 +17,8 @@ const ck = (name: string, cond: boolean, extra = '') => {
   else console.log('❌', name, extra);
 };
 const L = (key: string, text: string, ts: number | null = 1, level: LogLine['level'] = 'info'): LogLine => ({ key, text, ts, level });
+
+setLanguagePreference('zh');
 
 // ── 能力门:只认 logs_capable;不发请求就说清楚 ──
 {
@@ -143,6 +146,41 @@ const L = (key: string, text: string, ts: number | null = 1, level: LogLine['lev
   ck('跟随定时器在关掉 / 后台 / 卸载时停', /if \(!follow \|\| !foreground \|\| phase !== 'ready'\) return;/.test(section) && /return \(\) => \{ stop = true; if \(timer\) clearTimeout\(timer\); \};/.test(section));
   ck('target / cfg 按内容固定(父组件 10 秒轮询不触发整页重读)', /useMemo\(\(\) => targetProp, \[targetKey\]\)/.test(section) && /useMemo\(\(\) => cfgProp, \[cfgKey\]\)/.test(section));
   ck('Ctrl/⌘+F 登记在 设置 → 快捷键', FIXED_SHORTCUTS.some(f => f.key === 'logsFind' && f.combos.includes('Mod+F')));
+  ck('NodeLogsSection 订阅 useTranslation 响应语言切换', section.includes('useTranslation()'));
+}
+
+// ── i18n 中英文切换 ──
+{
+  setLanguagePreference('en');
+  ck('en: 级别标签切换为英文', LOG_LEVEL_CHIPS.map(c => logLevelLabel(c.key)).join('/') === 'All/Info/Warn/Error');
+  const oldNode = logsSupport({ alias: 'a', agent: 'agent-node:codex', logs_capable: false } as any);
+  const oldHub = logsSupport({ alias: 'a', agent: 'agent-node:codex' } as any);
+  const cc = logsSupport({ alias: 'a', agent: 'claude-code', logs_capable: false } as any);
+  ck('en: logsSupport 返回英文提示',
+    oldNode.kind === 'unsupported' && /too old/i.test(oldNode.message)
+    && oldHub.kind === 'unsupported' && /Hub version is too old/i.test(oldHub.message)
+    && cc.kind === 'unsupported' && /Claude Code sessions/i.test(cc.message));
+  ck('en: logsEmptyMessage 返回英文提示',
+    logsEmptyMessage({ files: 0, level: 'all', search: '' }) === 'This node has not written any run logs yet'
+    && logsEmptyMessage({ files: 1, level: 'error', search: '' }) === 'No matching log lines'
+    && logsEmptyMessage({ files: 1, level: 'all', search: '' }) === 'Log is empty');
+  ck('en: logsEnqueueError 返回英文提示',
+    /owner|administrator/i.test(logsEnqueueError('logs_permission_denied'))
+    && /user account/i.test(logsEnqueueError('node_token_cannot_read_logs'))
+    && /too old/i.test(logsEnqueueError('logs_target_not_found'))
+    && /current network/i.test(logsEnqueueError('cross_network_node'))
+    && /not found/i.test(logsEnqueueError('node_not_found'))
+    && logsEnqueueError('') === 'Request failed');
+  ck('en: logsStatusMessage 返回英文提示',
+    /did not respond/i.test(logsStatusMessage('timeout', null))
+    && /Waiting for logs/i.test(logsStatusMessage('pending', null))
+    && /Failed to read logs from node: boom/.test(logsStatusMessage('failed', 'boom'))
+    && /unrecognized status/.test(logsStatusMessage('weird', null)));
+  ck('en: UI 文案与插值无中文残留',
+    !/\p{Script=Han}/u.test(translate('nodeLogs.offlineHint'))
+    && translate('nodeLogs.copiedLines', { count: 12 }) === 'Copied 12 lines'
+    && translate('nodeLogs.followingRemote', { seconds: 5 }) === 'Live following, refreshes every 5s');
+  setLanguagePreference('system');
 }
 
 console.log(`\nnode logs: ${pass}/${total} checks passed`);
