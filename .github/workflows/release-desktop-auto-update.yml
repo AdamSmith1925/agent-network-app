@@ -649,6 +649,14 @@ jobs:
           releaseBody: |-
             ANet 桌面版有 macOS（Apple Silicon）与 Windows（x64）安装包；Ubuntu 24.04 在提供安装包的版本里才会出现。
 
+            What's new in 0.2.840:
+            - **修复：默认外观风格改回极简中性并重调暖光浅色调色板（#2619）**：新装与未显式切换外观风格的用户默认回归清爽的「极简中性（neutral）」配色（已保存其他风格的老用户完整保留原选择）；同步将「暖光氛围」浅色调色板优化为清爽浅象牙白底、降低四角暖晕强度并提升强调色与选中态对比度（WCAG AA/AAA），深色模式与其他风格不受影响。
+            - **Fix: Restore neutral default theme style and refine warm-glow light palette (#2619)**: Restored the clean neutral theme style as default for fresh installs and users without an explicit style preference (preserving existing selections), while refining the warm-glow light palette with cleaner ivory surfaces, softer corner glow, and WCAG AA/AAA accent contrast without affecting dark mode or other styles.
+            - **修复：隐藏未知思考档位入口并区分节点配置读取失败（#2620）**：当当前模型配置已读回且没有可用思考档位（含未上报能力字段）时隐藏聊天输入框的思考档位入口，弹窗按实际情况给出准确提示；节点配置真正读取失败时明确显示「读取失败」并保留点击重试路径。
+            - **Fix: Hide unknown thinking-level entry and distinguish config read errors (#2620)**: Automatically hide the composer thinking-level trigger when node config is loaded with no available levels (including unreported capability fields), while clearly showing a "Read failed" state with retry when loading node configuration fails.
+            - **优化：应用内 AI 助手悬浮窗开关改为默认关闭、可选择开启（#2621）**：新装或未显式配置时默认关闭应用内 AI 助手悬浮球，避免打扰；有需要的用户可随时在「设置 → 外观」中开启并跨窗口持久生效（已显式保存过的开关选择完整保留）。
+            - **Improvement: Default in-app AI Assistant floating window to OFF (#2621)**: Changed the in-app AI Assistant floating window toggle to off by default for fresh installs while preserving existing user choices; enable it anytime under Settings → Appearance.
+
             What's new in 0.2.839:
             - **应用内 AI 助手悬浮窗与外观开关（#2615）**：全端新增可拖拽贴边的应用内 AI 助手悬浮球与对话面板，支持用户配置自己的 OpenAI / Anthropic / 本地 Ollama API 自由问答 ANet 用法，并通过安全确认卡片一键处理客户端配置（0 节点亦可用内置向导）；关软件或切后台自动消失不占屏，可在「设置 → 外观」自由开关（默认开启）。
             - **In-app AI Assistant floating window & Appearance toggle (#2615)**: Added a draggable in-app AI Assistant floating orb and expandable chat/config panel across all platforms, supporting self-configured OpenAI / Anthropic / local Ollama APIs, 0-node built-in ANet guide, and one-click confirmation cards for client settings; hides automatically when closed or backgrounded, with a default-on toggle in Settings → Appearance.
@@ -1884,78 +1892,6 @@ jobs:
 
             - 相关代码与 CI 检查已通过；Android/iOS 新包的图片预览、头像告警与 CPU 表现，以及 macOS/Windows 窗口视觉效果仍待 0.2.618 真机复测。
             - Android 内存增长问题尚未解决；#5427 统计口径修复未纳入本版。
-
-            What's new in 0.2.617:
-            ### 修复与改进
-
-            - Android 检查更新时会同时核对官网版本，减少镜像同步延迟导致误报“已是最新”的情况。镜像版本正常时仍优先从镜像下载；新版安装包暂时取不到时会提示正在同步。
-
-            What's new in 0.2.616:
-            ### 修复与改进
-
-            - Agent 列表按「名称前缀」分组时，有新消息的 Agent 留在自己的分组里（分组标题显示未读数），不再散在分组上方。
-
-            What's new in 0.2.615:
-            ### 修复与改进
-
-            - 新建节点时，暂时用不了的 AI 会收进可展开的分组，不再满屏红字；原因更简短，需要的命令可以直接复制。全应用的开关颜色也统一了。
-            - 部门数量会显示「含下级共 N 个」，手机和电脑看到的统计一致。
-
-            What's new in 0.2.614:
-            ### 修复与改进
-
-            - 助手发来的表格在手机和平板上更好读了；代码字样不再和链接一个颜色；平板上消息不再只占中间一窄条。
-
-            What's new in 0.2.613:
-            ### 修复与改进
-
-            - 聊天页平时只刷新最新 30 条，翻看过的历史每分钟校准一次，减少重复加载和服务器负担。
-            - 离开聊天页或把 App 切到后台时暂停轮询，回来后刷新；收到回复通知时及时补读消息。
-            - 修复助手列表中只有未读数时的错位，让名字居中、未读数与名字显示在同一行。
-
-            What's new in 0.2.612:
-            ### 修复与改进
-
-            - 消息超时未发出时会自动重发，最多重试两次，不用手点；重发时显示「网络慢，正在重试…」。
-            - 发送失败会说清原因：网络慢、对方卡住、对方没在运行或登录过期。
-            - 修复点「重试」时聊天记录会闪没，以及键盘弹着时第一下点不中的问题。
-            - 账号设置去掉内部网络编号，默认头像统一为字标，当前账号优先显示自设头像。
-
-            What's new in 0.2.611:
-            ### 改进
-
-            - 账号设置不再显示内部网络编号，当前账号卡与账号列表统一使用简洁字标头像，让账号信息更易辨认。
-
-            What's new in 0.2.610:
-            ### 修复
-
-            - 同步侧栏与已打开聊天的最新消息时间和预览，避免旧消息盖过新任务；按网络隔离同名节点的聊天活动缓存。
-
-            What's new in 0.2.609:
-            ### 修复
-
-            - 聊天页仅在节点支持对应能力时显示「停止」「打断并发送」和「插话」，避免不支持的节点出现无效操作入口。
-
-            What's new in 0.2.608:
-            ### 修复
-
-            - 聊天页顶部的详情箭头紧贴名字显示，不再漂到右侧菜单旁；长名字仍可正常省略。
-
-            What's new in 0.2.607:
-            ### 修复
-
-            - 修复 Android 更新镜像同步流程，统一使用正式发布的安装包并校验文件摘要，避免同版本安装包在不同下载渠道不一致。
-
-            What's new in 0.2.606:
-            ### 修复
-
-            - Android 上点「相册」偶尔会弹出一段看不懂的系统报错；这是安卓系统本身的已知问题（设备在后台被系统重建后，图片/相机/文件选择器会一起失效），现在改成提示「请完全退出本 App 再重新打开后重试」。
-
-            What's new in 0.2.605:
-            ### 修复
-
-            - 桌面设置页恢复清晰的主题背景，避免暖色光斑透入内容区域。
-            - 设置侧栏增加分组留白与细分隔线，让账号、偏好设置和关于入口更容易辨认。
           releaseDraft: true
           prerelease: false
           updaterJsonPreferNsis: true
