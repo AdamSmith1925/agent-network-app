@@ -42,7 +42,6 @@ function UsagePage({ cfg, onBack, desktop }: Props) {
   const { t, language } = useTranslation();
   const [theme, setTheme] = useState(0);
   useEffect(() => onThemeChange(() => setTheme(n => n + 1)), []);
-  const s = useMemo(makeStyles, [theme]);
   const [hours, setHours] = useState<UsageHours>(24);
   const [tick, setTick] = useState(0);
   const [width, setWidth] = useState(0);
@@ -63,6 +62,9 @@ function UsagePage({ cfg, onBack, desktop }: Props) {
   const [showExact, setShowExact] = useState(false);
   const { fontMultiplier, denseFontMultiplier } = uiScale();
   const wide = width >= (language === 'zh' ? 660 : 740) * denseFontMultiplier;
+  // Near the six-column breakpoint the rank and avatar leave little room for a name.
+  const compactTable = wide && width < 800 * denseFontMultiplier;
+  const s = useMemo(() => makeStyles(compactTable), [theme, compactTable]);
   const inlinePeriods = width >= (language === 'zh' ? 375 : 400) * fontMultiplier;
   const narrow = width < 366 * denseFontMultiplier;
   const searchVisible = wide || searching || !!query;
@@ -272,7 +274,7 @@ function UsagePage({ cfg, onBack, desktop }: Props) {
         {actions}
       </View>}
       {!wide && !isZeroVisibleScope && searchVisible ? <View style={s.searchWrap}>{search}</View> : null}
-      {wide && visible.length > 0 ? <View style={s.tableLabels}>
+      {wide && visible.length > 0 ? <View style={[s.rankingLine, s.tableLabels]}>
         <Text style={[s.flex, s.muted]}>{t('hubUsage.view.' + view)}</Text>
         {([...metrics, 'amount'] as const).map(k => (
           <Text dense key={k} style={[s.muted, s.heading]}>{t(`hubUsage.${k}`)}</Text>
@@ -494,7 +496,7 @@ function NodeRow({ row, view, total, cfg, network, hours, s, wide, open, first, 
       <Pressable testID={`usage-${row.group ? 'group' : 'row'}-${row.id}`} accessibilityRole="button"
         accessibilityState={row.group ? undefined : { expanded: open }} aria-expanded={row.group ? undefined : open} onPress={toggle}
         style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) =>
-          [s.node, (hovered || open) && s.hover, pressed && s.pressed]}>
+          [s.rankingLine, s.node, (hovered || open) && s.hover, pressed && s.pressed]}>
         <View
           testID={`usage-rank-${row.id}`}
           style={[
@@ -527,7 +529,7 @@ function NodeRow({ row, view, total, cfg, network, hours, s, wide, open, first, 
           </View>
         )}
         <View style={[s.flex, s.nameColumn]}>
-          <Text style={[s.name, medal === 1 && s.nameLeader]} numberOfLines={open ? undefined : 1}>{name}</Text>
+          <Text style={[s.name, medal === 1 && s.nameLeader]} numberOfLines={open ? undefined : 2}>{name}</Text>
           {row.group && <Text dense style={s.muted} numberOfLines={1}>
             {t('hubUsage.coverage', { reported: row.group.reported, total: row.group.size })}
           </Text>}
@@ -604,7 +606,7 @@ function ModelDetail({ cfg, network, hours, id, s }: Scope & { id: string; s: St
   </View>;
 }
 
-const makeStyles = () => StyleSheet.create({
+const makeStyles = (compactTable: boolean) => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg, alignItems: 'center' },
   page: { flex: 1, width: '100%', maxWidth: 1024, minHeight: 0, paddingHorizontal: spacing.lg },
   narrowPage: { paddingHorizontal: 10 },
@@ -676,7 +678,12 @@ const makeStyles = () => StyleSheet.create({
   message: { alignItems: 'center', paddingVertical: spacing.xl, gap: spacing.lg },
   retry: { backgroundColor: colors.tonalBg, borderRadius: radius.control, paddingHorizontal: spacing.lg, minHeight: 44, justifyContent: 'center' },
   notice: { fontSize: type.body, color: colors.textSecondary, textAlign: 'center' },
-  tableLabels: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: 9 },
+  rankingLine: {
+    flexDirection: 'row', alignItems: 'center',
+    gap: compactTable ? spacing.xs : spacing.sm,
+    paddingHorizontal: compactTable ? spacing.sm : spacing.md,
+  },
+  tableLabels: { paddingVertical: 9 },
   heading: { width: '12%', textAlign: 'right' },
   shareColumn: { width: '17%', paddingLeft: spacing.sm },
   right: { textAlign: 'right' },
@@ -684,7 +691,7 @@ const makeStyles = () => StyleSheet.create({
   row: { backgroundColor: colors.card, overflow: 'hidden', borderLeftWidth: 3, borderLeftColor: 'transparent', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   first: { borderTopLeftRadius: radius.surface, borderTopRightRadius: radius.surface },
   last: { borderBottomLeftRadius: radius.surface, borderBottomRightRadius: radius.surface, borderBottomWidth: 0 },
-  node: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 58, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  node: { minHeight: 58, paddingVertical: spacing.sm },
   rankBox: { width: 26, height: 26, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
   rank: { color: colors.textSecondary, fontSize: type.small, fontVariant: ['tabular-nums'] },
   avatarWrap: { borderRadius: radius.pill, borderWidth: 1.5, borderColor: 'transparent', padding: 2, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
