@@ -492,6 +492,13 @@ interface SessionScopeCache {
   byNetAlias: Map<string, { session: Session; at: number }>;
 }
 
+// #7055 — a save can finish while the first detail/list GET is still in flight.
+// Track only overlapping reads, not permanent overrides or incomplete node rows.
+interface PendingNodeRead {
+  scope: string;
+  owners?: Map<string, string | null>;
+}
+const pendingNodeReads = new Set<PendingNodeRead>();
 const hubNodeCaches = new Map<string, HubNodeScopeCache>();
 const hubNodeInFlight = new Map<string, Promise<FetchHubNodeResult>>();
 const sessionCaches = new Map<string, SessionScopeCache>();
@@ -653,6 +660,7 @@ export function peekCachedHubNodeNames(cfg: HubConfig): string[] {
 
 export function clearHubNodeAndSessionCaches(): void {
   hubNodeCaches.clear();
+  pendingNodeReads.clear();
   hubNodeInFlight.clear();
   sessionCaches.clear();
 }
@@ -966,10 +974,28 @@ const reuseNodesSnapshot = (cached: { nodes: HubNode[] }): { nodes: HubNode[] } 
 });
 
 export const fetchHubNodes = async (cfg: HubConfig, opts?: FetchHubNodesOptions): Promise<{ nodes: HubNode[] }> => {
-  const res = await get<{ nodes: HubNode[] }>(cfg, hubNodesPath(cfg, opts), { reuseParsed: reuseNodesSnapshot });
-  const isSingle = Boolean(opts?.nodeId?.trim() || opts?.alias?.trim());
-  rememberHubNodes(cfg, res?.nodes, { light: opts?.light === true && !isSingle });
-  return res;
+  const read: PendingNodeRead = { scope: hubNodeScopeKey(cfg) };
+  pendingNodeReads.add(read);
+  try {
+    let res = await get<{ nodes: HubNode[] }>(cfg, hubNodesPath(cfg, opts), { reuseParsed: reuseNodesSnapshot });
+    if (!pendingNodeReads.has(read)) return res; // account caches cleared during this request
+    const owners = read.owners;
+    if (owners && Array.isArray(res?.nodes)) {
+      const scope = hubNodeCaches.get(read.scope);
+      // A newer GET may already have observed another admin's change. Keep that
+      // value (including an explicit null), without editing the ETag snapshot.
+      res = { ...res, nodes: res.nodes.map(node => {
+        if (!owners.has(node?.node_id)) return node;
+        const latest = scope?.byId.get(node.node_id)?.node.owner_user_id;
+        return { ...node, owner_user_id: latest === undefined ? owners.get(node.node_id) : latest };
+      }) };
+    }
+    const isSingle = Boolean(opts?.nodeId?.trim() || opts?.alias?.trim());
+    rememberHubNodes(cfg, res?.nodes, { light: opts?.light === true && !isSingle });
+    return res;
+  } finally {
+    pendingNodeReads.delete(read);
+  }
 };
 
 export interface FetchHubNodeOptions {
@@ -1464,6 +1490,16 @@ export const putNodeOwner = async (
     }
     const nextOwner = typeof body?.owner_user_id === 'string' && body.owner_user_id.trim() ? body.owner_user_id.trim() : null;
     const prevOwner = typeof body?.previous_owner_user_id === 'string' && body.previous_owner_user_id.trim() ? body.previous_owner_user_id.trim() : null;
+    // Mobile Chat Info reopens synchronously. Its first TTL read must see the PUT
+    // result even before the background refresh finishes. ID and alias share an entry.
+    if (nextOwner !== null || body?.owner_user_id === null) {
+      const scope = hubNodeScopeKey(cfg);
+      const entry = hubNodeCaches.get(scope)?.byId.get(nodeId);
+      if (entry) entry.node = { ...entry.node, owner_user_id: nextOwner };
+      for (const read of pendingNodeReads) {
+        if (read.scope === scope) (read.owners ??= new Map()).set(nodeId, nextOwner);
+      }
+    }
     return { ok: true, owner_user_id: nextOwner, previous_owner_user_id: prevOwner };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
