@@ -96,6 +96,8 @@ import ChatWaitNotice from './ChatWaitNotice';
 import { codexWaitNotice } from './chat-codex-timeout';
 import { openCodeWaitNotice } from './chat-opencode-timeout';
 import { chatSecretRequestFromMeta, secretSavedAfter } from './chat-secret-request';
+import { federatedOriginFromMeta } from './hub-federation';
+import { FederatedOriginBadge } from './FederatedOriginBadge';
 import PromptPendingCard from './PromptPendingCard';
 import { nextPromptPendingOnPoll, type ParsedPromptPending } from './prompt-pending';
 import * as Clipboard from 'expo-clipboard';
@@ -7500,6 +7502,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
             const replyRenderedNames = enrichAttachments(replyViews).map(a => a.name);
             // admin 2026-11-24 —— AI 调 request_secret 回的那条：画成密钥卡，代替兜底文字。
             const secretCard = chatSecretRequestFromMeta((item as any).meta_json);
+            const federatedOrigin = federatedOriginFromMeta((item as any).meta_json, item.from_name ?? (item as any).from_session);
             const providerDiag = !replyOutgoing && !secretCard && (item.result || item.reply)
               ? detectChatItemProviderError(item) : null;
             const cleanedReply = stripRenderedAttachmentBoilerplate(stripAttachmentPlaceholder(cleanAttachmentDebugText(replyQuoted.body), replyViews.length > 0), replyRenderedNames);
@@ -7597,6 +7600,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
                   </Pressable>
                   <View style={[styles.messageContent, bubbleCap]}>
                     <ChatMetaLine name={`${sender.alias} → ${alias}`} time={item.created_at ? formatChatHeader(item.created_at) : ''} textStyle={styles.messageAuthor} style={styles.authorRow} testID="chat-author-foreign" />
+                    {federatedOrigin ? <FederatedOriginBadge origin={federatedOrigin} testID="chat-federated-badge-foreign" /> : null}
                     <Pressable
                       {...(pointer ? ({ dataSet: { messageKey: msgKey(item), messagePart: 'sent' }, onMouseEnter: () => setHoverKey(`${msgKey(item)}:sent`), onMouseLeave: () => setHoverKey(null) } as any) : {})}
                       onLongPress={pointer ? undefined : () => openSelect(`${msgKey(item)}:sent`, { item, text: item.content ?? '', author: sender.alias }, 'reply')}
@@ -7643,6 +7647,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
                     <View style={[styles.messageContent, replyCap, item.late ? { borderLeftWidth: 3, borderLeftColor: colors.textMuted, paddingLeft: spacing.sm } : null]}>
                       {/* 2026-09-16 Vincent:「每条消息都展示下时间吧」—— 回复用完成时刻,没有就用创建时刻 */}
                       <ChatMetaLine name={`${replyOutgoing ? outgoingReplyAuthor(item, alias) : alias}${item._proactive ? t('chat.proactive') : ''}${item.late ? t('chat.lateReply') : ''}`} time={(item.completed_at ?? item.created_at) ? formatChatHeader(item.completed_at ?? item.created_at) : ''} textStyle={styles.messageAuthor} style={styles.authorRow} testID="chat-author-reply" />
+                      {federatedOrigin && (item._proactive || replyOutgoing) ? <FederatedOriginBadge origin={federatedOrigin} testID="chat-federated-badge-reply" /> : null}
                       {/* #5996 PR-B: 完成后自动收起的一行灰字「已思考 N 秒 · M 个步骤 ›」（重启缺失时显示「过程记录未保留」） */}
                       {(() => {
                         void processHistoryVer;

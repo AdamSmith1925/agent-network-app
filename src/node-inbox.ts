@@ -24,6 +24,8 @@ export interface NodeInboxMessage {
   preview: string;
   acked: boolean;
   is_task: boolean;
+  meta_json?: string | null;
+  meta?: Record<string, unknown> | null;
 }
 
 export interface NodeInboxData {
@@ -148,7 +150,21 @@ export function parseNodeInboxResponse(
     const preview = normalizeInboxPreview(row.preview);
     const acked = row.acked === true || row.acked === 1;
     const isTask = row.is_task === true;
-    messages.push({ id, from, at, preview, acked, is_task: isTask });
+    const metaJson = typeof row.meta_json === 'string' ? row.meta_json : undefined;
+    const rawMeta = row.meta && typeof row.meta === 'object' && !Array.isArray(row.meta)
+      ? (row.meta as Record<string, unknown>)
+      : row.origin_type === 'federated'
+        ? {
+            origin_type: 'federated',
+            origin_peer_name: row.origin_peer_name,
+            origin_alias: row.origin_alias,
+            origin_hub_id: row.origin_hub_id,
+          }
+        : undefined;
+    const msg: NodeInboxMessage = { id, from, at, preview, acked, is_task: isTask };
+    if (metaJson !== undefined) msg.meta_json = metaJson;
+    if (rawMeta !== undefined) msg.meta = rawMeta;
+    messages.push(msg);
   }
 
   const pending = typeof obj.pending === 'number' && Number.isFinite(obj.pending) && obj.pending >= 0

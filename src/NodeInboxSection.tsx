@@ -19,6 +19,8 @@ import { t } from './i18n';
 import { useTranslation } from './i18n-react';
 import { formatTime } from './time';
 import './i18n-node-inbox';
+import { federatedOriginFromMeta } from './hub-federation';
+import { FederatedOriginBadge } from './FederatedOriginBadge';
 import {
   canRetryInboxResult,
   createNodeInboxRequestGuard,
@@ -43,6 +45,7 @@ function InboxMessageRow({
   const sender = item.from || t('nodeInbox.unknownSender');
   const shortId = shortInboxMessageId(item.id);
   const typeLabel = item.is_task ? t('nodeInbox.type.task') : t('nodeInbox.type.notice');
+  const fedOrigin = federatedOriginFromMeta(item.meta_json ?? item.meta, item.from);
 
   return (
     <View
@@ -72,6 +75,13 @@ function InboxMessageRow({
             {typeLabel}
           </Text>
         </View>
+        {fedOrigin ? (
+          <FederatedOriginBadge
+            origin={fedOrigin}
+            compact
+            testID={`node-inbox-federated-${item.id || 'item'}`}
+          />
+        ) : null}
         {when ? (
           <Text style={s.metaMuted} numberOfLines={1}>
             {when}
