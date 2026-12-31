@@ -5,6 +5,18 @@
 export const BUNDLED_RELEASE_BODY: string = [
   "ANet 桌面版有 macOS（Apple Silicon）与 Windows（x64）安装包；Ubuntu 24.04 在提供安装包的版本里才会出现。",
   "",
+  "What's new in 0.2.841:",
+  "- **节点运行日志中英文国际化（#2607）**：补齐节点详情「日志」页的筛选、加载状态、错误提示与操作文案的中英双语支持，切换英文界面不再残留中文硬编码。",
+  "- **Node runtime logs bilingual i18n (#2607)**: Completed full Chinese/English localization for the Node Detail Logs panel, including filters, status banners, error messages, and actions.",
+  "- **定时任务全量中英文国际化（#2609）**：补齐定时任务列表、创建/编辑弹窗、时间选择器、执行结果卡片与节点定时任务页的全量中英双语文案与复数/时间格式适配。",
+  "- **Full scheduled tasks bilingual i18n (#2609)**: Completed Chinese/English localization across the Scheduled Tasks screen, schedule editor, clock picker, run result cards, and node schedules section.",
+  "- **聊天窗可选实时流展示（#2623）**：在聊天窗口新增可选的「实时流」开关（默认关闭），开启后可实时查看 Agent 思考过程、工具调用步骤与流式回复内容。",
+  "- **Opt-in live-stream chat progress view (#2623)**: Added an opt-in live-stream toggle in chat (off by default) to view live agent thinking progress, tool steps, and streamed replies as they arrive.",
+  "- **任务仪表盘新增各 Agent Token 用量图表（#2624）**：在桌面端与移动端任务仪表盘新增按 Agent 拆分的 Token 用量柱状图与占比视图，直观掌握各节点消耗分布。",
+  "- **Per-agent Token usage charts in Task Dashboard (#2624)**: Added per-agent Token usage bar and share breakdowns to both desktop and mobile Task Dashboards.",
+  "- **修复：节点 Token 用量 24h / 7d 视图同步（#2625）**：修复在节点 Token 用量卡片中切换 `24h` 与 `7d` 时间窗口时，曲线、坐标轴与汇总数字不同步的问题。",
+  "- **Fix: Sync Token usage totals, trend, and axes across 24h and 7d (#2625)**: Fixed an issue where switching between 24h and 7d ranges on the Token Usage card left totals, trend lines, or axes out of sync.",
+  "",
   "What's new in 0.2.840:",
   "- **修复：默认外观风格改回极简中性并重调暖光浅色调色板（#2619）**：新装与未显式切换外观风格的用户默认回归清爽的「极简中性（neutral）」配色（已保存其他风格的老用户完整保留原选择）；同步将「暖光氛围」浅色调色板优化为清爽浅象牙白底、降低四角暖晕强度并提升强调色与选中态对比度（WCAG AA/AAA），深色模式与其他风格不受影响。",
   "- **Fix: Restore neutral default theme style and refine warm-glow light palette (#2619)**: Restored the clean neutral theme style as default for fresh installs and users without an explicit style preference (preserving existing selections), while refining the warm-glow light palette with cleaner ivory surfaces, softer corner glow, and WCAG AA/AAA accent contrast without affecting dark mode or other styles.",
@@ -3663,6 +3675,7 @@ export const BUNDLED_RELEASE_BODY: string = [
 
 /** Release date (published_at) per version, as far as it was known when this file was generated. */
 export const BUNDLED_RELEASE_DATES: Record<string, string> = {
+  "0.2.840": "2026-12-31T15:30:27Z",
   "0.2.839": "2026-12-31T13:40:14Z",
   "0.2.838": "2026-12-31T12:22:08Z",
   "0.2.836": "2026-12-31T09:05:29Z",

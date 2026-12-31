@@ -1,6 +1,6 @@
 [package]
 name = "agent-network-desktop"
-version = "0.2.840"
+version = "0.2.841"
 description = "Agent Network desktop shell — Tauri 2 over the RN-web export"
 edition = "2021"
 
