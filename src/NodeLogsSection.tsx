@@ -19,9 +19,11 @@ import { Ionicons } from './icons';
 import { tailNodeLogs, waitForRulesFileResult, type HubConfig, type RulesTarget, type Session } from './api';
 import { chooseSavePath, displayDownloadPath, isTauriDesktop, saveToDownloads } from './desktop-download';
 import { harmonySaveBytes, hasHarmonySaveBytesBridge } from './harmony-bridge';
+import './i18n-node-logs';
+import { useTranslation } from './i18n-react';
 import InfoTip from './InfoTip';
 import {
-  LOG_LEVEL_CHIPS, LOGS_FOLLOW_MS, LOGS_SEARCH_DEBOUNCE_MS, conciseLogText, displayLines, lineTone, logsEmptyMessage, logsEnqueueError, logsExportName, logsQuery,
+  LOG_LEVEL_CHIPS, LOGS_FOLLOW_MS, LOGS_SEARCH_DEBOUNCE_MS, conciseLogText, displayLines, lineTone, logLevelLabel, logsEmptyMessage, logsEnqueueError, logsExportName, logsQuery,
   logsStatusMessage, logsSupport, logsTarget, logsText, mergeFollow, mergeOlder, moreLinesCount, nextSinceTs, parseLogsTail,
   type LogLevelFilter, type LogLine, type LogsTail,
 } from './node-logs';
@@ -37,7 +39,6 @@ import { colors, radius, spacing, type } from './theme';
 
 const MONO = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
 const WEB = Platform.OS === 'web';
-const INFO = '这个节点 agent-node 进程自己写的运行日志(只读,最新的在最上面;先读尾部,往下翻到底点「加载更早的」再要)。「详细」打开显示每行原文和调试行。令牌、Bearer / Authorization、带 TOKEN / KEY / SECRET / PASSWORD 的配置值在离开磁盘前就被遮住了。';
 
 export type NodeLogsSectionProps = {
   cfg: HubConfig; alias?: string; node?: RulesTarget | null;
@@ -52,6 +53,7 @@ export type NodeLogsSectionProps = {
 };
 
 export function NodeLogsSection({ cfg, alias, node, nodeId, session, pointer, onSourceChange, isActive = true }: NodeLogsSectionProps) {
+  const { t } = useTranslation();
   const s = { ...session, alias: session.alias || alias || '' };
   const support = logsSupport(s);
   const target = support.kind === 'capable' ? logsTarget({ node: node ?? null, session: s }) : null;
@@ -67,7 +69,7 @@ export function NodeLogsSection({ cfg, alias, node, nodeId, session, pointer, on
   if (!desktopDirectCapable && (support.kind !== 'capable' || !target)) {
     return (
       <Card testID="node-logs-unsupported">
-        <Text style={{ color: colors.failed, fontSize: type.small, lineHeight: 18 }}>{support.kind === 'unsupported' ? support.message : '找不到可以发请求的节点'}</Text>
+        <Text style={{ color: colors.failed, fontSize: type.small, lineHeight: 18 }}>{support.kind === 'unsupported' ? support.message : t('nodeLogs.noTargetNode')}</Text>
       </Card>
     );
   }
@@ -79,7 +81,7 @@ export function NodeLogsSection({ cfg, alias, node, nodeId, session, pointer, on
       pointer={pointer}
       session={session}
       resolvedNodeId={resolvedNodeId}
-      unsupportedMessage={support.kind === 'unsupported' ? support.message : '找不到可以发请求的节点'}
+      unsupportedMessage={support.kind === 'unsupported' ? support.message : t('nodeLogs.noTargetNode')}
       onSourceChange={onSourceChange}
       isActive={isActive}
     />
@@ -126,6 +128,7 @@ function LogsViewer({
   onSourceChange?: (source: NodeLogSourceMode | null) => void;
   isActive?: boolean;
 }) {
+  const { t } = useTranslation();
   // 节点页每 10 秒轮询一次,父组件每次都给出新的 target / cfg 对象。按内容固定下来 —— 否则 fetchTail 换身份,
   // 整页重读每 10 秒触发一次,跟随关掉了日志照样在刷(measure.mjs「stops when off」量出来的)。
   const targetKey = `${targetProp?.node_id ?? ''}|${targetProp?.alias ?? ''}`;
@@ -206,9 +209,9 @@ function LogsViewer({
       // 读后即删:同一个结果被读过(比如重复挂载)就再要一次,不给人看「内容已过期」。
       if (res.content_purged || typeof res.content !== 'string') continue;
       const tail = parseLogsTail(res.content);
-      return tail ? { ok: true, tail } : { ok: false, message: '节点返回的日志无法解析' };
+      return tail ? { ok: true, tail } : { ok: false, message: t('nodeLogs.parseFailed') };
     }
-    return { ok: false, message: '日志内容已被读取过，请点「刷新」' };
+    return { ok: false, message: t('nodeLogs.contentPurged') };
   }, [cfg, target, unsupportedMessage]);
 
   // 整页重读:先看缓存（秒开），同时桌面端自动探测同机直连，未命中静默回退远程。
@@ -299,8 +302,8 @@ function LogsViewer({
   // 搜索框停手 400ms 再发(每个字母一个节点请求太吵)。
   useEffect(() => {
     if (search === applied) return;
-    const t = setTimeout(() => setApplied(search), LOGS_SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setApplied(search), LOGS_SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
   }, [search, applied]);
 
   // 实时跟随（远程模式）:打开、页面在前台、当前页签可见、首轮已读完时,每 5 秒要一次 since_ts 之后的行;关掉 / 切走 / 卸载就停。
@@ -446,8 +449,8 @@ function LogsViewer({
 
   useEffect(() => {
     if (!notice) return;
-    const t = setTimeout(() => setNotice(''), 2500);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setNotice(''), 2500);
+    return () => clearTimeout(timer);
   }, [notice]);
 
   const copy = async () => {
@@ -455,9 +458,9 @@ function LogsViewer({
     if (!text) return;
     try { await Clipboard.setStringAsync(text); }
     catch {
-      try { await (globalThis as any).navigator?.clipboard?.writeText?.(text); } catch { setNotice('复制失败'); return; }
+      try { await (globalThis as any).navigator?.clipboard?.writeText?.(text); } catch { setNotice(t('nodeLogs.copyFailed')); return; }
     }
-    setNotice(`已复制 ${lines.length} 行`);
+    setNotice(t('nodeLogs.copiedLines', { count: lines.length }));
   };
 
   const exportLog = async () => {
@@ -469,10 +472,10 @@ function LogsViewer({
         const path = await chooseSavePath(name);
         if (!path) return;
         const saved = await saveToDownloads(name, new TextEncoder().encode(text), path);
-        setNotice(`已导出到 ${displayDownloadPath(saved)}`);
+        setNotice(t('nodeLogs.exportedTo', { path: displayDownloadPath(saved) }));
       } else if (hasHarmonySaveBytesBridge()) {
         const saved = await harmonySaveBytes({ bytes: new TextEncoder().encode(text), fileName: name, mimeType: 'text/plain' });
-        if (saved) setNotice(`已导出到 ${displayDownloadPath(saved)}`);
+        if (saved) setNotice(t('nodeLogs.exportedTo', { path: displayDownloadPath(saved) }));
       } else if (WEB) {
         const doc = (globalThis as any).document;
         const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
@@ -481,14 +484,14 @@ function LogsViewer({
         a.href = url; a.download = name;
         doc.body.appendChild(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
-        setNotice(`已下载 ${name}`);
+        setNotice(t('nodeLogs.downloaded', { name }));
       } else {
         const uri = `${FileSystem.cacheDirectory}${name}`;
         await FileSystem.writeAsStringAsync(uri, text);
         await Sharing.shareAsync(uri, { mimeType: 'text/plain', dialogTitle: name, UTI: 'public.plain-text' });
       }
     } catch (e) {
-      setNotice(`导出失败：${e instanceof Error ? e.message : String(e)}`);
+      setNotice(t('nodeLogs.exportFailed', { error: e instanceof Error ? e.message : String(e) }));
     }
   };
 
@@ -514,14 +517,15 @@ function LogsViewer({
     <View style={{ flexDirection: 'row', gap: spacing.xs, alignItems: 'center' }} accessibilityRole="radiogroup" testID="node-logs-levels">
       {LOG_LEVEL_CHIPS.map(c => {
         const on = c.key === level;
+        const label = logLevelLabel(c.key);
         return (
-          <Pressable key={c.key} accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={`只看${c.label}`}
+          <Pressable key={c.key} accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={t('nodeLogs.levelFilterA11y', { label })}
             onPress={() => { if (!on) setLevel(c.key); }} testID={`node-logs-level-${c.key}`}
             style={(st: any) => [{ height: chipH, minWidth: pointer ? 0 : 48, paddingHorizontal: pointer ? spacing.sm : spacing.md, borderRadius: radius.pill, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: on ? colors.accent : colors.border, backgroundColor: on ? colors.railActiveBg : 'transparent' },
               pointer && st.hovered && !on ? { backgroundColor: colors.rowHover } : null,
               st.pressed ? { opacity: 0.75 } : null,
               st.focused ? ({ outlineStyle: 'solid', outlineWidth: 2, outlineColor: colors.accent, outlineOffset: 1 } as any) : null]}>
-            <Text style={{ color: on ? colors.accent : colors.textSecondary, fontSize: type.small, lineHeight: 16 }}>{c.label}</Text>
+            <Text style={{ color: on ? colors.accent : colors.textSecondary, fontSize: type.small, lineHeight: 16 }}>{label}</Text>
           </Pressable>
         );
       })}
@@ -532,23 +536,23 @@ function LogsViewer({
     <View testID="node-logs-searchbox" style={{ flexDirection: 'row', alignItems: 'center', height: chipH, flexGrow: 1, flexShrink: 1, minWidth: pointer ? 100 : 120, flexBasis: 100, /* 换行按 100 算,不按输入框的默认宽度算 */ paddingHorizontal: spacing.sm, gap: 6, borderRadius: radius.item, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.inputBg }}>
       <Ionicons name="search-outline" size={14} color={colors.textMuted} />
       <TextInput ref={searchRef} value={search} onChangeText={setSearch} testID="node-logs-search"
-        placeholder={pointer ? `搜索（${isMacKeyboard() ? '⌘F' : 'Ctrl+F'}）` : '搜索日志'} placeholderTextColor={colors.textMuted}
+        placeholder={pointer ? t('nodeLogs.searchPlaceholderShortcut', { shortcut: isMacKeyboard() ? '⌘F' : 'Ctrl+F' }) : t('nodeLogs.searchPlaceholder')} placeholderTextColor={colors.textMuted}
         autoCapitalize="none" autoCorrect={false} returnKeyType="search" onSubmitEditing={() => setApplied(search)}
-        accessibilityLabel="搜索日志"
+        accessibilityLabel={t('nodeLogs.searchPlaceholder')}
         style={[{ flex: 1, minWidth: 0, color: colors.text, fontSize: type.small, paddingVertical: 0, height: chipH - 2 }, WEB ? ({ outlineStyle: 'none' } as any) : null]} />
       {search ? (
-        <Pressable onPress={() => { setSearch(''); setApplied(''); }} accessibilityRole="button" accessibilityLabel="清除搜索" hitSlop={8}>
+        <Pressable onPress={() => { setSearch(''); setApplied(''); }} accessibilityRole="button" accessibilityLabel={t('nodeLogs.clearSearch')} hitSlop={8}>
           <Ionicons name="close-circle" size={14} color={colors.textMuted} />
         </Pressable>
       ) : null}
     </View>
   );
 
-  const followBtn = <ToggleBtn label="实时跟随" on={follow} onPress={() => setFollow(f => !f)} height={chipH} pointer={pointer} testID="node-logs-follow" />;
-  const detailBtn = <ToggleBtn label="详细" on={detailed} onPress={() => setDetailed(!detailed)} height={chipH} pointer={pointer} testID="node-logs-detailed" />;
+  const followBtn = <ToggleBtn label={t('nodeLogs.follow')} on={follow} onPress={() => setFollow(f => !f)} height={chipH} pointer={pointer} testID="node-logs-follow" />;
+  const detailBtn = <ToggleBtn label={t('nodeLogs.detailed')} on={detailed} onPress={() => setDetailed(!detailed)} height={chipH} pointer={pointer} testID="node-logs-detailed" />;
   // 手机:ⓘ 本身 22px,四周再扩 8px 触控区(≈ 38px),不靠悬停。
-  const info = <InfoTip label="关于运行日志" text={INFO} hitSlop={pointer ? undefined : 8} />;
-  const exportLabel = WEB ? '导出' : '分享';
+  const info = <InfoTip label={t('nodeLogs.infoTitle')} text={t('nodeLogs.infoBody')} hitSlop={pointer ? undefined : 8} />;
+  const exportLabel = WEB ? t('nodeLogs.export') : t('nodeLogs.share');
 
   const toolbar = pointer ? (
     // 桌面:一行,左筛选、中搜索、右动作(文字按钮);窄了就换行(flexWrap),每行各自居中对齐。
@@ -556,9 +560,9 @@ function LogsViewer({
       {chips}{searchBox}
       <View testID="node-logs-actions" style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.xs, maxWidth: '100%', flexShrink: 1 }}>
         {followBtn}{detailBtn}
-        <SmallBtn label="复制" onPress={copy} disabled={!lines.length} height={chipH} pointer testID="node-logs-copy" />
+        <SmallBtn label={t('nodeLogs.copy')} onPress={copy} disabled={!lines.length} height={chipH} pointer testID="node-logs-copy" />
         <SmallBtn label={exportLabel} onPress={exportLog} disabled={!lines.length} height={chipH} pointer testID="node-logs-export" />
-        <SmallBtn label="刷新" onPress={() => void reload({ forceSpinner: true })} height={chipH} pointer testID="node-logs-refresh" />
+        <SmallBtn label={t('nodeLogs.refresh')} onPress={() => void reload({ forceSpinner: true })} height={chipH} pointer testID="node-logs-refresh" />
         {info}
       </View>
     </View>
@@ -568,9 +572,9 @@ function LogsViewer({
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ alignItems: 'center', gap: spacing.sm }}>{chips}{followBtn}{detailBtn}{info}</ScrollView>
       <View testID="node-logs-actions" style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.xs, maxWidth: '100%', flexShrink: 1 }}>
         {searchBox}
-        <IconBtn icon="copy-outline" label="复制" onPress={copy} disabled={!lines.length} size={chipH} testID="node-logs-copy" />
+        <IconBtn icon="copy-outline" label={t('nodeLogs.copy')} onPress={copy} disabled={!lines.length} size={chipH} testID="node-logs-copy" />
         <IconBtn icon={WEB ? 'download-outline' : 'share-outline'} label={exportLabel} onPress={exportLog} disabled={!lines.length} size={chipH} testID="node-logs-export" />
-        <IconBtn icon="refresh-outline" label="刷新" onPress={() => void reload({ forceSpinner: true })} size={chipH} testID="node-logs-refresh" />
+        <IconBtn icon="refresh-outline" label={t('nodeLogs.refresh')} onPress={() => void reload({ forceSpinner: true })} size={chipH} testID="node-logs-refresh" />
       </View>
     </View>
   );
@@ -579,13 +583,13 @@ function LogsViewer({
     if (phase === 'loading' && !lines.length) return (
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md }} testID="node-logs-loading">
         <ActivityIndicator color={colors.textMuted} />
-        <Text style={{ color: colors.textMuted, fontSize: type.small }}>正在读取节点日志…</Text>
+        <Text style={{ color: colors.textMuted, fontSize: type.small }}>{t('nodeLogs.loading')}</Text>
       </View>
     );
     if (phase === 'error') return (
       <View style={{ gap: spacing.sm, padding: spacing.md, alignItems: 'flex-start' }} testID="node-logs-error">
         <Text style={{ color: colors.failed, fontSize: type.small, lineHeight: 18 }}>{message}</Text>
-        <SmallBtn label="重试" onPress={() => void reload({ forceSpinner: true })} height={chipH} pointer={pointer} />
+        <SmallBtn label={t('nodeLogs.retry')} onPress={() => void reload({ forceSpinner: true })} height={chipH} pointer={pointer} />
       </View>
     );
     if (phase === 'ready' && !shown.length) return (
@@ -597,12 +601,12 @@ function LogsViewer({
   })();
 
   const olderSummary = source === 'local'
-    ? (meta.hasMore ? ' · 还有更早的日志' : '')
-    : (meta.matched > lines.length ? ` · 还有更早的 ${meta.matched - lines.length} 行` : '');
+    ? (meta.hasMore ? t('nodeLogs.olderMoreLocal') : '')
+    : (meta.matched > lines.length ? t('nodeLogs.olderMoreRemote', { count: meta.matched - lines.length }) : '');
 
   const offlineHint = source === 'local' && session.status === 'offline' ? (
     <Text style={{ color: colors.textMuted, fontSize: type.small }} testID="node-logs-offline-hint">
-      节点离线了，下面是它这台电脑上的日志
+      {t('nodeLogs.offlineHint')}
     </Text>
   ) : null;
 
@@ -627,7 +631,7 @@ function LogsViewer({
             </Text>
             {more ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
-                <SmallBtn label={loadingOlder ? '正在加载…' : '加载更早的'} onPress={() => void loadOlder()} disabled={loadingOlder} height={chipH} pointer={pointer} testID="node-logs-older" />
+                <SmallBtn label={loadingOlder ? t('nodeLogs.loadingOlder') : t('nodeLogs.loadOlder')} onPress={() => void loadOlder()} disabled={loadingOlder} height={chipH} pointer={pointer} testID="node-logs-older" />
                 {loadingOlder ? <ActivityIndicator size="small" color={colors.textMuted} /> : null}
               </View>
             ) : null}
@@ -636,8 +640,8 @@ function LogsViewer({
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 18 }}>
         <Text style={{ color: colors.textMuted, fontSize: type.caption }} testID="node-logs-footer">
-          {lines.length ? `${lines.length} 行${olderSummary}${!detailed && shown.length < lines.length ? ` · 简洁模式藏了 ${lines.length - shown.length} 行调试` : ''}` : ''}
-          {follow ? `${lines.length ? ' · ' : ''}${source === 'local' ? '实时跟随中' : `实时跟随中，每 ${LOGS_FOLLOW_MS / 1000} 秒刷新`}` : ''}
+          {lines.length ? `${t('nodeLogs.linesCount', { count: lines.length })}${olderSummary}${!detailed && shown.length < lines.length ? t('nodeLogs.conciseHiddenDebug', { count: lines.length - shown.length }) : ''}` : ''}
+          {follow ? `${lines.length ? ' · ' : ''}${source === 'local' ? t('nodeLogs.followingLocal') : t('nodeLogs.followingRemote', { seconds: LOGS_FOLLOW_MS / 1000 })}` : ''}
         </Text>
         {phase === 'loading' && lines.length ? <ActivityIndicator size="small" color={colors.textMuted} /> : null}
         {message && phase === 'ready' ? <Text style={{ color: colors.failed, fontSize: type.caption }}>{message}</Text> : null}
