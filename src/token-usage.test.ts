@@ -327,6 +327,9 @@ await (async () => {
         return {
           ok: true,
           network_id: 'net_A',
+          // The outer rows describe since_hours=24, even when both windows are present.
+          since_hours: 24,
+          nodes: [{ node_id: 'n_1', alias: 'alpha', input_tokens: 400_000, output_tokens: 100_000, cache_read_tokens: 20_000_000 }],
           windows: {
             h24: { nodes: [{ node_id: 'n_1', alias: 'alpha', input_tokens: 400_000, output_tokens: 100_000, cache_read_tokens: 20_000_000 }] },
             d7: { nodes: [{ node_id: 'n_1', alias: 'alpha', input_tokens: 2_000_000, output_tokens: 500_000, cache_read_tokens: 90_000_000 }] },

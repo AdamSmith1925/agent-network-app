@@ -14,6 +14,7 @@ import {
   parseNodeTokenUsageSeries,
   resolveContextReadingStatus,
   resolveVizActiveTab,
+  usageCurvePoints,
   shouldShowContextRing,
   type TokenUsageDailyPoint,
   type TokenUsageHourlyPoint,
@@ -366,7 +367,28 @@ const ck = (name: string, cond: boolean, detail?: unknown) => {
     && resolveVizActiveTab('30d', { hourly_24h: sampleH, daily_30d: sampleD }) === '30d'
     && resolveVizActiveTab('30d', { hourly_24h: sampleH, daily_30d: [] }) === '24h'
     && chartsSrc.includes('useState<TokenUsageVizTab | null>(null)')
-    && chartsSrc.includes('resolveVizActiveTab(preferredTab, series)'));
+    && cardSrc.includes('windowKey={windowKey}')
+    && chartsSrc.includes('resolveVizActiveTab(preferredTab, series, windowKey)'));
+
+  const series = {
+    hourly_24h: sampleH,
+    daily_30d: [9999, 20, 40, 120, 340, 175, 32, 90].map((value, i) => ({
+      ...sampleD[0], date: `2026-12-0${i + 1}`, input_tokens: value, output_tokens: 0, total_tokens: value,
+    })),
+  };
+  const week = usageCurvePoints(series, '7d');
+  const day = usageCurvePoints(series, '24h');
+  ck('weekly curve uses only the last seven days and recomputes its peak and geometry',
+    week.length === 7 && week[0].hour === '2026-12-02' && week[6].hour === '2026-12-08'
+    && buildHourlyAreaChart(week).maxTokens === 340 && buildHourlyAreaChart(day).maxTokens === 150
+    && buildHourlyAreaChart(week).linePath !== buildHourlyAreaChart(day).linePath
+    && series.daily_30d.length === 8 && resolveVizActiveTab(null, series, '7d') === '7d');
+  ck('weekly heatmap remains selectable and a missing daily series never displays the hourly curve',
+    resolveVizActiveTab('30d', series, '7d') === '30d'
+    && resolveVizActiveTab('7d', { ...series, hourly_24h: null }, '7d') === '7d'
+    && resolveVizActiveTab(null, { ...series, daily_30d: null }, '7d') === null
+    && usageCurvePoints({ ...series, daily_30d: [] }, '7d').length === 0
+    && usageCurvePoints(null, '7d').length === 0);
 }
 
 console.log(`${passed}/${total} passed`);

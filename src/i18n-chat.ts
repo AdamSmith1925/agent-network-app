@@ -867,6 +867,8 @@ export const chatTranslations = {
   'token.context.cacheExcluded': ['缓存命中 {value} · 不计入总计', 'Cache read {value} · excluded from total'],
   'token.context.close': ['关闭上下文与用量面板', 'Close context & usage panel'],
   'token.viz.tab24h': ['24h 曲线', '24h curve'],
+  'token.viz.tab7d': ['7d 曲线', '7d curve'],
+  'token.viz.dailyPeak': ['日峰值 {value}', 'Daily peak {value}'],
   'token.viz.tab30d': ['30d 热力', '30d heatmap'],
   'token.viz.tick24hAgo': ['24h前', '24h ago'],
   'token.viz.tick12hAgo': ['12h前', '12h ago'],

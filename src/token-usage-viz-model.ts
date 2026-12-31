@@ -16,6 +16,7 @@ import {
   type NodeTokenUsageSummary,
   type OpencodeUsageSnapshot,
   type TokenUsageWindow,
+  type TokenUsageWindowKey,
 } from './token-usage-model';
 
 export interface TokenUsageHourlyPoint {
@@ -503,23 +504,27 @@ export function heatmapCellColor(level: HeatmapLevel, mode: 'light' | 'dark'): s
   }
 }
 
-export type TokenUsageVizTab = '24h' | '30d';
+export type TokenUsageVizTab = TokenUsageWindowKey | '30d';
 
-/**
- * Pure active-tab derivation for `TokenUsageVizPanel`:
- * - Before the user manually picks a tab (`preferredTab === null`), always default to `'24h'`
- *   once data arrives (including after an initial `series === null` loading frame), falling back
- *   to `'30d'` only when `hourly_24h` is absent and `daily_30d` is present.
- * - Once the user explicitly chooses a tab, honor it whenever that series is available.
- */
+/** Match the chat context trend: the last seven daily buckets include today. */
+export function usageCurvePoints(
+  series: Pick<NodeTokenUsageSeries, 'hourly_24h' | 'daily_30d'> | null | undefined,
+  windowKey: TokenUsageWindowKey,
+) {
+  if (windowKey === '24h') return series?.hourly_24h ?? [];
+  return series?.daily_30d?.slice(-7).map(({ date, ...counts }) => ({ ...counts, hour: date })) ?? [];
+}
+
+/** Never fall back to hourly data for a weekly selection. */
 export function resolveVizActiveTab(
   preferredTab: TokenUsageVizTab | null,
-  series: NodeTokenUsageSeries | null | undefined,
-): TokenUsageVizTab {
+  series: Pick<NodeTokenUsageSeries, 'hourly_24h' | 'daily_30d'> | null | undefined,
+  windowKey: TokenUsageWindowKey = '24h',
+): TokenUsageVizTab | null {
   const has24h = (series?.hourly_24h?.length ?? 0) > 0;
   const has30d = (series?.daily_30d?.length ?? 0) > 0;
   if (preferredTab === '30d' && has30d) return '30d';
-  if (preferredTab === '24h' && has24h) return '24h';
+  if (windowKey === '7d') return has30d ? '7d' : null;
   if (has24h) return '24h';
   if (has30d) return '30d';
   return '24h';
