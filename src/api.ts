@@ -2872,7 +2872,8 @@ export const fetchNodeConfig = async (cfg: HubConfig, nodeId: string): Promise<N
     // model_effective 缺省 = unknown；modelVariant 只接 string/null，缺省或其它类型 = unknown。
     model_effective: typeof d.model_effective === 'string' ? d.model_effective : undefined,
     modelVariant: typeof d.modelVariant === 'string' || d.modelVariant === null ? d.modelVariant : undefined,
-    opencode_variant_config_capable: (d as any).opencode_variant_config_capable === true,
+    // A missing capability is unknown, not an explicit refusal from the node.
+    opencode_variant_config_capable: typeof d.opencode_variant_config_capable === 'boolean' ? d.opencode_variant_config_capable : undefined,
     agy_hot_model_capable: (d as any).agy_hot_model_capable === true,
     codex_login_capable: (d as any).codex_login_capable === true ? true : undefined,
     codex_login_state: (d as any).codex_login_state === 'logged_in' || (d as any).codex_login_state === 'expired' || (d as any).codex_login_state === 'needs_login'
@@ -2974,7 +2975,8 @@ export const fetchNodeConfig = async (cfg: HubConfig, nodeId: string): Promise<N
       const top = (d as { variant_capable?: unknown }).variant_capable;
       if (typeof top === 'boolean') return top;
       const snap = (d as { config_snapshot?: { opencode_variant_config_capable?: unknown } }).config_snapshot;
-      return snap?.opencode_variant_config_capable === true;
+      const capability = snap?.opencode_variant_config_capable;
+      return typeof capability === 'boolean' ? capability : undefined;
     })(),
     mcp_health: (d as any).mcp_health && typeof (d as any).mcp_health === 'object' && !Array.isArray((d as any).mcp_health)
       ? ((d as any).mcp_health as NodeMcpHealthSnapshot)
