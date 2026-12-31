@@ -86,13 +86,13 @@ await cancelScheduledTask(cfg, row.schedule_id);
 ck('cancel is soft-delete API verb', calls.at(-1)!.init.method === 'DELETE');
 // 表单 / 确认框在 ScheduleEditor.tsx,保存的 409 分支在 schedule-editor-model.ts(两个页面共用一个编辑器)。
 const screen = ['./ScheduledTasksScreen.tsx', './ScheduleEditor.tsx', './schedule-editor-model.ts'].map(f => readFileSync(new URL(f, import.meta.url), 'utf8')).join('\n');
-const viewModel = readFileSync(new URL('./scheduled-view-model.ts', import.meta.url), 'utf8');
+const i18nSchedules = readFileSync(new URL('./i18n-schedules.ts', import.meta.url), 'utf8');
 const editMerge = readFileSync(new URL('./schedule-edit-merge.ts', import.meta.url), 'utf8');
 ck('mobile detail shows the timezone and the form rejects empty weekly selection',
-  screen.includes('<Fact label="时区" value={row.timezone} />') && screen.includes("kind === 'weekly' && weekdays.length === 0"));
+  screen.includes("<Fact label={t('schedules.field.timezone')} value={row.timezone} />") && screen.includes("kind === 'weekly' && weekdays.length === 0"));
 ck('mobile form exposes catch-up and skip policies and the detail discloses the effective value',
   screen.includes("'catch_up_once'") && screen.includes("'skip'") && screen.includes('misfire_policy: misfirePolicy') &&
-  screen.includes('describeMisfire(row.misfire_policy)') && viewModel.includes('错过后补跑一次') && viewModel.includes('错过后跳过'));
+  screen.includes('describeMisfire(row.misfire_policy)') && i18nSchedules.includes('错过后补跑一次') && i18nSchedules.includes('错过后跳过'));
 ck('mobile detail edits only active or paused schedules and prefill every mutable field',
   screen.includes("setEditing(row); setShowForm(true)") && screen.includes("availableActions.includes('edit')") &&
   // 回填走 fillForm(fieldsOf(editing)):fieldsOf 覆盖每个可改字段(schedule-edit-merge.ts)。
@@ -106,8 +106,8 @@ ck('mobile edit uses full update API and resolves revision conflicts without dro
   screen.includes('planConflict(row, latest, input)') && !screen.includes('已刷新最新内容，请重新编辑'));
 ck('cancellation uses an in-app modal and only confirms through the explicit destructive action',
   screen.includes('setCancelCandidate(row)') && screen.includes('<CancelScheduleModal') &&
-  screen.includes('<ScheduleConfirm visible={!!value} title="取消计划？"') && screen.includes('<Modal transparent visible={visible} animationType="fade" onRequestClose={onClose}>') && screen.includes('if (row) void act(row, \'cancel\')') &&
-  screen.includes('onPress={onConfirm}') && screen.includes('取消计划'));
+  screen.includes("<ScheduleConfirm visible={!!value} title={t('schedules.cancel.confirmTitle')}") && screen.includes('<Modal transparent visible={visible} animationType="fade" onRequestClose={onClose}>') && screen.includes('if (row) void act(row, \'cancel\')') &&
+  screen.includes('onPress={onConfirm}') && screen.includes("t('schedules.action.cancelPlan')"));
 
 // ── RFC-036 节点外部计划 ────────────────────────────────────────────────
 
@@ -177,10 +177,10 @@ const screen2 = readFileSync(new URL('./ScheduledTasksScreen.tsx', import.meta.u
 ck('mobile screen gates edit actions on editable cron rows with a numeric revision',
   screen2.includes("sch.editable === true && sch.kind === 'cron' && typeof sch.revision === 'number'"));
 ck('mobile cron input pre-validates the five-field shape and never sends commands',
-  screen2.includes('looksLikeCron') && screen2.includes('分 时 日 月 周') && screen2.includes('绝不下发命令'));
-// 文案表在 scheduled-view-model.ts(节点页「定时任务」分区共用),屏幕从那里 import。
+  screen2.includes('looksLikeCron') && screen2.includes("t('schedules.cron.fieldLabel')") && screen2.includes("t('schedules.cron.hint')") && i18nSchedules.includes('分 时 日 月 周') && i18nSchedules.includes('绝不下发命令'));
+// 文案表在 i18n-schedules.ts(经 scheduled-view-model.ts 暴露 intentStatusLabel,节点页「定时任务」分区共用)。
 ck('mobile surfaces intent lifecycle wording for every terminal state',
-  screen2.includes('INTENT_STATUS_LABEL[') && ['待节点领取', '节点已领取', '已应用', '被节点拒绝', '已过期'].every(value => viewModel.includes(value)));
+  screen2.includes('intentStatusLabel(') && ['待节点领取', '节点已领取', '已应用', '被节点拒绝', '已过期'].every(value => i18nSchedules.includes(value)));
 
 // ── 在途意向筛选（selectOpenIntents 纯函数）────────────────────────────
 
@@ -213,7 +213,7 @@ ck('open: newest created_at wins per schedule; other schedules keyed separately'
 
 const screen3 = readFileSync(new URL('./ScheduledTasksScreen.tsx', import.meta.url), 'utf8');
 ck('mobile rows show in-flight intent and gate both actions while one is open',
-  screen3.includes('openIntents[`${node.node_id}:${sch.id}`]') && screen3.includes('意向在途') &&
+  screen3.includes('openIntents[`${node.node_id}:${sch.id}`]') && screen3.includes("t('schedules.external.intentInFlight'") &&
   screen3.split('disabled={busy || !!open}').length - 1 === 2);
 ck('mobile loads intents only for nodes with managed rows and swallows non-owner 403',
   screen3.includes("n.schedules.some(x => x.editable === true)") && screen3.includes('catch { return []; }'));

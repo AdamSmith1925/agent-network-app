@@ -163,7 +163,7 @@ const picker = strip(read('NodePicker.tsx'));
 const editor = strip(read('ScheduleEditor.tsx'));
 const form = editor.slice(editor.indexOf('export default function ScheduleEditor('), editor.indexOf('export function ScheduleModal('));
 ck('form: the chip wall is gone (no nodes.map in the form)', form.length > 0 && !/nodes\.map\(/.test(form) && !/nodeChoice/.test(screen));
-ck('form: 执行节点 is one NodePickerField row that opens the picker', /<Label text="执行节点"><NodePickerField node=\{chosen\} fallbackAlias=\{fallbackAlias\} onPress=\{\(\) => setPickerOpen\(true\)\} \/><\/Label>/.test(form));
+ck('form: 执行节点 is one NodePickerField row that opens the picker', /<Label text=\{t\('schedules\.field\.target_node_id'\)\}><NodePickerField node=\{chosen\} fallbackAlias=\{fallbackAlias\} onPress=\{\(\) => setPickerOpen\(true\)\} \/><\/Label>/.test(form));
 ck('form: picker gets the joined nodes, the selection, recents and pins', /<NodePickerSheet[\s\S]*?nodes=\{choices\.nodes\}[\s\S]*?hiddenOffline=\{choices\.hiddenOffline\}[\s\S]*?selectedId=\{target\}[\s\S]*?recents=\{recents\}[\s\S]*?pinned=\{pins\}/.test(form) && /const choices = useMemo\(\(\) => pickerChoices\(nodes, sessions\)/.test(form));
 ck('form: select ⇒ set target, remember as recent, close the sheet', /onSelect=\{n => \{ if \(!n\.assignable\) return; setTarget\(n\.node_id\); setRecents\(rememberScheduleTarget\(cfg, recents, n\.node_id\)\); setPickerOpen\(false\); \}\}/.test(form));
 ck('form: the picker only shows while the form does', /visible=\{visible && pickerOpen\}/.test(form));

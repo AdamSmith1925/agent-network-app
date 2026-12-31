@@ -22,6 +22,8 @@ import {
   subscribeAttachmentMetadata,
 } from './attachment-metadata';
 import { appFetch } from './app-fetch';
+import { useTranslation } from './i18n-react';
+import './i18n-schedules';
 import { runDisplay, runFailureText, runReplyAttachments, type RunAttachment } from './schedule-run-result';
 import { colors, radius, spacing, type as fontSize, weight } from './theme';
 
@@ -36,6 +38,7 @@ export default function ScheduleRunResult({ cfg, run, state, onRetry, onOpenChat
   onRetry: () => void;
   onOpenChat?: () => void;
 }) {
+  const { t } = useTranslation();
   const s = useMemo(makeStyles, []);
   const task = state?.task ?? null;
   const display = runDisplay(run, task);
@@ -84,18 +87,18 @@ export default function ScheduleRunResult({ cfg, run, state, onRetry, onOpenChat
   let body;
   if (!run.task_id) {
     // 跳过 / 派发失败:没有任务可读,只有原因。
-    body = <Text style={s.failure} selectable>{failure || '这次没有派发给节点'}</Text>;
+    body = <Text style={s.failure} selectable>{failure || t('schedules.runResult.notDispatched')}</Text>;
   } else if (!state || (state.loading && !task)) {
-    body = <View style={s.loadingRow}><ActivityIndicator size="small" color={colors.accent} /><Text style={s.muted}>正在读取执行结果…</Text></View>;
+    body = <View style={s.loadingRow}><ActivityIndicator size="small" color={colors.accent} /><Text style={s.muted}>{t('schedules.runResult.loading')}</Text></View>;
   } else if (state.error && !task) {
     body = (
       <View style={s.loadingRow}>
-        <Text style={s.failure}>读取失败:{state.error}</Text>
-        <Pressable onPress={onRetry} accessibilityRole="button" hitSlop={6}><Text style={s.link}>重试</Text></Pressable>
+        <Text style={s.failure}>{t('schedules.runResult.readFailed', { error: state.error })}</Text>
+        <Pressable onPress={onRetry} accessibilityRole="button" hitSlop={6}><Text style={s.link}>{t('schedules.common.retry')}</Text></Pressable>
       </View>
     );
   } else if (!task) {
-    body = <Text style={s.muted}>任务记录已不在 Hub 上(可能已被清理)</Text>;
+    body = <Text style={s.muted}>{t('schedules.runResult.taskGone')}</Text>;
   } else {
     body = (
       <>
@@ -108,7 +111,7 @@ export default function ScheduleRunResult({ cfg, run, state, onRetry, onOpenChat
         ) : attachments.length ? (
           <View style={s.reply}>{attachments.map(a => renderAttachment(a))}</View>
         ) : (
-          <Text style={s.muted}>{display.kind === 'failed' ? '节点没有回复内容' : display.kind === 'done' ? '节点回复为空' : '节点还没有回复'}</Text>
+          <Text style={s.muted}>{display.kind === 'failed' ? t('schedules.runResult.noReplyFailed') : display.kind === 'done' ? t('schedules.runResult.emptyReply') : t('schedules.runResult.pendingReply')}</Text>
         )}
       </>
     );
@@ -124,7 +127,7 @@ export default function ScheduleRunResult({ cfg, run, state, onRetry, onOpenChat
       return (
         <View key={key} style={s.attachmentImage}>
           <AuthedThumb fileId={a.key} name={a.name} mime={a.mime} serverUrl={cfg.serverUrl} token={cfg.token} onPress={localUri => openViewer(a.key, localUri)} />
-          <AttachmentFile fileId={a.key} name={a.name} mime={a.mime} serverUrl={cfg.serverUrl} token={cfg.token} label="下载原图" />
+          <AttachmentFile fileId={a.key} name={a.name} mime={a.mime} serverUrl={cfg.serverUrl} token={cfg.token} label={t('schedules.runResult.downloadOriginal')} />
         </View>
       );
     }
@@ -148,8 +151,8 @@ export default function ScheduleRunResult({ cfg, run, state, onRetry, onOpenChat
     <View style={s.root} testID={`schedule-run-result-${run.run_id}`}>
       {body}
       {onOpenChat && run.task_id ? (
-        <Pressable onPress={onOpenChat} accessibilityRole="button" accessibilityLabel="去会话" style={({ pressed }) => [s.chatButton, pressed && { opacity: 0.6 }]} testID="schedule-run-open-chat">
-          <Text style={s.chatButtonText}>去会话 ›</Text>
+        <Pressable onPress={onOpenChat} accessibilityRole="button" accessibilityLabel={t('schedules.runResult.openChat')} style={({ pressed }) => [s.chatButton, pressed && { opacity: 0.6 }]} testID="schedule-run-open-chat">
+          <Text style={s.chatButtonText}>{t('schedules.runResult.openChatLabel')}</Text>
         </Pressable>
       ) : null}
       <ImageViewer state={viewer} onClose={() => setViewer(null)} serverUrl={cfg.serverUrl} token={cfg.token} />

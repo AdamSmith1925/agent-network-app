@@ -1,6 +1,7 @@
 // #5428: 跨 Tab 状态保留、组织/定时 SWR 内存缓存（含切网/退后台清理）与机器定时 0 计划未上报节点折叠分组单测。
 // ck 风格自执行，由 scripts/run-tests.mjs 运行。
 import { readFileSync } from 'node:fs';
+import { setLanguagePreference } from './i18n';
 import { agentQueryScope, agentTabReturnScreen, rememberAgentPane } from './nav-chrome';
 import { clearWarmResumeState, recallAgentQuery, rememberAgentQuery } from './warm-resume-state';
 import {
@@ -116,6 +117,7 @@ const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8'
 
 // ── 3. 机器上的定时：0 计划 + 未上报节点收拢至默认折叠的次级分组 ──────────────────────────
 {
+  setLanguagePreference('zh');
   const silentNodes: HubNodeExternalSchedules[] = [
     { node_id: 'n_b', alias: '节点乙', observed_at: '2026-10-27T01:00:00Z', error: null, schedules: [] },
     { node_id: 'n_a', alias: '节点甲', observed_at: '2026-10-27T02:00:00Z', error: 'timeout', schedules: [] },
@@ -137,6 +139,7 @@ const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8'
     externalSilentNodeList(silentNodes, { nodeId: 'n_a', enabled: 'all' }).length === 0
     && externalSilentNodeList(silentNodes, { query: 'backup', enabled: 'all' }).length === 0
     && externalSilentNodeList(silentNodes, { enabled: 'enabled' }).length === 0);
+  setLanguagePreference('system');
 }
 
 // ── 4. 源码接线守卫 ──────────────────────────────────────────────────────────────────────────

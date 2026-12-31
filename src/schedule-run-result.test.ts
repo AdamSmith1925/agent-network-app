@@ -4,6 +4,7 @@ import { readFileSync as readRaw } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, sep } from 'node:path';
 import { fetchTaskDetail, type HubConfig, type HubScheduledRun } from './api';
+import { setLanguagePreference } from './i18n';
 import {
   formatRunDuration,
   runDisplay,
@@ -26,6 +27,8 @@ const run = (over: Partial<HubScheduledRun>): HubScheduledRun => ({
   run_id: 'srun_1', schedule_id: 'sched_1', scheduled_for: '2026-09-27T02:53:00.000Z', task_id: 'task_1',
   status: 'delivered', error_code: null, error_message: null, created_at: '2026-09-27 02:53:00', completed_at: null, ...over,
 });
+
+setLanguagePreference('zh');
 
 // ── 状态:run 行是权威终态;task 只把「已送达」细分出「执行中」 ─────────────
 eq('delivered, no task read yet → 已送达', runDisplay(run({})).label, '已送达');
@@ -124,8 +127,8 @@ ck('wiring: old run-status helper no longer drives the rows', !screen.includes('
 has('reply rendered through MarkdownMessage', result, '<MarkdownMessage>{reply}</MarkdownMessage>');
 has('reply attachments from the shared parser', result, 'runReplyAttachments(task, cfg.serverUrl)');
 has('image preview uses the chat viewer', result, '<ImageViewer state={viewer}');
-has('去会话 button', result, 'accessibilityLabel="去会话"');
-has('loading state', result, '正在读取执行结果');
+has('去会话 button', result, "accessibilityLabel={t('schedules.runResult.openChat')}");
+has('loading state', result, "t('schedules.runResult.loading')");
 has('read failure offers retry', result, 'onPress={onRetry}');
 ck('ui-text: result view takes Text from the wrapper, not react-native',
   result.includes("import { Text } from './ui-text'") && !/import \{[^}]*\bText\b[^}]*\} from 'react-native'/.test(result));
@@ -135,5 +138,15 @@ ck('app: both schedule mounts wire 去会话 into a focused chat',
   app.split("cfg={cfg} open={screen.open} onOpenChat={(alias, focusTaskId) => setScreen({ name: 'chat', alias, focusTaskId })} />").length - 1 === 2);
 ck('app: every workspace chat mount forwards focusTaskId', app.split('focusTaskId={screen.focusTaskId}').length - 1 === 3);
 has('chat hands the focused task to the shared go-to-message (pages back until found, #463)', chat, 'setFocusTarget(focusTaskId)');
+
+// ── English i18n verification ──────────────────────────────────────────
+setLanguagePreference('en');
+eq('en: replied → Completed', runDisplay(run({ status: 'replied' })).label, 'Completed');
+eq('en: delivered + running → Running', runDisplay(run({}), { status: 'running' }).label, 'Running');
+eq('en: queued', runDisplay(run({ status: 'queued' })).label, 'Queued · Node offline');
+eq('en: duration 3m12s', formatRunDuration(192_000), '3m 12s');
+eq('en: duration prefix', runDurationText(run({ status: 'replied', completed_at: '2026-09-27 02:54:00' })), 'Took 1m');
+eq('en: failure text', runFailureText(run({ status: 'skipped', error_code: 'previous_run_active' })), 'Previous run still active; skipped(previous_run_active)');
+setLanguagePreference('system');
 
 console.log(`schedule run result: ${passed} checks passed`);

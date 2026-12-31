@@ -30,10 +30,12 @@ import {
 } from './api';
 import { editIntentErrorText } from './ScheduledTasksScreen';
 import ScheduleEditor, { DeleteScheduleModal } from './ScheduleEditor';
+import { useTranslation } from './i18n-react';
+import './i18n-schedules';
 import { Ionicons } from './icons';
 import { afterEditorSaved, createEditorFor, editorPropsOf, nodeRowClick, type ScheduleEditorState } from './schedule-editor-model';
 import { runIsOpen } from './schedule-run-result';
-import { NODE_SCHEDULES_EMPTY, externalSchedulesForNode, hubSchedulesForNode, lastRunKey, nodeScheduleRows, type NodeScheduleRow, type ScheduleOpenRequest } from './node-schedules';
+import { externalSchedulesForNode, hubSchedulesForNode, lastRunKey, nodeScheduleRows, type NodeScheduleRow, type ScheduleOpenRequest } from './node-schedules';
 import type { StatusTone } from './scheduled-view-model';
 import { colors, onThemeChange, radius, spacing, type as typeScale, weight } from './theme';
 import { usePoll } from './usePoll';
@@ -71,6 +73,7 @@ export default function NodeSchedulesSection({ cfg, nodeId, editable, createSeq 
   /** ChatToolRail 保活隐藏时传 false，暂停后台轮询避免空转。 */
   isActive?: boolean;
 }) {
+  const { t } = useTranslation();
   const [, setThemeTick] = useState(0);
   useEffect(() => onThemeChange(() => setThemeTick(t => t + 1)), []);
   const swrKey = nodeId ? nodeSchedulesSwrKey(cfg, nodeId) : '';
@@ -252,7 +255,7 @@ export default function NodeSchedulesSection({ cfg, nodeId, editable, createSeq 
       setHub(prev => prev.filter(x => x.schedule_id !== row.scheduleId));
       setDeleteAsk(null);
     } catch (e) {
-      setActionError(`删除失败:${e instanceof Error ? e.message : String(e)}`);
+      setActionError(t('schedules.node.deleteFailed', { message: e instanceof Error ? e.message : String(e) }));
       setDeleteAsk(null);
     } finally {
       setDeleting(false);
@@ -278,7 +281,7 @@ export default function NodeSchedulesSection({ cfg, nodeId, editable, createSeq 
   if (!nodeId) {
     return (
       <View style={[s.card, s.padded]} testID="node-schedules-no-id">
-        <Text style={s.muted}>这个会话还没在服务器上登记，暂时不能挂定时任务。</Text>
+        <Text style={s.muted}>{t('schedules.node.noId')}</Text>
       </View>
     );
   }
@@ -286,7 +289,7 @@ export default function NodeSchedulesSection({ cfg, nodeId, editable, createSeq 
     return (
       <View style={[s.card, s.padded, s.inline]} testID="node-schedules-loading">
         <ActivityIndicator color={colors.textMuted} />
-        <Text style={s.muted}>正在读取这个节点的定时任务…</Text>
+        <Text style={s.muted}>{t('schedules.node.loading')}</Text>
         {editorView}
       </View>
     );
@@ -301,19 +304,19 @@ export default function NodeSchedulesSection({ cfg, nodeId, editable, createSeq 
         // 直接拼进了报错文案里(违反第一性原理②「说人话」)。改成和 CreateNodeWizardScreen 的 warnCard 同一套
         // 卡片样式(边框+圆角,不填满底色),文案也在 api.ts 里去掉了 path;重试按钮挪进卡片内,不再孤悬在外。
         <View style={s.errorCard} testID="node-schedules-error">
-          <Text style={s.errorText}>读取失败:{state.message}{state.stale ? '(下面是上一次的结果)' : ''}</Text>
+          <Text style={s.errorText}>{t('schedules.node.readFailed', { message: state.message, stale: state.stale ? t('schedules.node.staleSuffix') : '' })}</Text>
           <Pressable onPress={() => { setState({ kind: 'loading' }); void load(); }} hitSlop={8} accessibilityRole="button" testID="node-schedules-retry" style={s.retry}>
-            <Text style={s.retryText}>重试</Text>
+            <Text style={s.retryText}>{t('schedules.common.retry')}</Text>
           </Pressable>
         </View>
       ) : null}
       {actionError ? <Text style={s.error} testID="node-schedules-action-error">{actionError}</Text> : null}
       {failedFirstRead ? null : rows.length === 0 ? (
         <View style={[s.card, s.empty]} testID="node-schedules-empty">
-          <Text style={s.emptyTitle}>{NODE_SCHEDULES_EMPTY}</Text>
+          <Text style={s.emptyTitle}>{t('schedules.node.empty')}</Text>
           {openCreate && emptyCreate ? (
             <Pressable onPress={openCreate} accessibilityRole="button" testID="node-schedules-empty-create" style={s.primary}>
-              <Text style={s.primaryText}>新建</Text>
+              <Text style={s.primaryText}>{t('schedules.action.create')}</Text>
             </Pressable>
           ) : null}
         </View>
@@ -364,6 +367,7 @@ function ScheduleRow({ row, last, busy, onOpen, onToggle, onDelete, stopped = fa
   /** 已取消 / 已完成:开关永远是关且点不动,能删时就不画开关,只留垃圾桶。 */
   stopped?: boolean;
 }) {
+  const { t } = useTranslation();
   const id = row.key.replace(/[^A-Za-z0-9_-]/g, '_');
   return (
     <View style={[s.row, !last && s.rowDivider]} testID={`node-schedule-row-${id}`}>
@@ -371,8 +375,13 @@ function ScheduleRow({ row, last, busy, onOpen, onToggle, onDelete, stopped = fa
         onPress={onOpen}
         disabled={!onOpen}
         accessibilityRole={onOpen ? 'button' : undefined}
-        accessibilityLabel={`${row.sourceLabel},${row.name},${row.frequency}${row.last ? `,上次${row.last.label}` : ''}`}
-        accessibilityHint={onOpen ? (row.source === 'hub' ? '打开编辑器:改内容和频率、暂停、立即执行,看最近执行' : '在定时任务页查看这条机器上的定时') : undefined}
+        accessibilityLabel={t('schedules.node.rowA11y', {
+          source: row.sourceLabel,
+          name: row.name,
+          frequency: row.frequency,
+          last: row.last ? t('schedules.node.rowLastA11y', { label: row.last.label }) : '',
+        })}
+        accessibilityHint={onOpen ? (row.source === 'hub' ? t('schedules.node.hubOpenHint') : t('schedules.node.extOpenHint')) : undefined}
         testID={`node-schedule-open-${id}`}
         style={(state: { pressed: boolean; hovered?: boolean }) => [s.rowMain, onOpen && (state.hovered || state.pressed) && { backgroundColor: colors.rowHover }]}
       >
@@ -389,7 +398,7 @@ function ScheduleRow({ row, last, busy, onOpen, onToggle, onDelete, stopped = fa
               numberOfLines={1}
               testID={`node-schedule-last-${id}`}
             >
-              上次 {row.last.label}
+              {t('schedules.when.last', { value: row.last.label })}
             </Text>
           ) : null}
         </View>
@@ -401,7 +410,7 @@ function ScheduleRow({ row, last, busy, onOpen, onToggle, onDelete, stopped = fa
           disabled={busy}
           hitSlop={6}
           accessibilityRole="button"
-          accessibilityLabel={`删除 ${row.name}`}
+          accessibilityLabel={t('schedules.action.deleteA11y', { name: row.name })}
           testID={`node-schedule-delete-${id}`}
           style={(state: { pressed: boolean; hovered?: boolean }) => [s.deleteBtn, !stopped && s.deleteBtnBeforeToggle, (state.hovered || state.pressed) && { backgroundColor: colors.rowHover }]}
         >
@@ -410,7 +419,7 @@ function ScheduleRow({ row, last, busy, onOpen, onToggle, onDelete, stopped = fa
       ) : null}
       {onDelete && stopped ? null : <View style={s.toggleWrap} testID={`node-schedule-toggle-${id}`}>
         <AppSwitch
-          accessibilityLabel={row.toggle.value ? `暂停 ${row.name}` : `恢复 ${row.name}`}
+          accessibilityLabel={row.toggle.value ? t('schedules.action.pauseA11y', { name: row.name }) : t('schedules.action.resumeA11y', { name: row.name })}
           accessibilityHint={row.toggle.hint ?? undefined}
           value={row.toggle.value}
           disabled={row.toggle.disabled || busy}

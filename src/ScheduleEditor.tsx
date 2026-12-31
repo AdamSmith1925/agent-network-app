@@ -56,7 +56,7 @@ import { contentDirty, SCHEDULE_CONTENT_MAX } from './schedule-content-edit';
 import { runDisplay, runDurationText, runFailureText, runIsOpen } from './schedule-run-result';
 import { describeMisfire, describeSchedule, formatAbsolute, scheduleStatusMeta } from './scheduled-view-model';
 import type { StatusTone } from './scheduled-view-model';
-import { t } from './i18n';
+import { useTranslation } from './i18n-react';
 import './i18n-schedules';
 import { fieldsOf, mergeDraft, type ScheduleEditFields, type ScheduleEditKey } from './schedule-edit-merge';
 import { scheduleCopyDraft } from './schedule-copy';
@@ -70,7 +70,7 @@ import {
   type ScheduleSaveApi,
 } from './schedule-editor-model';
 
-const DAYS = ['日', '一', '二', '三', '四', '五', '六'];
+const WEEKDAY_INDICES = [0, 1, 2, 3, 4, 5, 6] as const;
 
 export const fmt = (value?: string | null) => {
   if (!value) return '—';
@@ -132,6 +132,7 @@ export default function ScheduleEditor({ cfg, nodes: nodesProp, visible, editing
   onSaved: () => void;
   manage?: ScheduleEditorManage;
 }) {
+  const { t } = useTranslation();
   const styles = useMemo(makeStyles, [visible]);
   const [name, setName] = useState(''); const [task, setTask] = useState('');
   const [watcherIds, setWatcherIds] = useState<string[]>([]);
@@ -336,21 +337,21 @@ export default function ScheduleEditor({ cfg, nodes: nodesProp, visible, editing
   const cannotSave = busy || !name.trim() || !task.trim() || !target || !timezone.trim() || invalidSchedule;
   const now = Date.now();
   return <>
-    <ScheduleModal visible={visible} onClose={requestClose} sheet testID="schedule-form" title={editing ? '编辑定时任务' : '新建定时任务'} primary={canEdit ? { label: '保存', disabled: cannotSave || !!conflict || acting, onPress: submit } : undefined}>
+    <ScheduleModal visible={visible} onClose={requestClose} sheet testID="schedule-form" title={editing ? t('schedules.editor.editTitle') : t('schedules.editor.createTitle')} primary={canEdit ? { label: t('schedules.content.save'), disabled: cannotSave || !!conflict || acting, onPress: submit } : undefined}>
       <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
         {managing && current ? (
           <View testID="schedule-editor-manage" style={styles.manage}>
             <View style={styles.manageHead}>
               <StatusPill label={scheduleStatusMeta(current.status).label} tone={scheduleStatusMeta(current.status).tone} testID="schedule-editor-status" />
-              {current.status === 'active' && current.next_run_at ? <Text style={styles.manageNext} numberOfLines={1}>下次 {formatAbsolute(current.next_run_at, now)}</Text> : null}
+              {current.status === 'active' && current.next_run_at ? <Text style={styles.manageNext} numberOfLines={1}>{t('schedules.when.next', { value: formatAbsolute(current.next_run_at, now) })}</Text> : null}
             </View>
             <View style={styles.actions}>
-              {actions.includes('run') && <Pressable testID="schedule-editor-run" disabled={acting || busy} style={[styles.primarySmall, (acting || busy) && styles.actionDisabled]} onPress={() => void act('run')}><Text style={styles.primaryText}>立即执行</Text></Pressable>}
-              {actions.includes('toggle') && <Pressable testID="schedule-editor-toggle" disabled={acting || busy} style={[styles.action, (acting || busy) && styles.actionDisabled]} onPress={() => void act('toggle')}><Text style={styles.actionText}>{current.status === 'active' ? '暂停' : '恢复'}</Text></Pressable>}
+              {actions.includes('run') && <Pressable testID="schedule-editor-run" disabled={acting || busy} style={[styles.primarySmall, (acting || busy) && styles.actionDisabled]} onPress={() => void act('run')}><Text style={styles.primaryText}>{t('schedules.action.runNow')}</Text></Pressable>}
+              {actions.includes('toggle') && <Pressable testID="schedule-editor-toggle" disabled={acting || busy} style={[styles.action, (acting || busy) && styles.actionDisabled]} onPress={() => void act('toggle')}><Text style={styles.actionText}>{current.status === 'active' ? t('schedules.action.pause') : t('schedules.action.resume')}</Text></Pressable>}
               {actions.includes('copy') && <Pressable testID="schedule-editor-copy" disabled={acting || busy} style={[styles.action, (acting || busy) && styles.actionDisabled]} onPress={() => guarded(() => manage!.onCopy(current))}><Text style={styles.actionText}>{t('schedules.copy.action')}</Text></Pressable>}
-              {actions.includes('cancel') && current.can_manage_watchers !== false && <Pressable testID="schedule-editor-cancel-plan" disabled={acting || busy} style={[styles.action, styles.danger, (acting || busy) && styles.actionDisabled]} onPress={() => setCancelAsk(true)}><Text style={styles.dangerText}>取消计划</Text></Pressable>}
+              {actions.includes('cancel') && current.can_manage_watchers !== false && <Pressable testID="schedule-editor-cancel-plan" disabled={acting || busy} style={[styles.action, styles.danger, (acting || busy) && styles.actionDisabled]} onPress={() => setCancelAsk(true)}><Text style={styles.dangerText}>{t('schedules.action.cancelPlan')}</Text></Pressable>}
             </View>
-            {!canEdit ? <Text style={styles.meta}>这条计划已结束，不能再改；可以复制后新建。</Text> : null}
+            {!canEdit ? <Text style={styles.meta}>{t('schedules.editor.lockedNotice')}</Text> : null}
           </View>
         ) : null}
         {error ? <Text testID="schedule-form-error" style={styles.error}>{error}</Text> : null}
@@ -374,15 +375,15 @@ export default function ScheduleEditor({ cfg, nodes: nodesProp, visible, editing
           </View>;
         })() : null}
         <View pointerEvents={canEdit ? 'auto' : 'none'} style={!canEdit && styles.formLocked}>
-        <Label text="名称"><TextInput style={styles.input} value={name} onChangeText={setName} placeholder="每日巡检" placeholderTextColor={colors.textMuted} /></Label>
+        <Label text={t('schedules.field.name')}><TextInput style={styles.input} value={name} onChangeText={setName} placeholder={t('schedules.editor.namePlaceholder')} placeholderTextColor={colors.textMuted} /></Label>
         {supportsWatchers ? (
           <View testID="schedule-watchers" style={styles.field}>
-            <Text style={styles.label}>关注人</Text>
-            <Text style={styles.meta}>{canManageWatchers ? '能看也能改这条计划，不能取消，也不能改关注人。' : '你是关注人，可以编辑这条计划。'}</Text>
+            <Text style={styles.label}>{t('schedules.editor.watchers')}</Text>
+            <Text style={styles.meta}>{canManageWatchers ? t('schedules.editor.watchersOwnerHint') : t('schedules.editor.watchersViewerHint')}</Text>
             <View style={styles.watcherField}>
               {watcherIds.length === 0 ? (
-                <Pressable testID="schedule-watchers-field" accessibilityRole="button" accessibilityLabel="添加关注人" disabled={!canManageWatchers} onPress={() => setWatchersOpen(true)} style={styles.watcherOpen}>
-                  <Text style={styles.watcherPlaceholder}>{canManageWatchers ? '添加关注人' : '还没有关注人'}</Text>
+                <Pressable testID="schedule-watchers-field" accessibilityRole="button" accessibilityLabel={t('schedules.editor.addWatchers')} disabled={!canManageWatchers} onPress={() => setWatchersOpen(true)} style={styles.watcherOpen}>
+                  <Text style={styles.watcherPlaceholder}>{canManageWatchers ? t('schedules.editor.addWatchers') : t('schedules.editor.noWatchers')}</Text>
                 </Pressable>
               ) : (
                 <View style={styles.watcherChips}>
@@ -395,7 +396,7 @@ export default function ScheduleEditor({ cfg, nodes: nodesProp, visible, editing
                         <AliasAvatar alias={label} size={22} />
                         <Text style={styles.watcherChipText} numberOfLines={1}>{label}</Text>
                         {canManageWatchers ? (
-                          <Pressable testID={`schedule-watcher-remove-${id}`} accessibilityLabel={`移除 ${label}`} hitSlop={8} onPress={() => setWatcherIds(ids => ids.filter(x => x !== id))}>
+                          <Pressable testID={`schedule-watcher-remove-${id}`} accessibilityLabel={t('schedules.editor.removeWatcherA11y', { label })} hitSlop={8} onPress={() => setWatcherIds(ids => ids.filter(x => x !== id))}>
                             <Ionicons name="close" size={14} color={colors.textMuted} />
                           </Pressable>
                         ) : null}
@@ -405,15 +406,15 @@ export default function ScheduleEditor({ cfg, nodes: nodesProp, visible, editing
                 </View>
               )}
               {canManageWatchers ? (
-                <Pressable testID="schedule-watchers-manage" accessibilityRole="button" accessibilityLabel="管理关注人" hitSlop={8} onPress={() => setWatchersOpen(true)}>
+                <Pressable testID="schedule-watchers-manage" accessibilityRole="button" accessibilityLabel={t('schedules.editor.manageWatchersA11y')} hitSlop={8} onPress={() => setWatchersOpen(true)}>
                   <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
                 </Pressable>
               ) : null}
             </View>
-            {canManageWatchers && people.length === 0 ? <Text style={styles.meta}>没有可选的人类账户</Text> : null}
+            {canManageWatchers && people.length === 0 ? <Text style={styles.meta}>{t('schedules.editor.noHumanAccounts')}</Text> : null}
           </View>
         ) : null}
-        <Label text="执行节点"><NodePickerField node={chosen} fallbackAlias={fallbackAlias} onPress={() => setPickerOpen(true)} /></Label>
+        <Label text={t('schedules.field.target_node_id')}><NodePickerField node={chosen} fallbackAlias={fallbackAlias} onPress={() => setPickerOpen(true)} /></Label>
         {/* 任务内容:⤢ 全屏 + 🎤,和任务描述同一个编辑器(TaskDescriptionEditor);节点收到的是原文,不放图片、不走富文本。
             表单一打开就是编辑框(原来就是输入框),桌面全屏从「左右」起。 */}
         <View style={styles.field}>
@@ -435,10 +436,18 @@ export default function ScheduleEditor({ cfg, nodes: nodesProp, visible, editing
             testID="schedule-form-task"
           />
         </View>
-        <Label text="优先级"><View style={styles.segment}>{(['high','normal','low'] as const).map((value) => <Pressable key={value} onPress={() => setPriority(value)} style={[styles.segmentItem, priority === value && styles.segmentActive]}><Text style={priority === value ? styles.segmentTextActive : styles.segmentText}>{value === 'high' ? '高' : value === 'low' ? '低' : '普通'}</Text></Pressable>)}</View></Label>
-        <Label text="类型"><View style={styles.segment}>{(['once','interval','daily','weekly'] as const).map((x, i) => <Pressable key={x} onPress={() => setKind(x)} style={[styles.segmentItem, kind === x && styles.segmentActive]}><Text style={kind === x ? styles.segmentTextActive : styles.segmentText}>{['单次','间隔','每天','每周'][i]}</Text></Pressable>)}</View></Label>
-        <Label text="错过执行"><View style={styles.segment}>{(['catch_up_once','skip'] as const).map((policy) => <Pressable key={policy} onPress={() => setMisfirePolicy(policy)} style={[styles.segmentItem, misfirePolicy === policy && styles.segmentActive]}><Text style={misfirePolicy === policy ? styles.segmentTextActive : styles.segmentText}>{policy === 'catch_up_once' ? '补跑一次' : '跳过本次'}</Text></Pressable>)}</View><Text style={styles.meta}>{misfirePolicy === 'catch_up_once' ? '适合新闻抓取；恢复后最多补跑一次' : '错过后等待下一周期'}</Text></Label>
-        {kind === 'once' && <Label text="执行时间（本地时间）">
+        <Label text={t('schedules.field.priority')}><View style={styles.segment}>{(['high','normal','low'] as const).map((value) => <Pressable key={value} onPress={() => setPriority(value)} style={[styles.segmentItem, priority === value && styles.segmentActive]}><Text style={priority === value ? styles.segmentTextActive : styles.segmentText}>{t(`schedules.priority.${value}`)}</Text></Pressable>)}</View></Label>
+        <Label text={t('schedules.editor.kind')}><View style={styles.segment}>{(['once','interval','daily','weekly'] as const).map((x) => {
+          const kindLabels = {
+            once: t('schedules.editor.kindOnce'),
+            interval: t('schedules.editor.kindInterval'),
+            daily: t('schedules.editor.kindDaily'),
+            weekly: t('schedules.editor.kindWeekly'),
+          };
+          return <Pressable key={x} onPress={() => setKind(x)} style={[styles.segmentItem, kind === x && styles.segmentActive]}><Text style={kind === x ? styles.segmentTextActive : styles.segmentText}>{kindLabels[x]}</Text></Pressable>;
+        })}</View></Label>
+        <Label text={t('schedules.field.misfire_policy')}><View style={styles.segment}>{(['catch_up_once','skip'] as const).map((policy) => <Pressable key={policy} onPress={() => setMisfirePolicy(policy)} style={[styles.segmentItem, misfirePolicy === policy && styles.segmentActive]}><Text style={misfirePolicy === policy ? styles.segmentTextActive : styles.segmentText}>{policy === 'catch_up_once' ? t('schedules.editor.misfireCatchUp') : t('schedules.editor.misfireSkip')}</Text></Pressable>)}</View><Text style={styles.meta}>{misfirePolicy === 'catch_up_once' ? t('schedules.editor.misfireCatchUpDesc') : t('schedules.editor.misfireSkipDesc')}</Text></Label>
+        {kind === 'once' && <Label text={t('schedules.editor.runAtLabel')}>
           <TaskDuePicker
             value={schedulePickerValue(when)}
             onChange={v => { setWhen(v); setAdjustedFrom(null); }}
@@ -447,24 +456,32 @@ export default function ScheduleEditor({ cfg, nodes: nodesProp, visible, editing
             pointer={pointerUi()}
             sheet={!pointerUi()}
             idBase="schedule-form-run-at"
-            fieldLabel="执行时间"
-            placeholder="选择日期和时间"
+            fieldLabel={t('schedules.editor.runAtField')}
+            placeholder={t('schedules.editor.runAtPlaceholder')}
           />
           {timeHint ? <Text testID="schedule-form-time-hint" style={styles.timeHint}>{timeHint}</Text> : null}
         </Label>}
-        <Label text="时区（IANA）"><TextInput style={styles.input} autoCapitalize="none" value={timezone} onChangeText={setTimezone} placeholder="Asia/Shanghai" placeholderTextColor={colors.textMuted} /></Label>
-        {kind === 'interval' && <Label text="固定间隔"><TextInput style={styles.input} keyboardType="number-pad" value={every} onChangeText={setEvery} /><View style={[styles.segment, { marginTop: spacing.sm }]}>{(['seconds','minutes','hours','days'] as const).map((value, index) => <Pressable key={value} onPress={() => setUnit(value)} style={[styles.segmentItem, unit === value && styles.segmentActive]}><Text style={unit === value ? styles.segmentTextActive : styles.segmentText}>{['秒','分钟','小时','天'][index]}</Text></Pressable>)}</View></Label>}
+        <Label text={t('schedules.editor.timezoneLabel')}><TextInput style={styles.input} autoCapitalize="none" value={timezone} onChangeText={setTimezone} placeholder="Asia/Shanghai" placeholderTextColor={colors.textMuted} /></Label>
+        {kind === 'interval' && <Label text={t('schedules.editor.intervalLabel')}><TextInput style={styles.input} keyboardType="number-pad" value={every} onChangeText={setEvery} /><View style={[styles.segment, { marginTop: spacing.sm }]}>{(['seconds','minutes','hours','days'] as const).map((value) => {
+          const unitLabels = {
+            seconds: t('schedules.editor.unitSeconds'),
+            minutes: t('schedules.editor.unitMinutes'),
+            hours: t('schedules.editor.unitHours'),
+            days: t('schedules.editor.unitDays'),
+          };
+          return <Pressable key={value} onPress={() => setUnit(value)} style={[styles.segmentItem, unit === value && styles.segmentActive]}><Text style={unit === value ? styles.segmentTextActive : styles.segmentText}>{unitLabels[value]}</Text></Pressable>;
+        })}</View></Label>}
         {/* #1962（admin 2026-10-21:「就别让手输入」）—— 每天/每周的时间也换成选择器。
             单次那一处是 #990（TaskDuePicker）；这里只要时分，接口的 clock 仍是 "HH:mm"。 */}
-        {(kind === 'daily' || kind === 'weekly') && <Label text="时间"><ScheduleClockPicker value={clock} onChange={setClock} idBase="schedule-form-clock" sheet={!pointerUi()} /></Label>}
-        {kind === 'weekly' && <View style={styles.weekdays}>{DAYS.map((d, i) => <Pressable key={d} onPress={() => setWeekdays(v => v.includes(i) ? v.filter(x => x !== i) : [...v, i].sort())} style={[styles.day, weekdays.includes(i) && styles.dayActive]}><Text style={weekdays.includes(i) ? styles.dayTextActive : styles.segmentText}>{d}</Text></Pressable>)}</View>}
+        {(kind === 'daily' || kind === 'weekly') && <Label text={t('schedules.editor.timeLabel')}><ScheduleClockPicker value={clock} onChange={setClock} idBase="schedule-form-clock" sheet={!pointerUi()} /></Label>}
+        {kind === 'weekly' && <View style={styles.weekdays}>{WEEKDAY_INDICES.map((i) => <Pressable key={i} onPress={() => setWeekdays(v => v.includes(i) ? v.filter(x => x !== i) : [...v, i].sort())} style={[styles.day, weekdays.includes(i) && styles.dayActive]}><Text style={weekdays.includes(i) ? styles.dayTextActive : styles.segmentText}>{t(`schedules.weekday.${i}`)}</Text></Pressable>)}</View>}
         </View>
         {managing ? (
           <View testID="schedule-editor-runs">
-            <Text style={styles.sectionLabel}>最近执行</Text>
+            <Text style={styles.sectionLabel}>{t('schedules.editor.recentRuns')}</Text>
             {!recent ? <ActivityIndicator color={colors.accent} style={{ alignSelf: 'flex-start' }} />
               : recent.error ? <Text style={styles.error}>{recent.error}</Text>
-              : recent.runs.length === 0 ? <Text style={styles.muted}>还没有执行记录</Text>
+              : recent.runs.length === 0 ? <Text style={styles.muted}>{t('schedules.detail.noRuns')}</Text>
               : <View style={styles.runs}>{recent.runs.map((run, i) => {
                 const runTask = run.task_id ? recent.tasks[run.task_id] ?? null : null;
                 const meta = runDisplay(run, runTask);
@@ -488,8 +505,8 @@ export default function ScheduleEditor({ cfg, nodes: nodesProp, visible, editing
           networkId={cfg.networkId}
           mode="participants"
           kinds={['user']}
-          title="选择关注人"
-          hint={n => n ? `已选 ${n} 人` : '能看也能改，不能取消或改关注人'}
+          title={t('schedules.editor.selectWatchersTitle')}
+          hint={n => n ? t('schedules.editor.selectedWatchersCount', { count: n }) : t('schedules.editor.selectWatchersHint')}
           people={people}
           selected={watcherIds.map(id => ({ kind: 'user' as const, id }))}
           onClose={() => setWatchersOpen(false)}
@@ -509,10 +526,10 @@ export default function ScheduleEditor({ cfg, nodes: nodesProp, visible, editing
     </ScheduleModal>
     <ScheduleConfirm
       visible={visible && !!discardThen}
-      title="放弃未保存的修改？"
-      message="关闭后，这次对计划的修改不会保存。"
-      backLabel="继续编辑"
-      confirmLabel="放弃修改"
+      title={t('schedules.discard.title')}
+      message={t('schedules.discard.message')}
+      backLabel={t('schedules.conflict.keepEditing')}
+      confirmLabel={t('schedules.content.discard')}
       testID="schedule-discard-confirm"
       onClose={() => setDiscardThen(null)}
       onConfirm={() => { const then = discardThen; setDiscardThen(null); then?.(); }}
@@ -533,7 +550,7 @@ export default function ScheduleEditor({ cfg, nodes: nodesProp, visible, editing
  * 两种手机外壳的顶栏都是「取消 · 标题 · 保存」(iOS 导航栏的形状)。
  * testID 各形态相同:`${testID}` 是面板,`-header` / `-title` / `-cancel` / `-save` 各是那一格。
  */
-export function ScheduleModal({ visible, onClose, testID = 'schedule-modal', title, primary, cancelLabel = '取消', sheet = false, compact = false, children }: {
+export function ScheduleModal({ visible, onClose, testID = 'schedule-modal', title, primary, cancelLabel, sheet = false, compact = false, children }: {
   visible: boolean;
   onClose: () => void;
   testID?: string;
@@ -547,6 +564,8 @@ export function ScheduleModal({ visible, onClose, testID = 'schedule-modal', tit
   compact?: boolean;
   children: ReactNode;
 }) {
+  const { t } = useTranslation();
+  const resolvedCancelLabel = cancelLabel ?? t('schedules.common.cancel');
   const s = useMemo(makeStyles, [visible]);
   // Android edge-to-edge:Modal 画到状态栏 / 挖孔底下,根 View 按安全区垫(modal-safe-area.ts,#387 同一张表)。
   const safe = useModalSafePadding('pageSheet');
@@ -554,7 +573,7 @@ export function ScheduleModal({ visible, onClose, testID = 'schedule-modal', tit
   const sheetSafe = useModalSafePadding('fullScreen');
   const { width, height } = useWindowDimensions();
   const phoneHeader = (
-    <View testID={`${testID}-header`} style={s.modalHeader}><Pressable testID={`${testID}-cancel`} onPress={onClose} style={s.headerSide}><Text style={s.link}>{primary ? cancelLabel : '关闭'}</Text></Pressable><Text testID={`${testID}-title`} style={s.modalTitle} numberOfLines={1}>{title}</Text>{primary ? <Pressable testID={`${testID}-save`} disabled={primary.disabled} onPress={primary.onPress} style={[s.headerSide, s.headerSideEnd]}><Text style={[s.link, primary.disabled && s.linkDisabled]}>{primary.label}</Text></Pressable> : <View style={s.headerSide} />}</View>
+    <View testID={`${testID}-header`} style={s.modalHeader}><Pressable testID={`${testID}-cancel`} onPress={onClose} style={s.headerSide}><Text style={s.link}>{primary ? resolvedCancelLabel : t('schedules.common.close')}</Text></Pressable><Text testID={`${testID}-title`} style={s.modalTitle} numberOfLines={1}>{title}</Text>{primary ? <Pressable testID={`${testID}-save`} disabled={primary.disabled} onPress={primary.onPress} style={[s.headerSide, s.headerSideEnd]}><Text style={[s.link, primary.disabled && s.linkDisabled]}>{primary.label}</Text></Pressable> : <View style={s.headerSide} />}</View>
   );
   if (pointerUi()) {
     const size = compact
@@ -562,18 +581,18 @@ export function ScheduleModal({ visible, onClose, testID = 'schedule-modal', tit
       : scheduleDialogSize(width, height);
     return <Modal transparent visible={visible} animationType="fade" onRequestClose={onClose}>
       <View style={[s.dialogOverlay, withBasePadding(safe, spacing.lg)]}>
-        <Pressable testID={`${testID}-backdrop`} accessibilityLabel="关闭" focusable={false} onPress={onClose} style={[StyleSheet.absoluteFill, s.dialogBackdrop]} />
+        <Pressable testID={`${testID}-backdrop`} accessibilityLabel={t('schedules.common.close')} focusable={false} onPress={onClose} style={[StyleSheet.absoluteFill, s.dialogBackdrop]} />
         <View testID={testID} style={[s.dialogPanel, size]}>
           <View testID={`${testID}-header`} style={s.dialogHeader}>
             <Text testID={`${testID}-title`} style={s.dialogTitle} numberOfLines={1}>{title}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel={`关闭${title}`} testID={`${testID}-close`} hitSlop={8} onPress={onClose} style={({ hovered }: any) => [s.dialogClose, hovered && s.dialogBtnHover]}>
+            <Pressable accessibilityRole="button" accessibilityLabel={t('schedules.common.closeNamed', { title })} testID={`${testID}-close`} hitSlop={8} onPress={onClose} style={({ hovered }: any) => [s.dialogClose, hovered && s.dialogBtnHover]}>
               <Ionicons name="close" size={18} color={colors.textMuted} />
             </Pressable>
           </View>
           {children}
           {!compact || primary ? <View testID={`${testID}-footer`} style={s.dialogFooter}>
             <Pressable accessibilityRole="button" testID={`${testID}-cancel`} onPress={onClose} style={({ hovered }: any) => [s.dialogBtn, hovered && s.dialogBtnHover]}>
-              <Text style={s.dialogBtnText}>{primary ? cancelLabel : '关闭'}</Text>
+              <Text style={s.dialogBtnText}>{primary ? resolvedCancelLabel : t('schedules.common.close')}</Text>
             </Pressable>
             {primary ? (
               <Pressable accessibilityRole="button" testID={`${testID}-save`} disabled={primary.disabled} onPress={primary.onPress} style={[s.dialogBtn, s.dialogPrimary, primary.disabled && s.actionDisabled]}>
@@ -588,7 +607,7 @@ export function ScheduleModal({ visible, onClose, testID = 'schedule-modal', tit
   if (sheet) {
     return <Modal transparent visible={visible} animationType="slide" onRequestClose={onClose}>
       <View style={s.sheetOverlay}>
-        <Pressable testID={`${testID}-backdrop`} accessibilityLabel="关闭" focusable={false} onPress={onClose} style={[StyleSheet.absoluteFill, s.dialogBackdrop]} />
+        <Pressable testID={`${testID}-backdrop`} accessibilityLabel={t('schedules.common.close')} focusable={false} onPress={onClose} style={[StyleSheet.absoluteFill, s.dialogBackdrop]} />
         {/* 面板顶边 = 状态栏下沿 + 一小截(spacing.xs,露出后面的页面、看得出是 sheet);顶栏离状态栏
             ≤ 8(layout-sweep (b),和其它整屏弹窗一致)。把手叠在顶栏上方不占高度。 */}
         <View testID={testID} style={[s.sheetPanel, { marginTop: sheetSafe.paddingTop + spacing.xs, paddingBottom: sheetSafe.paddingBottom, paddingLeft: sheetSafe.paddingLeft, paddingRight: sheetSafe.paddingRight }]}>
@@ -650,7 +669,8 @@ export function CancelScheduleModal({ value, busy, onClose, onConfirm }: {
   onClose: () => void;
   onConfirm: () => void;
 }) {
-  return <ScheduleConfirm visible={!!value} title="取消计划？" message={value?.name} backLabel="返回" confirmLabel="取消计划" busy={busy} testID="schedule-cancel-confirm" onClose={onClose} onConfirm={onConfirm} />;
+  const { t } = useTranslation();
+  return <ScheduleConfirm visible={!!value} title={t('schedules.cancel.confirmTitle')} message={value?.name} backLabel={t('schedules.common.back')} confirmLabel={t('schedules.action.cancelPlan')} busy={busy} testID="schedule-cancel-confirm" onClose={onClose} onConfirm={onConfirm} />;
 }
 
 /** 删除计划(真删,admin 11-11)。还在跑的先取消再删,所以文案同时说「停止」和「删除」。 */
@@ -660,8 +680,11 @@ export function DeleteScheduleModal({ value, busy, onClose, onConfirm }: {
   onClose: () => void;
   onConfirm: () => void;
 }) {
-  const message = value ? `「${value.name}」${value.running ? '会先停止,再' : ''}连同执行记录一起删除,删除后无法恢复。已经派出去的任务不受影响。` : undefined;
-  return <ScheduleConfirm visible={!!value} title="删除计划？" message={message} backLabel="返回" confirmLabel="删除" busy={busy} testID="schedule-delete-confirm" onClose={onClose} onConfirm={onConfirm} />;
+  const { t } = useTranslation();
+  const message = value
+    ? t(value.running ? 'schedules.delete.confirmMessageRunning' : 'schedules.delete.confirmMessage', { name: value.name })
+    : undefined;
+  return <ScheduleConfirm visible={!!value} title={t('schedules.delete.confirmTitle')} message={message} backLabel={t('schedules.common.back')} confirmLabel={t('schedules.common.delete')} busy={busy} testID="schedule-delete-confirm" onClose={onClose} onConfirm={onConfirm} />;
 }
 
 /** 编辑器 + 定时任务页共用的样式(定时任务页的 makeStyles 在它上面再加列表 / 详情自己的)。按主题现取颜色。 */
