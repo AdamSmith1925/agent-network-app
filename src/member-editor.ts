@@ -9,6 +9,7 @@ import {
   type AgentAccess, type AgentGrant, type AgentGroup, type GrantSelection, type HubAgentGroup, type MemberRole, type PickableAgent,
 } from './user-admin';
 import { taskGrantsChanged, taskGrantsPayload, type ProjectGrantSelection, type TaskAccess } from './task-access';
+import { memberDisplayNameChanged, validateMemberDisplayName } from './member-display-name';
 
 /** 选择器的页签:全部 / 按机器 / 按类型 / 分组(Hub 的 Agent 分组;旧 Hub 没有分组接口时不出这一格)。 */
 export type PickerTab = 'none' | 'host' | 'runtime' | 'groups';
@@ -32,9 +33,12 @@ export type MemberDraft = {
   canEditAccess: boolean;
   /** 任务权限(Hub 支持 task-grants 时才有)。 */
   tasks?: { before: { mode: TaskAccess; selection: ProjectGrantSelection }; mode: TaskAccess; selection: ProjectGrantSelection };
+  /** 成员昵称(Hub #4746:独立请求，严禁与 role 混改)。 */
+  displayName?: { before: string | null | undefined; after: string; canEdit: boolean };
 };
 
 export type SaveRequest =
+  | { kind: 'displayName'; body: { display_name: string | null } }
   | { kind: 'role'; body: { role: MemberRole } }
   | { kind: 'tasks'; body: { task_access: TaskAccess; project_grants: Array<{ project_id: string; can_edit: boolean }> } }
   | { kind: 'grants'; body: { agent_access: AgentAccess; grants: Array<{ node_id?: string; alias?: string; can_message: boolean }>; group_grants?: Array<{ group_id: string; can_message: boolean }> } };
@@ -49,12 +53,17 @@ export function accessEditableFor(d: Pick<MemberDraft, 'canEditAccess' | 'nextRo
  * 没有改动 ⇒ 空数组(「保存」不可点)。
  */
 export function memberSaveRequests(d: MemberDraft): SaveRequest[] {
+  if (d.displayName?.canEdit && !validateMemberDisplayName(d.displayName.after).ok) return [];
   const before = selectionFromGrants(d.original);
   const plan = memberSavePlan({
     role: d.role, nextRole: d.nextRole, mode: d.mode, nextMode: d.nextMode, before, after: d.selection,
     ...(d.groups ? { beforeGroups: d.groups.before, afterGroups: d.groups.after } : {}),
   });
   const out: SaveRequest[] = [];
+  if (d.displayName?.canEdit && memberDisplayNameChanged(d.displayName.before, d.displayName.after)) {
+    const checked = validateMemberDisplayName(d.displayName.after);
+    if (checked.ok) out.push({ kind: 'displayName', body: { display_name: checked.value } });
+  }
   if (plan.role) out.push({ kind: 'role', body: { role: d.nextRole } });
   if (accessEditableFor(d) && d.tasks && tasksChanged(d.tasks, d.nextRole)) {
     out.push({ kind: 'tasks', body: taskGrantsPayload(d.tasks.mode, d.tasks.selection, d.nextRole) });

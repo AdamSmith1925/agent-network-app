@@ -62,6 +62,7 @@ import { subscribeGroupChat } from './group-chat-bus';
 import { localizedChatHeader as formatChatHeader } from './i18n-chat-time';
 import GroupAvatar from './GroupAvatar';
 import { subscribeHumanDm, subscribeMemberPresence } from './human-dm-bus';
+import { subscribeMemberDisplayName } from './member-display-name';
 import { isAgentOnline } from './chat-actions';
 import { fetchStatus, fetchUserMessages, takeStatusPrefetch, type HubConfig, type Session,
   ackAgentMessages,
@@ -412,6 +413,9 @@ export default function AgentsScreen({
   }, [cfg.serverUrl, cfg.profileId, cfg.username, cfg.token, orgNetworkId, preview]);
   usePoll(loadOrg, 60000, [loadOrg]);
   useEffect(() => subscribeHumanDm(() => { void loadPeople(); }), [loadPeople]);
+  useEffect(() => subscribeMemberDisplayName(ev => {
+    if (ev.serverUrl === cfg.serverUrl && ev.networkId === cfg.networkId) void loadPeople();
+  }), [cfg.serverUrl, cfg.networkId, loadPeople]);
   // 群消息 / 已读的实时变化:Hub 在事件里带了我的未读数,就地改那一行;列表里没有这个群(新入群)→ 整表重拉。
   useEffect(() => subscribeGroupChat(ev => {
     if (!ev) { void loadPeople(); return; }

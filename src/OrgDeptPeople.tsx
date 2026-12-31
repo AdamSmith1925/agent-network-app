@@ -10,7 +10,8 @@ import { colors, radius, spacing, type as typeScale, weight } from './theme';
 import type { HubConfig } from './api';
 import { fetchOrg } from './org-api';
 import { fetchNetworkMembers } from './user-admin-api';
-import type { NetworkMember } from './user-admin';
+import type { AuthMe, NetworkMember } from './user-admin';
+import { subscribeMemberDisplayName } from './member-display-name';
 import type { DeptKey, OrgData } from './org-model';
 import { isOrgAllFocus } from './agent-org-model';
 import { OrgDesktopPanel } from './OrgChart';
@@ -52,20 +53,23 @@ export function OrgDeptPeopleToolbar(p: { canManage?: boolean; onOpenAccounts?: 
   );
 }
 
-export default function OrgDeptPeople(p: { cfg: HubConfig; networkId: string; networkName: string; deptId: DeptKey; onSelect: (id: DeptKey) => void; canManage?: boolean; onOpenAccounts?: () => void }) {
+export default function OrgDeptPeople(p: { cfg: HubConfig; me?: AuthMe | null; networkId: string; networkName: string; deptId: DeptKey; onSelect: (id: DeptKey) => void; canManage?: boolean; phone?: boolean; onOpenAccounts?: () => void }) {
   useTranslation();
   const [org, setOrg] = useState<OrgData | null | undefined>(undefined);
   const [members, setMembers] = useState<NetworkMember[] | null | undefined>(undefined);
-  const reloadOrg = useCallback(() => { void fetchOrg(p.cfg, p.networkId).then(setOrg).catch(() => setOrg(null)); }, [p.cfg, p.networkId]);
-  useEffect(() => {
-    reloadOrg();
+  const reloadAll = useCallback(() => {
+    void fetchOrg(p.cfg, p.networkId).then(setOrg).catch(() => setOrg(null));
     void fetchNetworkMembers(p.cfg, p.networkId).then(setMembers).catch(() => setMembers(null));
-  }, [p.cfg, p.networkId, reloadOrg]);
+  }, [p.cfg, p.networkId]);
+  useEffect(() => { reloadAll(); }, [reloadAll]);
+  useEffect(() => subscribeMemberDisplayName(ev => {
+    if (ev.serverUrl === p.cfg.serverUrl && ev.networkId === p.networkId) reloadAll();
+  }), [p.cfg.serverUrl, p.networkId, reloadAll]);
   const toolbar = <OrgDeptPeopleToolbar canManage={p.canManage === true} onOpenAccounts={p.onOpenAccounts} />;
-  if (org === undefined || members === undefined) return <View style={{ flex: 1, minHeight: 0 }}>{toolbar}<View testID="org-dept-people-loading" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.md, padding: spacing.xl }}><ActivityIndicator size="large" color={colors.accent} /><Text style={{ color: colors.textMuted, fontSize: typeScale.small }}>{t('agentOrg.people.loading')}</Text></View></View>;
-  if (!org || !members) return <View style={{ flex: 1, minHeight: 0 }}>{toolbar}<Note testID="org-dept-people-unavailable" text={t('agentOrg.people.unavailable')} /></View>;
+  if (org === undefined || members === undefined) return <View style={p.phone ? undefined : { flex: 1, minHeight: 0 }}>{toolbar}<View testID="org-dept-people-loading" style={{ flex: p.phone ? undefined : 1, alignItems: 'center', justifyContent: 'center', gap: spacing.md, padding: spacing.xl }}><ActivityIndicator size="large" color={colors.accent} /><Text style={{ color: colors.textMuted, fontSize: typeScale.small }}>{t('agentOrg.people.loading')}</Text></View></View>;
+  if (!org || !members) return <View style={p.phone ? undefined : { flex: 1, minHeight: 0 }}>{toolbar}<Note testID="org-dept-people-unavailable" text={t('agentOrg.people.unavailable')} /></View>;
   const resolvedDeptId: DeptKey = isOrgAllFocus(p.deptId) ? null : p.deptId;
-  return <View style={{ flex: 1, minHeight: 0 }}>{toolbar}<View style={{ flex: 1, minHeight: 0 }}><OrgDesktopPanel cfg={p.cfg} networkId={p.networkId} networkName={p.networkName} org={org} people={members} onChanged={reloadOrg} embed={{ selected: resolvedDeptId, onSelect: p.onSelect }} /></View></View>;
+  return <View style={p.phone ? undefined : { flex: 1, minHeight: 0 }}>{toolbar}<View style={p.phone ? undefined : { flex: 1, minHeight: 0 }}><OrgDesktopPanel cfg={p.cfg} me={p.me} networkId={p.networkId} networkName={p.networkName} org={org} people={members} onChanged={reloadAll} embed={{ selected: resolvedDeptId, onSelect: p.onSelect, phone: p.phone }} /></View></View>;
 }
 
 function Note(p: { text: string; testID: string }) {

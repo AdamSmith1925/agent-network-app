@@ -2,7 +2,7 @@
 // 占满右侧(不要会话侧栏)。内容就是设置里那一页(OrgAccessPage:部门与 Agent / 成员与权限),
 // 身份(/api/auth/me)自己读一次,权限判断与设置页同一套(canManageUsers)。
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Ionicons } from './icons';
 import NodeDetailScreen from './NodeDetailScreen';
 import type { ScheduleOpenRequest } from './node-schedules';
@@ -14,8 +14,10 @@ import type { HubConfig } from './api';
 import AgentOrgScreen from './AgentOrgScreen';
 import UserManagementPanel from './UserManagementPanel';
 import OrgDeptPeople from './OrgDeptPeople';
+import type { SettingsHeaderOverride } from './settings-model';
 import { fetchAuthMe } from './user-admin-api';
 import { canManageUsers, currentNetworkRow, pickDefaultNetworkId, type AuthMe } from './user-admin';
+import { subscribeMemberDisplayName } from './member-display-name';
 import { mobileGlowActive } from './glow-mode';
 import { pointerUi } from './pointer-ui';
 import { canOpenOrgWorkspaceWindow, openOrgWorkspaceWindow } from './org-workspace-window';
@@ -40,11 +42,21 @@ function OrgScope({ cfg, phone = false, onOpenStudio, onOpenScheduled, onOpenAge
   const scrollPhoneTop = () => { phoneScroll.current?.scrollTo({ y: 0, animated: false }); };
   useEffect(() => {
     let alive = true;
-    void fetchAuthMe(cfg).then(me => {
+    void fetchAuthMe(cfg, cfg.networkId).then(me => {
       if (alive) setIdentity({ session, me });
     }).catch(() => { if (alive) setIdentity(null); });
     return () => { alive = false; };
   }, [cfg, session]);
+  useEffect(() => {
+    let alive = true;
+    return subscribeMemberDisplayName(ev => {
+      if (ev.serverUrl !== cfg.serverUrl) return;
+      if (authMe?.user?.user_id && ev.userId !== authMe.user.user_id) return;
+      void fetchAuthMe(cfg, networkId ?? cfg.networkId).then(me => {
+        if (alive) setIdentity({ session, me });
+      }).catch(() => {});
+    });
+  }, [cfg, session, networkId, authMe?.user?.user_id]);
   const canManage = canManageUsers(authMe, networkId);
   const openChat = onOpenAgentChat ? (alias: string) => onOpenAgentChat({ alias, networkId }) : undefined;
   const scope = `${cfg.serverUrl}|${authMe?.user?.user_id ?? ''}|${networkId ?? ''}`;
@@ -64,10 +76,12 @@ function OrgScope({ cfg, phone = false, onOpenStudio, onOpenScheduled, onOpenAge
       {/* 管理员 2026-11-15「做的更好一下」:左边整条侧栏(标题「组织」+「成员与权限」+ 部门树),右边内容;不再套标题行和页签。 */}
       <View style={[styles.root, openAlias ? styles.hidden : null, mobileGlowActive() && { backgroundColor: 'transparent' }]}>
         {phone ? (
-          // 手机底栏「组织」(管理员 2026-11-16):单列,整页滚;成员与权限仍在「设置 → 组织与权限」。
+          // 手机底栏「组织」:单列,整页滚;与桌面端对齐，挂载「账号与权限」人类成员入口卡片及部门「Agent / 成员」页签。
           <ScrollView ref={phoneScroll} testID="org-workspace-phone" style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: spacing.md }} keyboardShouldPersistTaps="handled">
             {/* 和「任务」「定时任务」一样:左上一个大标题,卡片里不再重复「组织管理」。 */}
             <AgentOrgScreen cfg={cfg} networkId={networkId} networkName={networkDisplayName} phone canManageStructure={canManage} onOpenAgent={setOpenAlias} onOpenChat={openChat} onScrollTop={scrollPhoneTop} title={t('nav.org')}
+              renderMembers={canManage ? onBack => <PhoneOrgMembersView key={scope} cfg={cfg} me={authMe} networkId={networkId} onChangePassword={onChangePassword} onBack={onBack} scrollTop={scrollPhoneTop} /> : undefined}
+              renderPeople={canManage && networkId ? (deptId, onSelect, onOpenAccounts) => <OrgDeptPeople key={scope} cfg={cfg} me={authMe} networkId={networkId} networkName={networkName} deptId={deptId} onSelect={onSelect} canManage={canManage} phone onOpenAccounts={canManage ? onOpenAccounts : undefined} /> : undefined}
               phoneHeader={
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                   <Text testID="org-workspace-phone-title" style={styles.phoneTitle} accessibilityRole="header">{t('nav.org')}</Text>
@@ -86,7 +100,7 @@ function OrgScope({ cfg, phone = false, onOpenStudio, onOpenScheduled, onOpenAge
           title={t('nav.org')}
           onPopOut={handlePopOut}
           renderMembers={canManage ? () => <UserManagementPanel key={scope} cfg={cfg} me={authMe} networkId={networkId} hideOrg onChangePassword={onChangePassword} /> : undefined}
-          renderPeople={canManage && networkId ? (deptId, onSelect, onOpenAccounts) => <OrgDeptPeople key={scope} cfg={cfg} networkId={networkId} networkName={networkName} deptId={deptId} onSelect={onSelect} canManage={canManage} onOpenAccounts={canManage ? onOpenAccounts : undefined} /> : undefined} />
+          renderPeople={canManage && networkId ? (deptId, onSelect, onOpenAccounts) => <OrgDeptPeople key={scope} cfg={cfg} me={authMe} networkId={networkId} networkName={networkName} deptId={deptId} onSelect={onSelect} canManage={canManage} onOpenAccounts={canManage ? onOpenAccounts : undefined} /> : undefined} />
         )}
       </View>
       {openAlias ? (
@@ -121,6 +135,91 @@ const makeStyles = () => StyleSheet.create({
   root: { flex: 1, minHeight: 0, backgroundColor: colors.bg },
   openStudio: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 44, paddingHorizontal: spacing.lg },
   phoneTitle: { color: colors.text, fontSize: fontSize.heading, fontWeight: weight.strong, paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.md },
+  phoneMembersBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 48, paddingHorizontal: spacing.sm, paddingTop: spacing.xs, paddingBottom: spacing.xs, gap: spacing.xs },
+  phoneMembersBack: { flexDirection: 'row', alignItems: 'center', gap: 2, minHeight: 44, paddingHorizontal: spacing.xs },
+  phoneMembersTitle: { flex: 1, textAlign: 'center', color: colors.text, fontSize: fontSize.body, fontWeight: weight.strong },
+  phoneMembersAction: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, minHeight: 44, minWidth: 52, paddingHorizontal: spacing.sm },
+  phoneMembersActionText: { color: colors.accent, fontSize: fontSize.body, fontWeight: weight.medium },
 });
+
+function PhoneOrgMembersView({
+  cfg,
+  me,
+  networkId,
+  onChangePassword,
+  onBack,
+  scrollTop,
+}: {
+  cfg: HubConfig;
+  me: AuthMe | null;
+  networkId: string | undefined;
+  onChangePassword?: () => void;
+  onBack?: () => void;
+  scrollTop: () => void;
+}) {
+  useTranslation();
+  const [detail, setDetail] = useState<'userMember' | 'userGroup' | null>(null);
+  const [headerOverride, setHeaderOverride] = useState<SettingsHeaderOverride | null>(null);
+  useEffect(() => { scrollTop(); }, [detail, scrollTop]);
+  const handleBack = () => {
+    if (headerOverride?.onBack) { headerOverride.onBack(); return; }
+    if (detail) { setDetail(null); return; }
+    onBack?.();
+  };
+  const backLabel = headerOverride?.onBack
+    ? t('agentOrg.memberAccounts')
+    : detail
+      ? t('agentOrg.memberAccounts')
+      : t('agentOrg.backToOrg');
+  const title = headerOverride?.title ?? (detail === 'userMember' ? t('users.member') : detail === 'userGroup' ? t('users.agentGroups') : t('agentOrg.memberAccounts'));
+  const action = headerOverride?.action;
+  return (
+    <View testID="org-phone-members-view">
+      <View style={styles.phoneMembersBar} testID="org-phone-members-bar">
+        <Pressable
+          testID="org-phone-members-back"
+          accessibilityRole="button"
+          accessibilityLabel={backLabel}
+          onPress={handleBack}
+          hitSlop={6}
+          style={({ pressed }) => [styles.phoneMembersBack, pressed && { opacity: 0.65 }]}
+        >
+          <Ionicons name="chevron-back" size={18} color={colors.accent} />
+          <Text numberOfLines={1} style={styles.crumbBackText}>{backLabel}</Text>
+        </Pressable>
+        <Text numberOfLines={1} style={styles.phoneMembersTitle} accessibilityRole="header">{title}</Text>
+        {action ? (
+          <Pressable
+            testID={action.testID}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !!(action.disabled || action.busy), busy: !!action.busy }}
+            disabled={!!(action.disabled || action.busy)}
+            onPress={action.onPress}
+            style={({ pressed }) => [styles.phoneMembersAction, (action.disabled || action.busy) && { opacity: 0.45 }, pressed && { opacity: 0.7 }]}
+          >
+            {action.busy ? <ActivityIndicator size="small" color={colors.accent} /> : null}
+            <Text style={styles.phoneMembersActionText}>{action.label}</Text>
+          </Pressable>
+        ) : <View style={{ minWidth: 52 }} />}
+      </View>
+      <UserManagementPanel
+        cfg={cfg}
+        me={me}
+        networkId={networkId}
+        hideOrg
+        onChangePassword={onChangePassword}
+        phone={{
+          memberOpen: detail === 'userMember',
+          groupOpen: detail === 'userGroup',
+          openMember: () => setDetail('userMember'),
+          openGroup: () => setDetail('userGroup'),
+          closeMember: () => setDetail(null),
+          setHeader: setHeaderOverride,
+          scrollTop,
+        }}
+      />
+    </View>
+  );
+}
 let styles = makeStyles();
 onThemeChange(() => { styles = makeStyles(); });

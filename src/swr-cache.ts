@@ -161,6 +161,18 @@ export function peekOrg(profileId: string | undefined, networkId: string, scope?
   return snap && snap.scope === scope ? snap.data : null;
 }
 
+/** 成员昵称/组织变更后失效内存缓存，防止切页时闪回旧快照。 */
+export function invalidateOrgMemory(profileId: string | undefined, networkId?: string): void {
+  if (networkId) {
+    orgMemory.delete(orgKey(profileId, networkId));
+    return;
+  }
+  const prefix = `${profileId ?? ''}|`;
+  for (const key of [...orgMemory.keys()]) {
+    if (key.startsWith(prefix)) orgMemory.delete(key);
+  }
+}
+
 export async function recallOrg(profileId: string | undefined, networkId: string, scope?: string): Promise<unknown | null> {
   const mem = peekOrg(profileId, networkId, scope);
   if (mem) return mem;

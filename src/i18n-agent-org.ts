@@ -118,6 +118,7 @@ export const agentOrgTranslations = {
   'agentOrg.showcase.nav': ['架构图', 'Org chart'],
   'agentOrg.phone.chartTitle': ['架构图', 'Org chart'],
   'agentOrg.phone.chartSub': ['{departments} 个部门 · {agents} 名数字员工 · {running} 人在线', '{departments} departments · {agents} employees · {running} online'],
+  'agentOrg.phone.membersSub': ['人类成员 · 昵称与访问权限', 'Human members · nicknames & access'],
   'agentOrg.phone.deptSub': ['{count} 名数字员工 · {running} 人在线', '{count} employees · {running} online'],
   'agentOrg.phone.deptSubIdle': ['{count} 名数字员工', '{count} employees'],
   'agentOrg.phone.deptEmpty': ['还没有 Agent', 'No agents yet'],
