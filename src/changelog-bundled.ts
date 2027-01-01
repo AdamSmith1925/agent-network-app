@@ -5,6 +5,10 @@
 export const BUNDLED_RELEASE_BODY: string = [
   "ANet 桌面版有 macOS（Apple Silicon）与 Windows（x64）安装包；Ubuntu 24.04 在提供安装包的版本里才会出现。",
   "",
+  "What's new in 0.2.848:",
+  "- **跨 Hub 联邦入口层级提升（#2651）**：将「跨 Hub 联邦」从二级「设置 → 服务器」移出，提升至外层「设置 → 功能」（排在「文件中转」下方）与桌面设置搜索/账号页，仅对具备管理权限的管理员显示；桌面端服务器侧栏仍保留一键直达入口。",
+  "- **Cross-Hub Federation top-level Settings entry (#2651)**: Promoted Cross-Hub Federation out of the nested Settings → Server subpage into top-level Settings → Features (right below File Relay) and desktop Settings search/Account for admins, while keeping the one-click Server sidebar entry on desktop.",
+  "",
   "What's new in 0.2.847:",
   "- **节点详情权限（#7039 / #2583）**：桌面端用双栏展示权限，手机端重新安排首屏内容，并提高浅色和深色模式下的文字对比度。",
   "- **Node permissions (#7039 / #2583)**: Node details now show permissions in two columns on desktop. On phones, the first screen has been reorganized. Text has higher contrast in both light and dark themes.",
@@ -3721,6 +3725,7 @@ export const BUNDLED_RELEASE_BODY: string = [
 
 /** Release date (published_at) per version, as far as it was known when this file was generated. */
 export const BUNDLED_RELEASE_DATES: Record<string, string> = {
+  "0.2.847": "2027-01-01T06:36:05Z",
   "0.2.846": "2027-01-01T05:11:51Z",
   "0.2.845": "2027-01-01T03:19:10Z",
   "0.2.844": "2027-01-01T02:20:25Z",
