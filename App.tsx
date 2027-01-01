@@ -42,6 +42,20 @@ import { groupNameFor, rememberGroupName } from './src/group-chat-bus';
 import type { Human } from './src/human-dm';
 import { reconcileNetworkId, validateNewUser } from './src/user-admin';
 import './src/i18n-users';
+import './src/i18n-auth-oauth';
+import { openExternal } from './src/open-external';
+import {
+  buildOAuthStartUrl,
+  classifyAccountAuthError,
+  consumeAuthCodeFromWindowLocation,
+  consumeOAuthPendingHub,
+  DEFAULT_LEGACY_PROVIDERS,
+  exchangeAuthCode,
+  fetchAuthProviders,
+  isPendingApprovalResponse,
+  rememberOAuthPendingHub,
+  type AuthProvidersInfo,
+} from './src/auth-providers-api';
 import { loginFailureCopy, normalizeServerUrl, showPhoneLoopbackHint, type LoginFailureKind } from './src/login-flow';
 import { hydrateHubAvatars, initLocalAvatars } from './src/lib/avatars';
 import { hydrateNodeRoles, isHostSupervisorAlias, nodeRolesVersion, subscribeNodeRoles } from './src/daemon-node';
@@ -2672,7 +2686,64 @@ export function LoginScreen({ onLogin, initialProfile, onCancelReauth, onCancelA
   // 重新验证某个账号时不给注册入口。
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [displayName, setDisplayName] = useState('');
-  const registering = mode === 'register' && !initialProfile;
+  const [authProviders, setAuthProviders] = useState<AuthProvidersInfo>(DEFAULT_LEGACY_PROVIDERS);
+  const [approvalNotice, setApprovalNotice] = useState('');
+  const [exchangingOAuth, setExchangingOAuth] = useState(false);
+  const registering = mode === 'register' && !initialProfile && authProviders.registration_mode !== 'closed';
+  useEffect(() => {
+    const norm = normalizeServerUrl(serverUrl);
+    if (!norm.ok) { setAuthProviders(DEFAULT_LEGACY_PROVIDERS); return; }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => {
+      void fetchAuthProviders(norm.url, { signal: ctrl.signal }).then(info => {
+        if (ctrl.signal.aborted) return;
+        setAuthProviders(info);
+        if (info.registration_mode === 'closed') setMode('login');
+      });
+    }, 220);
+    return () => { clearTimeout(timer); ctrl.abort(); };
+  }, [serverUrl]);
+  const oauthErrorMessage = (code: string | null) => {
+    if (code === 'account_pending_approval') return t('authOauth.accountPendingApproval');
+    if (code === 'account_disabled') return t('authOauth.accountDisabled');
+    if (code === 'registration_policy_changed') return t('authOauth.errPolicyChanged');
+    if (code === 'invalid_or_expired_auth_code') return t('authOauth.errCodeExpired');
+    if (code === 'registration_closed') return t('authOauth.registrationClosed');
+    return t('authOauth.errOauthFailed');
+  };
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const { authCode, oauthError } = consumeAuthCodeFromWindowLocation();
+    if (oauthError) {
+      setError(oauthErrorMessage(classifyAccountAuthError(oauthError) ?? oauthError));
+      return;
+    }
+    if (!authCode) return;
+    const pendingHub = consumeOAuthPendingHub();
+    const norm = pendingHub ? { ok: true as const, url: pendingHub } : normalizeServerUrl(serverUrl);
+    if (!norm.ok) { setError(t('authOauth.errCodeExpired')); return; }
+    setExchangingOAuth(true);
+    setBusy(true);
+    void exchangeAuthCode(norm.url, authCode).then(async res => {
+      if (!res.ok) { setError(oauthErrorMessage(res.code)); return; }
+      const cfg: HubConfig = { serverUrl: norm.url, token: res.token, ...(res.username ? { username: res.username } : {}), ...(res.networkId ? { networkId: res.networkId } : {}) };
+      if (!cfg.networkId) cfg.networkId = await fetchNetworkId(cfg);
+      await onLogin(cfg);
+    }).catch(() => setError(t('authOauth.errOauthFailed')))
+      .finally(() => { setExchangingOAuth(false); setBusy(false); });
+  }, []);
+  const startOAuth = (provider: 'github' | 'feishu') => {
+    const norm = normalizeServerUrl(serverUrl);
+    if (!norm.ok) { setFailKind('bad-url'); return; }
+    const path = provider === 'github' ? authProviders.github.authorize_path : authProviders.feishu.authorize_path;
+    const redirectUri = Platform.OS === 'web' && typeof window !== 'undefined'
+      ? `${window.location.origin}${window.location.pathname || '/'}`
+      : `${norm.url}/login`;
+    rememberOAuthPendingHub(norm.url);
+    const startUrl = buildOAuthStartUrl(norm.url, path, redirectUri, '/');
+    if (Platform.OS === 'web' && typeof window !== 'undefined') window.location.assign(startUrl);
+    else void openExternal(startUrl).catch(() => setError(t('authOauth.errOauthFailed')));
+  };
   const entryStyles = useMemo(makeEntryStyles, []);
   const loginStyles = useMemo(makeLoginStyles, []);
   const simple = !!initialProfile || !!onCancelAdd;
@@ -2693,7 +2764,7 @@ export function LoginScreen({ onLogin, initialProfile, onCancelReauth, onCancelA
   const passwordInput = useRef<TextInput>(null);
   const ready = !!serverUrl.trim() && !!username.trim() && !!password && !busy;
   const failure = failKind && loginFailureCopy(failKind, en, failRetryAfterMs);
-  const resetFailure = () => { setFailKind(null); setFailDetail(''); setFailRetryAfterMs(undefined); setError(''); };
+  const resetFailure = () => { setFailKind(null); setFailDetail(''); setFailRetryAfterMs(undefined); setError(''); setApprovalNotice(''); };
 
   const submit = async () => {
     if (!ready) return;
@@ -2707,12 +2778,21 @@ export function LoginScreen({ onLogin, initialProfile, onCancelReauth, onCancelA
       setBusy(true);
       try {
         const created = await registerHubAccount(norm.url, { username: username.trim(), password, client_label: clientLabel, ...(displayName.trim() ? { display_name: displayName.trim() } : {}) });
+        if (isPendingApprovalResponse(created)) {
+          setApprovalNotice(t('authOauth.registerPendingApproval'));
+          setMode('login');
+          setPassword('');
+          setBusy(false);
+          return;
+        }
         if (!created.token) throw new Error('register ok but no token in response');
         const cfg: HubConfig = { serverUrl: norm.url, token: created.token, username: username.trim() };
         cfg.networkId = await fetchNetworkId(cfg);
         await onLogin(cfg);
       } catch (registerError) {
-        setError(`${t('login.registerFailed')}: ${registerError instanceof Error ? registerError.message : String(registerError)}`);
+        const msg = registerError instanceof Error ? registerError.message : String(registerError);
+        const mapped = classifyAccountAuthError(msg);
+        setError(mapped ? oauthErrorMessage(mapped) : `${t('login.registerFailed')}: ${msg}`);
       }
       setBusy(false);
       return;
@@ -2728,9 +2808,14 @@ export function LoginScreen({ onLogin, initialProfile, onCancelReauth, onCancelA
         setError(`无法保存登录状态：${saveError instanceof Error ? saveError.message : String(saveError)}`);
       }
     } else {
-      setFailKind(result.kind);
-      setFailDetail(result.error);
-      setFailRetryAfterMs(result.retryAfterMs);
+      const accountErr = classifyAccountAuthError(result.error);
+      if (accountErr === 'account_pending_approval' || accountErr === 'account_disabled') {
+        setError(oauthErrorMessage(accountErr));
+      } else {
+        setFailKind(result.kind);
+        setFailDetail(result.error);
+        setFailRetryAfterMs(result.retryAfterMs);
+      }
     }
     setBusy(false);
   };
@@ -2892,6 +2977,15 @@ export function LoginScreen({ onLogin, initialProfile, onCancelReauth, onCancelA
         </View>
       {/* 每种失败分开渲染:testID=login-error-<kind>(结构可断言·不耦合文案);
           文案=发生了什么+下一步做什么;服务器原始信息作小字辅助不当主文案。 */}
+      {approvalNotice ? (
+        <View testID="login-approval-notice" style={loginStyles.noticeBox} accessibilityRole="alert">
+          <Ionicons name="checkmark-circle-outline" size={18} color={colors.running} />
+          <Text style={loginStyles.noticeText}>{approvalNotice}</Text>
+        </View>
+      ) : null}
+      {registering && authProviders.registration_mode === 'approval' ? (
+        <Text testID="login-approval-hint" style={loginStyles.guideText}>{t('authOauth.approvalHint')}</Text>
+      ) : null}
       {failKind && failure ? (
         <View testID={`login-error-${failKind}`} style={loginStyles.errorBox} accessibilityRole="alert">
           <Ionicons name="alert-circle-outline" size={18} color={colors.failed} />
@@ -2916,22 +3010,53 @@ export function LoginScreen({ onLogin, initialProfile, onCancelReauth, onCancelA
         {busy ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }} testID="login-busy">
             <ActivityIndicator color={colors.onAccent} />
-            <Text style={entryStyles.primaryText}>{en ? 'Connecting…' : '正在连接…'}</Text>
+            <Text style={entryStyles.primaryText}>{exchangingOAuth ? t('authOauth.exchanging') : (en ? 'Connecting…' : '正在连接…')}</Text>
           </View>
         ) : (
           <Text style={[entryStyles.primaryText, !ready && entryStyles.primaryTextDisabled]}>{registering ? t('login.registerSubmit') : en ? 'Sign in' : '登录工作区'}</Text>
         )}
       </Pressable>
+      {!initialProfile && !registering && (authProviders.github.enabled || authProviders.feishu.enabled) ? (
+        <View style={loginStyles.oauthSection} testID="login-oauth-providers">
+          <Text style={loginStyles.oauthDivider}>{t('authOauth.orContinueWith')}</Text>
+          {authProviders.github.enabled ? (
+            <Pressable
+              testID="login-oauth-github"
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() => startOAuth('github')}
+              style={({ pressed }) => [entryStyles.secondary, pressed && entryStyles.pressed]}
+            >
+              <Text style={entryStyles.secondaryText}>{t('authOauth.githubLogin')}</Text>
+            </Pressable>
+          ) : null}
+          {authProviders.feishu.enabled ? (
+            <Pressable
+              testID="login-oauth-feishu"
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() => startOAuth('feishu')}
+              style={({ pressed }) => [entryStyles.secondary, pressed && entryStyles.pressed]}
+            >
+              <Text style={entryStyles.secondaryText}>{t(authProviders.feishu.domain === 'lark' ? 'authOauth.larkLogin' : 'authOauth.feishuLogin')}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
       {!initialProfile ? (
-        <Pressable
-          disabled={busy}
-          style={{ alignSelf: 'center', justifyContent: 'center', minHeight: 28 }}
-          accessibilityRole="button"
-          onPress={() => { setMode(registering ? 'login' : 'register'); resetFailure(); }}
-          testID="login-mode-toggle"
-        >
-          <Text style={entryStyles.link}>{registering ? t('login.haveAccount') : t('login.noAccount')}</Text>
-        </Pressable>
+        authProviders.registration_mode === 'closed' ? (
+          <Text testID="login-registration-closed" style={[loginStyles.guideText, { textAlign: 'center' }]}>{t('authOauth.registrationClosed')}</Text>
+        ) : (
+          <Pressable
+            disabled={busy}
+            style={{ alignSelf: 'center', justifyContent: 'center', minHeight: 28 }}
+            accessibilityRole="button"
+            onPress={() => { setMode(registering ? 'login' : 'register'); resetFailure(); }}
+            testID="login-mode-toggle"
+          >
+            <Text style={entryStyles.link}>{registering ? t('login.haveAccount') : t('login.noAccount')}</Text>
+          </Pressable>
+        )
       ) : null}
       {onCancelReauth ? (
         <Pressable style={entryStyles.secondary} onPress={() => { void onCancelReauth().catch(cancelError => setError(String(cancelError))); }}>
@@ -2968,6 +3093,10 @@ const makeLoginStyles = () => StyleSheet.create({
   errorCopy: { flex: 1 },
   errorTitle: { color: colors.failed, fontSize: 13, lineHeight: 18, fontWeight: '600' },
   errorNext: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, marginTop: 2 },
+  noticeBox: { flexDirection: 'row', alignItems: 'flex-start', gap: 9, padding: 11, borderRadius: radius.control, backgroundColor: colors.subtleFill, borderWidth: 1, borderColor: colors.running },
+  noticeText: { flex: 1, color: colors.running, fontSize: 13, lineHeight: 18, fontWeight: '600' },
+  oauthSection: { gap: 8, marginTop: 4 },
+  oauthDivider: { color: colors.textMuted, fontSize: 12, textAlign: 'center' },
   errorDetail: { color: colors.textMuted, fontSize: 10, lineHeight: 14, marginTop: 3 },
   securityNote: { flexDirection: 'row', alignItems: 'center', alignSelf: 'center', gap: 5, marginTop: -3 },
   version: { color: colors.textMuted, fontSize: 10 },
