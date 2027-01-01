@@ -15,7 +15,7 @@ import { clearSwrMemoryCaches, stopScopeWork, trimSwrMemoryCaches } from './src/
 import { clearWarmResumeState, recallLiveSessions, recallWarmAgentPane, recallWarmScreen, rememberWarmAgentPane, rememberWarmScreen } from './src/warm-resume-state';
 import { installLanguageRuntime } from './src/i18n-runtime';
 import './src/i18n-accounts';
-import { ActivityIndicator, AppState, BackHandler, Image, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StatusBar, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, AppState, BackHandler, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StatusBar, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Text, TextInput } from './src/ui-text';
 import { clampPasswordSelection, measurePasswordWrapWidth, passwordInputPlatformStyle, passwordInputPointerEvents, passwordInputWidthStyle, passwordRevealInputProps, type PasswordRevealSelection } from './src/password-input-props';
 import { Ionicons } from './src/icons';
@@ -43,6 +43,7 @@ import type { Human } from './src/human-dm';
 import { reconcileNetworkId, validateNewUser } from './src/user-admin';
 import './src/i18n-users';
 import './src/i18n-auth-oauth';
+import { openExternal } from './src/open-external';
 import {
   buildOAuthStartUrl,
   classifyAccountAuthError,
@@ -2741,7 +2742,7 @@ export function LoginScreen({ onLogin, initialProfile, onCancelReauth, onCancelA
     rememberOAuthPendingHub(norm.url);
     const startUrl = buildOAuthStartUrl(norm.url, path, redirectUri, '/');
     if (Platform.OS === 'web' && typeof window !== 'undefined') window.location.assign(startUrl);
-    else void Linking.openURL(startUrl).catch(() => setError(t('authOauth.errOauthFailed')));
+    else void openExternal(startUrl).catch(() => setError(t('authOauth.errOauthFailed')));
   };
   const entryStyles = useMemo(makeEntryStyles, []);
   const loginStyles = useMemo(makeLoginStyles, []);
