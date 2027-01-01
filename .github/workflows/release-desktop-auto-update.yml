@@ -649,6 +649,10 @@ jobs:
           releaseBody: |-
             ANet 桌面版有 macOS（Apple Silicon）与 Windows（x64）安装包；Ubuntu 24.04 在提供安装包的版本里才会出现。
 
+            What's new in 0.2.851:
+            - **跨 Hub 联邦消息展示解包（#2661）**：在客户端聊天展示层解包 Hub 跨 Hub 联邦消息的 `externalText` 防注入外壳，自动还原真实换行、Markdown 排版与转义字符并剥离危险 bidi/行分隔控制符；覆盖聊天消息气泡、复制、转发、展开预览、会话搜索、Agent 列表摘要与收件箱预览，同时保留「外部 Hub」来源徽标且对非标准格式严格原样返回。
+            - **Cross-Hub federated message display unwrapping (#2661)**: Unwraps the Hub `externalText` safety envelope in the client display layer to restore real newlines, Markdown formatting, and escaped characters while stripping dangerous bidi and line-separator controls across chat bubbles, copy, forward, expanded previews, in-chat search, Agent list previews, and inbox previews; preserves the "External Hub" origin badge and fails closed on non-matching text.
+
             What's new in 0.2.850:
             - **聊天逐条消息多选与 Esc 退出（#2658）**：修复聊天页多选只能选整对任务且无法独立选自己消息的问题，现在每条可见消息（自己的发送消息、他方消息与 Agent 回复/主动消息）左侧均独立显示选择圈，单击选择圈或整条消息行即可选中或取消选择；转发按会话时间顺序保留每条作者与正文，删除支持只删选中部分；新增按 `Esc` 退出多选（有上层弹窗时先关上层）。
             - **Per-message chat multi-select & Escape exit (#2658)**: Fixed chat multi-select grouping sent and reply bubbles together—every visible message (your sent messages, peer messages, and Agent replies/proactive messages) now shows its own left selection circle with single-click row toggle, preserves per-message author/text on forward and per-part delete, and exits multi-select on `Esc` (respecting open overlays).
@@ -1635,22 +1639,6 @@ jobs:
             - 改进：桌面「有新版本」提示可以关掉，关闭后本会话内不再反复弹出（#6101）。
             - 新增：Hub Provider 支持连通性测试与诊断视图（含漂移对照、批量同步），粘贴的 Key 会自动去掉首尾空白（#6103）。
             - 修复：Hub Provider 的测试结果与绑定契约对齐——未测试、主机不在白名单、空别名、Claude Agent SDK、已发现模型这些情形不再误报（#6107）。
-
-            What's new in 0.2.682:
-            - 新增：Hub Provider 新建时顶部可直接套用 9 个预设（OpenAI / Anthropic / DeepSeek / OpenRouter / 阿里百炼 / Kimi / MiniMax / 智谱 GLM / 自定义）；切换预设不会丢掉已填的凭据与启用状态（#6100）。
-            - 改进：模型 ID 支持带命名空间的斜杠写法（如 anthropic/claude-sonnet-4-5），同时拦截首尾斜杠、连续斜杠、`..` 与超长等非法写法（#6100）。
-            - 新增：OpenCode V2 节点版本预检（需 agent-node ≥ 2.5.2）。低于该版本时会在操作前提示升级方法，不再点了之后等 60 秒超时才失败（#6100）。
-
-            What's new in 0.2.681:
-            - 修复：OpenCode V2 的 Vault 列表一直转圈载入不出来；内嵌 Provider 面板高度为 0 看不到内容（#6077 补丁）。
-
-            What's new in 0.2.680:
-            - 新增：OpenCode V2 自定义 Provider 与 Hub Provider 一键下发，支持三协议、私有配置、自定义模型/Headers 与全入口配置（#6077）。
-
-            What's new in 0.2.679:
-            - 聊天页工具轨改为 SWR 长轮询刷新，切页回来不再空白（#6071）。
-            - 节点设置里的文件/日志/规则/计划/任务分区同步改为长轮询，减少手动刷新（#6071）。
-            - 模型与运行时：Provider 页全面改版，内置 332+ 目录，支持 Key / Vault / OAuth 与多账号切换（#6076）。
           releaseDraft: true
           prerelease: false
           updaterJsonPreferNsis: true
