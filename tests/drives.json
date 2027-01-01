@@ -721,6 +721,10 @@
       "kind": "stub",
       "secs": 8
     },
+    "test-chat-tool-tooltips/drive.mjs": {
+      "kind": "stub",
+      "secs": 7
+    },
     "test-node-info-back/drive.mjs": {
       "kind": "stub",
       "secs": 9
