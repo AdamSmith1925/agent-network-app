@@ -4,6 +4,8 @@
 
 ## 本版变化 / What's new
 
+- **节点详情权限（#7039 / #2583）**：桌面端用双栏展示权限，手机端重新安排首屏内容，并提高浅色和深色模式下的文字对比度。
+- **Node permissions (#7039 / #2583)**: Node details now show permissions in two columns on desktop. On phones, the first screen has been reorganized. Text has higher contrast in both light and dark themes.
 - **桌面侧栏调宽（#2648）**：Agent、定时任务、协作动态、服务器和组织页的第二栏现在都支持拖动边缘调整宽度，按页面独立记忆偏好，双击分隔线可恢复默认宽度。
 - **Desktop resizable sidebars (#2648)**: You can now drag the sidebar edge to resize the second column on Agents, Schedules, Activity, Server, and Organization pages, with per-tab saved widths and double-click to reset.
 - **桌面模型选择器（#2649）**：统一聊天页各 Agent 模型选择器的关闭交互，点击外部区域或按 Esc 即可关闭弹窗，避免点击穿透并兼容子弹窗与输入法。

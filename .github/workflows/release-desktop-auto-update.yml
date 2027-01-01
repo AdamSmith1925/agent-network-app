@@ -650,6 +650,8 @@ jobs:
             ANet 桌面版有 macOS（Apple Silicon）与 Windows（x64）安装包；Ubuntu 24.04 在提供安装包的版本里才会出现。
 
             What's new in 0.2.847:
+            - **节点详情权限（#7039 / #2583）**：桌面端用双栏展示权限，手机端重新安排首屏内容，并提高浅色和深色模式下的文字对比度。
+            - **Node permissions (#7039 / #2583)**: Node details now show permissions in two columns on desktop. On phones, the first screen has been reorganized. Text has higher contrast in both light and dark themes.
             - **桌面侧栏调宽（#2648）**：Agent、定时任务、协作动态、服务器和组织页的第二栏现在都支持拖动边缘调整宽度，按页面独立记忆偏好，双击分隔线可恢复默认宽度。
             - **Desktop resizable sidebars (#2648)**: You can now drag the sidebar edge to resize the second column on Agents, Schedules, Activity, Server, and Organization pages, with per-tab saved widths and double-click to reset.
             - **桌面模型选择器（#2649）**：统一聊天页各 Agent 模型选择器的关闭交互，点击外部区域或按 Esc 即可关闭弹窗，避免点击穿透并兼容子弹窗与输入法。
@@ -1715,13 +1717,6 @@ jobs:
             - 改进：文件元数据只向当前 Hub 同源地址请求；外站链接零请求、零 token；切账号 / 切网络 / 登出清空缓存。旧 Hub 走同源 HEAD 兜底，不下载文件本体。
             - 重新设计：手机端 Daemon / 宿主机设置页改为 Inset Grouped 圆角卡片分组，统一行高、分割线与主副文层级；顶栏改为返回 + 单行标题，消除截断与重复“设置”。桌面 split 布局保持不变。
             - 修复：过程面板的停止按钮与输入栏停止共用同一条远程打断通道。
-
-            What's new in 0.2.658:
-            - 新增：桌面端支持「本机」节点——同一台电脑上的节点可直接查看运行日志、规则、技能和项目文件；文件列表会隐藏 config.json、secrets.env、vault-grants.json、local-ipc.json 等凭据。
-            - 新增：桌面端「一屏创建本机节点」——点「+」→ 回车即可在本机启动并进入聊天；支持原生目录选择与一键拉起本机 daemon。
-            - 新增：聊天页「过程」面板——本机节点实时展示思考、工具和输出步骤，完成后自动收成一行；远程节点使用 Hub 阶段推送（Hub 更新到新版后实时更新，旧 Hub 靠刷新推进）。
-            - 改进：聊天等待态分阶段提示（已送达 → 启动中 → 思考中），启动超过 5 秒会给出温和说明。
-            - 修复：桌面日志与文件脱敏不再出现 `token=[REDACTED]]` 的双右括号；本机原子写入失败不再残留临时文件。
           releaseDraft: true
           prerelease: false
           updaterJsonPreferNsis: true
