@@ -164,15 +164,15 @@ export async function executeRecallWithPriority(opts: {
   allowUnsupportedFallback: boolean;
   allowFailedFallback?: boolean;
   recall: () => Promise<{ ok: boolean; recalledAt?: string | null; reason?: string }>;
-  interrupt?: () => Promise<unknown>;
+  interrupt?: () => Promise<boolean | unknown>;
 }): Promise<RecallExecutionOutcome> {
   const recallPromise = opts.recall();
   const interruptPromise = opts.needsInterrupt && opts.interrupt
-    ? Promise.resolve().then(() => opts.interrupt!()).catch(() => null)
+    ? Promise.resolve().then(() => opts.interrupt!()).catch(() => false)
     : null;
   const res = await recallPromise;
-  void interruptPromise;
   if (res.ok) {
+    void interruptPromise;
     return {
       ok: true,
       recalledAt: typeof res.recalledAt === 'string' ? res.recalledAt : null,
@@ -180,11 +180,20 @@ export async function executeRecallWithPriority(opts: {
       fallbackLocal: false,
     };
   }
+  if (res.reason === 'already_terminal' && opts.allowTerminalFallback) {
+    void interruptPromise;
+    return { ok: true, recalledAt: null, serverRecalled: false, fallbackLocal: true };
+  }
+  // 若并行中断已成功让 Agent 停止（例如 Agent 回复「已按要求停止。」），撤回目标已实际达成，
+  // 绝不回滚并弹出「撤回失败」与实际状态矛盾。
+  if (interruptPromise) {
+    const interrupted = await interruptPromise;
+    if (interrupted === true) {
+      return { ok: true, recalledAt: null, serverRecalled: false, fallbackLocal: true };
+    }
+  }
   if (res.reason === 'forbidden') {
     return { ok: false, reason: 'forbidden', rollback: true };
-  }
-  if (res.reason === 'already_terminal' && opts.allowTerminalFallback) {
-    return { ok: true, recalledAt: null, serverRecalled: false, fallbackLocal: true };
   }
   if (res.reason === 'unsupported' && opts.allowUnsupportedFallback) {
     return { ok: true, recalledAt: null, serverRecalled: false, fallbackLocal: true };

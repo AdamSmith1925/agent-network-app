@@ -3611,13 +3611,15 @@ export async function bumpTaskToFront(
   }
 }
 
-/** #5502 —— 撤回一条自己发出的任务（POST /api/tasks/:id/recall；force=true 用于撤回并编辑时向支持的新版 Hub 持久化已回复撤回）。 */
+/** #5502 —— 撤回一条自己发出的任务（POST /api/tasks/:id/recall；携带 network_id 避免多网络场景 404/403，force=true 用于向新版 Hub 持久化已回复撤回）。 */
 export const recallTask = async (
   cfg: HubConfig,
   taskId: string,
-  opts?: { force?: boolean },
+  opts?: { force?: boolean; networkId?: string | null },
 ): Promise<RecallTaskResult> => {
-  const url = `${cfg.serverUrl.replace(/\/$/, '')}/api/tasks/${encodeURIComponent(taskId)}/recall`;
+  const netId = (opts?.networkId ?? cfg.networkId ?? '').trim();
+  const query = netId ? `?network_id=${encodeURIComponent(netId)}` : '';
+  const url = `${cfg.serverUrl.replace(/\/$/, '')}/api/tasks/${encodeURIComponent(taskId)}/recall${query}`;
   try {
     const headers: Record<string, string> = { Authorization: `Bearer ${cfg.token}` };
     const init: RequestInit = { method: 'POST', headers };

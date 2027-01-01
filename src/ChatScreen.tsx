@@ -2565,12 +2565,12 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   const recallInterruptCtxRef = useRef<{
     activeExecutingTaskId: string | null;
     latestWaitingTaskId: string | null;
-    interruptForTask: (taskId: string) => Promise<void>;
+    interruptForTask: (taskId: string) => Promise<boolean>;
     clearLiveProcess: (taskId: string) => void;
   }>({
     activeExecutingTaskId: null,
     latestWaitingTaskId: null,
-    interruptForTask: async () => { await interruptTurn(cfg, alias).catch(() => null); },
+    interruptForTask: async () => interruptTurn(cfg, alias).then(r => !!r?.ok).catch(() => false),
     clearLiveProcess: () => {},
   });
   const performTaskRecall = async (
@@ -2597,7 +2597,10 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       allowTerminalFallback: true,
       allowUnsupportedFallback: opts.allowUnsupportedFallback,
       allowFailedFallback: opts.allowFailedFallback,
-      recall: () => recallTask(cfg, targetId, opts.force ? { force: true } : undefined),
+      recall: () => recallTask(cfg, targetId, {
+        force: opts.force,
+        networkId: item.network_id ?? cfg.networkId,
+      }),
       interrupt: () => ctx.interruptForTask(targetId),
     });
     if (outcome.ok) {
@@ -5803,17 +5806,20 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   recallInterruptCtxRef.current = {
     activeExecutingTaskId: activeExecutingMsg?.task_id ?? null,
     latestWaitingTaskId: latestWaitingMsg?.task_id ?? null,
-    interruptForTask: async (taskId: string) => {
-      const calls: Promise<unknown>[] = [interruptTurn(cfg, alias).catch(() => null)];
+    interruptForTask: async (taskId: string): Promise<boolean> => {
+      const calls: Promise<boolean>[] = [
+        interruptTurn(cfg, alias).then(r => !!r?.ok).catch(() => false),
+      ];
       if (localIpcConnected && localProcessNodeId) {
         calls.push(
           (localIpcCaps.interrupt || !localIpcCaps.stop
             ? interruptLocalIpc(cfg, localProcessNodeId, taskId)
             : stopLocalIpc(cfg, localProcessNodeId, taskId)
-          ).catch(() => null),
+          ).then(r => !!(r?.ok && r?.interrupted)).catch(() => false),
         );
       }
-      await Promise.all(calls);
+      const results = await Promise.all(calls);
+      return results.some(Boolean);
     },
     clearLiveProcess: (taskId: string) => {
       clearRemoteTaskStageSteps(localChatScope, taskId);

@@ -121,9 +121,25 @@ async function run() {
       allowUnsupportedFallback: false,
       recall: async () => ({ ok: false, reason: 'unsupported' }),
     });
+    const interruptedAfterRecallErr = await executeRecallWithPriority({
+      needsInterrupt: true,
+      allowTerminalFallback: true,
+      allowUnsupportedFallback: false,
+      recall: async () => ({ ok: false, reason: 'failed' }),
+      interrupt: async () => true,
+    });
+    const interruptAlsoFailed = await executeRecallWithPriority({
+      needsInterrupt: true,
+      allowTerminalFallback: true,
+      allowUnsupportedFallback: false,
+      recall: async () => ({ ok: false, reason: 'failed' }),
+      interrupt: async () => false,
+    });
     return raced.ok && raced.fallbackLocal && !raced.serverRecalled && !interrupted
       && !forbidden.ok && forbidden.reason === 'forbidden' && forbidden.rollback
-      && !unsupportedPlain.ok && unsupportedPlain.reason === 'unsupported' && unsupportedPlain.rollback;
+      && !unsupportedPlain.ok && unsupportedPlain.reason === 'unsupported' && unsupportedPlain.rollback
+      && interruptedAfterRecallErr.ok && interruptedAfterRecallErr.fallbackLocal && !interruptedAfterRecallErr.serverRecalled
+      && !interruptAlsoFailed.ok && interruptAlsoFailed.reason === 'failed' && interruptAlsoFailed.rollback;
   })());
 
   ck('scoped local recalled store survives poll overlay, isolates accounts/chats, hydrates and rolls back cleanly', await (async () => {
@@ -214,7 +230,9 @@ async function run() {
     && chatScreen.includes('{!isRecalledTask(item) && !folded && (item.result || item.reply) ? (')
     && chatScreen.includes('applyLocalRecalledOverlay(')
     && chatScreen.includes('executeRecallWithPriority(')
-    && apiSrc.includes('opts?: { force?: boolean }'));
+    && chatScreen.includes('networkId: item.network_id ?? cfg.networkId')
+    && apiSrc.includes('opts?: { force?: boolean; networkId?: string | null }')
+    && apiSrc.includes('?network_id=${encodeURIComponent(netId)}'));
 
   console.log(`${p}/${t} passed`);
   process.exit(p === t ? 0 : 1);
