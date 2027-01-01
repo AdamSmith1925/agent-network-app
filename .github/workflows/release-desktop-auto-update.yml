@@ -649,6 +649,12 @@ jobs:
           releaseBody: |-
             ANet 桌面版有 macOS（Apple Silicon）与 Windows（x64）安装包；Ubuntu 24.04 在提供安装包的版本里才会出现。
 
+            What's new in 0.2.845:
+            - **管理员后台接入注册策略、OAuth 绑定与全站账号治理（#2636）**：仅向 Hub 管理员展示「认证与第三方登录配置」（支持开放注册 / 需管理员审批 / 关闭注册三态切换、GitHub 与飞书 / Lark 加密密钥绑定、留空保留原密文与清空原密钥，以及缺主密钥 503 清晰指引）与「全站账号治理」（按状态筛选、批准待审批账号、禁用/启用与防自禁用保护、重置密码及强制下线）；旧版 Hub 自动平滑降级隐藏。
+            - **Hub admin registration policy, OAuth settings, and global account governance (#2636)**: Added a Hub-admin-only section for registration policy (`open` / `approval` / `closed`), encrypted GitHub and Feishu/Lark OAuth settings (leave blank to preserve ciphertext, explicit clear, and actionable `503` vault guidance), and global account governance (status filters, approve, disable/enable with self-disable guard, password reset, and force sign-out), degrading cleanly on older Hubs.
+            - **登录页接入自助注册审批提示与 GitHub / 飞书 OAuth 登录（#2638）**：登录页按 Hub 返回的 `/api/auth/providers` 动态呈现 GitHub 与飞书 / Lark 第三方登录按钮（读取回调 `auth_code` 后立刻从地址栏剥离并换取令牌），并根据注册策略展示关闭注册、审批说明、待审批与已禁用友好提示；旧版 Hub 404/503 自动降级为仅密码登录，不阻塞既有登录流程。
+            - **Login screen self-registration approval notices and GitHub / Feishu OAuth (#2638)**: Dynamically shows GitHub and Feishu/Lark sign-in buttons from `/api/auth/providers` (stripping callback `auth_code` from the address bar immediately before token exchange), handles `open` / `approval` / `closed` registration notices as well as pending-approval and disabled-account prompts, and degrades silently to password-only login on older Hubs.
+
             What's new in 0.2.844:
             - **跨 Hub 配对（#7069 / #2635）**：发起连接时，可选择已登录的 Hub，或输入对端域名，让客户端自动获取对端 Hub 的指纹，无需手动抄写。
             - **Cross-hub pairing (#7069 / #2635)**: When starting a connection, select a hub you’re already signed in to or enter the other hub’s domain. The app retrieves its fingerprint for you.
@@ -1759,50 +1765,6 @@ jobs:
             What's new in 0.2.645:
 
             - 新功能：Hub 令牌页可以安全删除密钥了——删除前有二次确认，会提示还有哪些 Provider 在引用它，删除后相关授权一并吊销。
-
-            What's new in 0.2.644:
-
-            - 修复：Word / Excel / PowerPoint 附件（还有 PDF、压缩包、图片、音视频）不再被当成文本预览而报错，直接按文件卡片打开。
-            - 新功能：鸿蒙（HarmonyOS）端可以使用语音输入了——语音凭据存进系统安全存储，聊天页麦克风与设置页「语音输入」面板完整可用。
-
-            What's new in 0.2.643:
-
-            - 改进：新建 / fork 节点时如果选中的会话已被占用，客户端直接说明「这个会话正被占用」并给出原因，不再只显示一句失败；相关提示补齐中英文。
-
-            What's new in 0.2.642:
-
-            - 修复：Agent 首页静置时的高 CPU 与卡顿——头像状态环现在只给可见区域内的行跑动画，切 Tab、滑出视口、退到后台立刻停；所有行的动画订阅合并成全 App 一份，空闲/离线行不再创建动画对象。
-            - 修复：安卓端头像加载的重复告警（EmptyDrawable），图片淡入在安卓上关闭。
-
-            What's new in 0.2.641:
-
-            - 新功能：ANet Hub 密钥授权与分发支持客户端一键切换，切换凭据仅保留在内存中；高敏密钥走 X25519 信封、不落盘。
-            - 改进：接管已有会话时仅显示同机在线 Daemon，减少选错运行节点。
-            - 修复：安卓/iOS 点开已下载的 PPTX / 图片 / 语音后，系统分享面板显示真实中文文件名，不再显示内部缓存名。
-
-            What's new in 0.2.640:
-            - 新功能：ANet Hub 密钥授权与分发支持客户端一键切换，切换凭据仅保留在内存中。
-            - 改进：接管已有会话时仅显示同机在线 Daemon，减少选错运行节点。
-            - 修复：安卓/iOS 点开已下载的 PPTX / 图片 / 语音后，系统分享面板显示真实中文文件名，不再显示内部缓存名。
-
-            What's new in 0.2.639:
-
-            - 改进：折叠屏/平板的左栏可在 180–320dp 间拖动，拖到最左松手即收起；顶栏新增一键收起/展开按钮，折叠后从左边缘右滑可恢复；宽窄与收起状态按横竖屏分别记住。
-            - 修复：同一个任务里「发送气泡」与「回复行」之间的间距恢复 12dp（多选模式下原本被吃成 0dp，导致作者·时间贴近上一条气泡）；节点详情里重复出现的「复制节点」按钮也去掉了。
-
-            What's new in 0.2.638:
-
-            - 新功能：聊天 Fork 支持 Antigravity（agy），优化密钥、Skills、规则与上下文默认项的交互。
-            - 新功能：项目支持大目标文档与同步；修复树形项目父子关系，父项目筛选包含子孙项目的任务。
-            - 改进：折叠屏/平板的左栏可在 180–320dp 间拖动，拖到最左松手即收起；顶栏新增一键收起/展开按钮，折叠后从左边缘右滑可恢复；宽窄与收起状态按横竖屏分别记住。
-
-            What's new in 0.2.637:
-
-            - 修复：macOS 分离窗口里聊天头部身份信息居中显示；返回按钮从裸蓝色 ‹ 换成居中图标；设置里的「我的头像」编辑区排版整理（卡片间距、裁剪框与按钮对齐）。
-
-            What's new in 0.2.636:
-
-            - 新功能：聊天里的音频附件（MP3 / M4A / WAV / AAC / FLAC / OGG / OPUS）可以直接在气泡里播放，不用先下载。支持点进度条跳转、1× / 1.25× / 1.5× / 2× 倍速；点第二条会自动暂停上一条，开始语音输入时也会自动暂停。底部仍保留保存 / 分享。
           releaseDraft: true
           prerelease: false
           updaterJsonPreferNsis: true
