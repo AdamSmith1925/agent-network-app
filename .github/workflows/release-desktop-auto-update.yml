@@ -649,6 +649,14 @@ jobs:
           releaseBody: |-
             ANet 桌面版有 macOS（Apple Silicon）与 Windows（x64）安装包；Ubuntu 24.04 在提供安装包的版本里才会出现。
 
+            What's new in 0.2.847:
+            - **桌面侧栏调宽（#2648）**：Agent、定时任务、协作动态、服务器和组织页的第二栏现在都支持拖动边缘调整宽度，按页面独立记忆偏好，双击分隔线可恢复默认宽度。
+            - **Desktop resizable sidebars (#2648)**: You can now drag the sidebar edge to resize the second column on Agents, Schedules, Activity, Server, and Organization pages, with per-tab saved widths and double-click to reset.
+            - **桌面模型选择器（#2649）**：统一聊天页各 Agent 模型选择器的关闭交互，点击外部区域或按 Esc 即可关闭弹窗，避免点击穿透并兼容子弹窗与输入法。
+            - **Desktop model selector (#2649)**: Model pickers across Agent chats now dismiss consistently on outside clicks or Escape without click-through, while staying compatible with sub-dialogs and IME input.
+            - **聊天未读红标（#2647）**：在当前打开的 Agent 聊天页收到新消息后，点击消息区或输入框即可立即消除头像上的未读红标。
+            - **Chat unread badges (#2647)**: Interacting with the message area or composer in the active Agent conversation now immediately clears unread badges on the avatar.
+
             What's new in 0.2.846:
             - **跨 Hub 配对（#7071 / #2645）**：已保存 Hub 的按钮更容易点中。点选后立即填入域名、标出所选 Hub，并在获取指纹时显示加载提示。失败时只显示一次具体原因。
             - **Cross-hub pairing (#7071 / #2645)**: Saved hubs are easier to tap. Selecting one immediately fills in its domain and highlights your choice while a loading indicator shows that the fingerprint is being fetched. If it fails, the specific reason appears once.
@@ -1714,34 +1722,6 @@ jobs:
             - 新增：聊天页「过程」面板——本机节点实时展示思考、工具和输出步骤，完成后自动收成一行；远程节点使用 Hub 阶段推送（Hub 更新到新版后实时更新，旧 Hub 靠刷新推进）。
             - 改进：聊天等待态分阶段提示（已送达 → 启动中 → 思考中），启动超过 5 秒会给出温和说明。
             - 修复：桌面日志与文件脱敏不再出现 `token=[REDACTED]]` 的双右括号；本机原子写入失败不再残留临时文件。
-
-            What's new in 0.2.657:
-            - 新增：Hub 技能广场支持全文预览、在线审核、新建发布、一键安装到节点 / 全网同步与托管卸载（Hub 更新到新版后显示；旧 Hub 上这些新入口自动隐藏，仍可查看只读技能列表，不报错）。
-            - 改进：侧栏「分组 · 部门」组织架构树视觉升级——多级引导线、父部门折叠时级联收起子部门、折叠后未读自动汇总，在线数 / 总数右对齐更易扫读。
-            - 修复：桌面端日志脱敏不再出现 `token=[REDACTED]]` 的双右括号；同时修掉 watcher 单测的偶发竞态。
-
-            What's new in 0.2.656:
-            - 新增：桌面端可直接读取同一台电脑上节点的运行日志——在线、节点离线、Hub 连不上（含冷启动）都能看；日志在离开磁盘前完成脱敏。
-            - 改进：节点权限页新增「允许创建与启停子节点」和「允许删除它建的子节点」两个独立开关，节点详情同时显示创建来源与操作审计。
-
-            What's new in 0.2.655:
-            - 新增：iOS 聊天页支持从左边缘右滑返回会话列表，半途松手可取消；键盘弹出时也可右滑收起并返回。
-            - 改进：返回时保留会话列表滚动位置和聊天草稿，设置子页支持逐级右滑返回；气泡与代码块中部横拖不会误触返回。
-
-            What's new in 0.2.654:
-
-            - 修复：聊天页底部切换模型时，偶尔会绑到旧的会话信息、或读取失败后再点「重试」没反应；现在每次打开都按当前会话重新读取，读取中不再让停止按钮和工具栏闪一下，提示也改成了大白话。
-            - 改进：音频附件卡片更紧凑，长文件名中间省略、保留扩展名；下载后主按钮变成「在文件夹中显示」，保存位置和失败原因直接显示在卡片下方；手机上分享用分享图标。
-
-            What's new in 0.2.653:
-
-            - 改进：手机 / 平板的「服务器 → 操作」里新增「密钥授权」与「密钥库」，在手机上也能看密钥授权情况、进密钥库管理（桌面端仍从左侧栏进入）。
-            - 修复：这些服务器子页的系统返回键统一回到「服务器」，并顺手修掉从 Hub Provider 页返回会跳到 Agent 列表的问题。
-
-            What's new in 0.2.652:
-
-            - 改进：切换 Tab 不再丢搜索词与选中的会话，回来接着看；组织和定时任务切过去不用再等白屏。
-            - 改进：机器定时页把「未上报计划的节点」收进次级分组，顶部只按已上报计划条数统计，不再全是 0 看着像坏了。
           releaseDraft: true
           prerelease: false
           updaterJsonPreferNsis: true

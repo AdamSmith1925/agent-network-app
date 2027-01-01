@@ -5,6 +5,14 @@
 export const BUNDLED_RELEASE_BODY: string = [
   "ANet 桌面版有 macOS（Apple Silicon）与 Windows（x64）安装包；Ubuntu 24.04 在提供安装包的版本里才会出现。",
   "",
+  "What's new in 0.2.847:",
+  "- **桌面侧栏调宽（#2648）**：Agent、定时任务、协作动态、服务器和组织页的第二栏现在都支持拖动边缘调整宽度，按页面独立记忆偏好，双击分隔线可恢复默认宽度。",
+  "- **Desktop resizable sidebars (#2648)**: You can now drag the sidebar edge to resize the second column on Agents, Schedules, Activity, Server, and Organization pages, with per-tab saved widths and double-click to reset.",
+  "- **桌面模型选择器（#2649）**：统一聊天页各 Agent 模型选择器的关闭交互，点击外部区域或按 Esc 即可关闭弹窗，避免点击穿透并兼容子弹窗与输入法。",
+  "- **Desktop model selector (#2649)**: Model pickers across Agent chats now dismiss consistently on outside clicks or Escape without click-through, while staying compatible with sub-dialogs and IME input.",
+  "- **聊天未读红标（#2647）**：在当前打开的 Agent 聊天页收到新消息后，点击消息区或输入框即可立即消除头像上的未读红标。",
+  "- **Chat unread badges (#2647)**: Interacting with the message area or composer in the active Agent conversation now immediately clears unread badges on the avatar.",
+  "",
   "What's new in 0.2.846:",
   "- **跨 Hub 配对（#7071 / #2645）**：已保存 Hub 的按钮更容易点中。点选后立即填入域名、标出所选 Hub，并在获取指纹时显示加载提示。失败时只显示一次具体原因。",
   "- **Cross-hub pairing (#7071 / #2645)**: Saved hubs are easier to tap. Selecting one immediately fills in its domain and highlights your choice while a loading indicator shows that the fingerprint is being fetched. If it fails, the specific reason appears once.",
@@ -3711,6 +3719,7 @@ export const BUNDLED_RELEASE_BODY: string = [
 
 /** Release date (published_at) per version, as far as it was known when this file was generated. */
 export const BUNDLED_RELEASE_DATES: Record<string, string> = {
+  "0.2.846": "2027-01-01T05:11:51Z",
   "0.2.845": "2027-01-01T03:19:10Z",
   "0.2.844": "2027-01-01T02:20:25Z",
   "0.2.843": "2027-01-01T01:14:31Z",
