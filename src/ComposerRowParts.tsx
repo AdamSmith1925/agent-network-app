@@ -35,14 +35,17 @@ function useReduceMotion(): boolean {
  * The gap before 发送 is the row gap (ChatScreen styles.inputRow.gap = spacing.sm), so
  * field → ＋ and ＋ → 发送 are the same distance.
  */
-export function ComposerRightSlot({ slot, sendDisabled, plusOpen, onSend, onPlus, embedded = false }: {
+export function ComposerRightSlot({ slot, sendDisabled: rawSendDisabled, sendBlocked = false, plusOpen, onSend, onPlus, embedded = false, hidePlus = false }: {
   embedded?: boolean;
+  hidePlus?: boolean;
   slot: Slot;
   sendDisabled: boolean;
+  sendBlocked?: boolean;
   plusOpen: boolean;
   onSend: () => void;
   onPlus: () => void;
 }) {
+  const sendDisabled = rawSendDisabled || sendBlocked;
   const reduceMotion = useReduceMotion();
   const { t } = useTranslation();
   const show = slot === 'send';
@@ -62,18 +65,20 @@ export function ComposerRightSlot({ slot, sendDisabled, plusOpen, onSend, onPlus
 
   return (
     <View style={styles.rightSlot} testID="composer-right-slot">
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={plusOpen ? t('chat.collapsePlus') : t('chat.openPlus')}
-        accessibilityState={{ expanded: plusOpen }}
-        testID="composer-plus"
-        style={({ pressed }) => [styles.plusBtn, embedded && styles.plusEmbedded, plusOpen && styles.plusBtnActive, pressed && { opacity: 0.6 }]}
-        onPress={onPlus}
-        hitSlop={6}
-      >
-        {embedded ? <Ionicons name={plusOpen ? 'close' : 'add'} size={25} color={plusOpen ? colors.accent : colors.text} />
-          : <Text style={[styles.plusBtnText, plusOpen && styles.plusBtnTextActive]}>＋</Text>}
-      </Pressable>
+      {!hidePlus ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={plusOpen ? t('chat.collapsePlus') : t('chat.openPlus')}
+          accessibilityState={{ expanded: plusOpen }}
+          testID="composer-plus"
+          style={({ pressed }) => [styles.plusBtn, embedded && styles.plusEmbedded, plusOpen && styles.plusBtnActive, pressed && { opacity: 0.6 }]}
+          onPress={onPlus}
+          hitSlop={6}
+        >
+          {embedded ? <Ionicons name={plusOpen ? 'close' : 'add'} size={25} color={plusOpen ? colors.accent : colors.text} />
+            : <Text style={[styles.plusBtnText, plusOpen && styles.plusBtnTextActive]}>＋</Text>}
+        </Pressable>
+      ) : null}
       {mounted ? (
         <Animated.View
           testID="composer-send-reveal"
@@ -113,15 +118,17 @@ export function ComposerExpandButton({ onPress }: { onPress: () => void }) {
   );
 }
 
-export function ComposerFullscreenEditor({ visible, alias, draft, onChangeDraft, sendDisabled, onSend, onClose }: {
+export function ComposerFullscreenEditor({ visible, alias, draft, onChangeDraft, sendDisabled, sendBlocked = false, onSend, onClose }: {
   visible: boolean;
   alias: string;
   draft: string;
   onChangeDraft: (text: string) => void;
   sendDisabled: boolean;
+  sendBlocked?: boolean;
   onSend: () => void;
   onClose: () => void;
 }) {
+  const effectiveSendDisabled = sendDisabled || sendBlocked;
   const safe = useModalSafePadding('fullScreen');
   const { t } = useTranslation();
   const reduceMotion = useReduceMotion();
@@ -143,11 +150,11 @@ export function ComposerFullscreenEditor({ visible, alias, draft, onChangeDraft,
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('chat.send')}
-            accessibilityState={{ disabled: sendDisabled }}
+            accessibilityState={{ disabled: effectiveSendDisabled }}
             testID="composer-fullscreen-send"
-            style={({ pressed }) => [styles.sendPill, sendDisabled && styles.sendPillDisabled, pressed && { opacity: 0.7 }]}
+            style={({ pressed }) => [styles.sendPill, effectiveSendDisabled && styles.sendPillDisabled, pressed && { opacity: 0.7 }]}
             onPress={onSend}
-            disabled={sendDisabled}
+            disabled={effectiveSendDisabled}
           >
             <Text style={styles.sendPillText}>{t('chat.send')}</Text>
           </Pressable>

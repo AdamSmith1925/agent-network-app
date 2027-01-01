@@ -203,4 +203,24 @@ registerTranslations({
   'federation.nodePeerReadonly': ['该外部 Hub 当前为{status}状态，无法修改白名单', 'This remote Hub is {status}; whitelist cannot be edited'],
   'federation.nodeRouteSaved': ['已保存', 'Saved'],
   'federation.nodeLoadFailed': ['无法加载跨 Hub 联邦列表，请重试', 'Could not load federated Hubs. Please retry.'],
+
+  // Remote federated directory & direct human chat (RFC-044 Phase 2 PR3 / #88)
+  'federation.directoryGroupHeader': ['跨 Hub · {peer}', 'Cross-Hub · {peer}'],
+  'federation.directoryUnavailable': ['暂时无法获取对方节点目录', 'Remote directory temporarily unavailable'],
+  'federation.directoryRetry': ['重试', 'Retry'],
+  'federation.directoryRetrying': ['刷新中…', 'Refreshing…'],
+  'federation.directoryNodeA11y': ['{alias}，来自外部 Hub {peer}，状态：{status}', '{alias} from external Hub {peer}, status: {status}'],
+  'federation.directoryStatus.online': ['在线', 'Online'],
+  'federation.directoryStatus.working': ['工作中', 'Working'],
+  'federation.directoryStatus.offline': ['离线', 'Offline'],
+  'federation.directoryStatus.error': ['异常', 'Error'],
+  'federation.chatHeaderBadge': ['外部 Hub · {peer}', 'External Hub · {peer}'],
+  'federation.chatPlainTextHint': ['跨 Hub 仅支持纯文本对话', 'Plain-text chat only across Hubs'],
+  'federation.chatPlaceholder': ['向外部 Hub 节点 {alias} 发纯文本消息…', 'Send a plain-text message to {alias}…'],
+  'federation.humanChatUnsupportedTitle': ['当前 Hub 暂不支持跨 Hub 人类直聊', 'Direct cross-Hub chat is not supported yet'],
+  'federation.humanChatUnsupportedBody': [
+    '当前 Hub 尚未升级至支持跨 Hub 人类直聊的版本（需要 federation_human_chat 能力）。请升级本 Hub 后即可向外部节点发送纯文本消息。',
+    'This Hub does not advertise the federation_human_chat capability yet. Upgrade your Hub to send plain-text messages directly to remote federated nodes.',
+  ],
+  'federation.humanChatChecking': ['正在检测 Hub 跨联邦直聊能力…', 'Checking cross-Hub direct chat support…'],
 });

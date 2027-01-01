@@ -66,10 +66,20 @@ import { isAgentOnline } from './chat-actions';
 import { fetchStatus, fetchUserMessages, takeStatusPrefetch, type HubConfig, type Session,
   ackAgentMessages,
   ackUserMessages,
+  fetchHubHealthCapabilities,
   fetchReplyInbox,
   fetchTasks,
   fetchHubNodes,
 } from './api';
+import {
+  countFederationDirectoryNodes,
+  federationDirectoryScopeKey,
+  fetchFederationDirectory,
+  filterFederationDirectoryPeers,
+  supportsFederationDirectory,
+  type FederationDirectoryPeer,
+} from './hub-federation';
+import FederatedDirectorySection from './FederatedDirectorySection';
 import { loadSessionsCache, saveSessionsCache, sessionIdOf, type HubProfile } from './storage';
 import { accountAvatarTone, accountLabel } from './AccountSwitcher';
 import { accountNicknameFor, accountNicknamesSnapshot, subscribeAccountNicknames } from './account-nicknames';
@@ -411,6 +421,73 @@ export default function AgentsScreen({
     await loadAgentDepartments(cfg, orgNetworkId).then(setOrg).catch(() => { /* 读不到部门就不分组 */ });
   }, [cfg.serverUrl, cfg.profileId, cfg.username, cfg.token, orgNetworkId, preview]);
   usePoll(loadOrg, 60000, [loadOrg]);
+
+  // RFC-044 Phase 2 PR3 (#88): Cross-Hub remote open node directory.
+  // Gated by Hub /health `federation_directory` capability; cleared immediately on account/network
+  // switch, never placed in high-frequency short polling (loaded on scope mount + manual retry / pull-to-refresh).
+  const fedNetworkId = (cfg.networkId || orgNetworkId || '').trim();
+  const fedDirScope = useMemo(
+    () => federationDirectoryScopeKey(cfg, fedNetworkId),
+    [cfg.profileId, cfg.serverUrl, cfg.username, cfg.token, fedNetworkId],
+  );
+  const [fedDirState, setFedDirState] = useState<{
+    scope: string;
+    peers: FederationDirectoryPeer[];
+    supported: boolean;
+  }>({ scope: '', peers: [], supported: false });
+  const [fedDirRetrying, setFedDirRetrying] = useState(false);
+  const fedDirGenRef = useRef(0);
+  const fedDirPeers = fedDirState.scope === fedDirScope ? fedDirState.peers : [];
+  useEffect(() => {
+    const gen = ++fedDirGenRef.current;
+    setFedDirRetrying(false);
+    if (preview || !onOpenPerson || !fedNetworkId) {
+      setFedDirState({ scope: fedDirScope, peers: [], supported: false });
+      return;
+    }
+    let live = true;
+    const ac = new AbortController();
+    const fedCfg = fedNetworkId !== cfg.networkId ? { ...cfg, networkId: fedNetworkId } : cfg;
+    void (async () => {
+      const caps = await fetchHubHealthCapabilities(fedCfg).catch(() => [] as string[]);
+      if (!live || fedDirGenRef.current !== gen) return;
+      if (!supportsFederationDirectory(caps)) {
+        setFedDirState({ scope: fedDirScope, peers: [], supported: false });
+        return;
+      }
+      const res = await fetchFederationDirectory(fedCfg, fedNetworkId, { signal: ac.signal });
+      if (!live || fedDirGenRef.current !== gen) return;
+      if (res.ok && res.data.enabled) {
+        setFedDirState({ scope: fedDirScope, peers: res.data.peers, supported: true });
+      } else {
+        setFedDirState({ scope: fedDirScope, peers: [], supported: false });
+      }
+    })();
+    return () => {
+      live = false;
+      ac.abort();
+    };
+  }, [cfg.serverUrl, cfg.token, cfg.networkId, fedNetworkId, fedDirScope, preview, !!onOpenPerson]);
+
+  const refreshFederationDirectory = useCallback(async (forceRefresh = true) => {
+    if (preview || !onOpenPerson || !fedNetworkId) return;
+    if (fedDirState.scope !== fedDirScope || !fedDirState.supported) return;
+    const gen = ++fedDirGenRef.current;
+    const targetScope = fedDirScope;
+    const fedCfg = fedNetworkId !== cfg.networkId ? { ...cfg, networkId: fedNetworkId } : cfg;
+    setFedDirRetrying(true);
+    try {
+      const res = await fetchFederationDirectory(fedCfg, fedNetworkId, { refresh: forceRefresh });
+      if (fedDirGenRef.current !== gen) return;
+      if (res.ok && res.data.enabled) {
+        setFedDirState({ scope: targetScope, peers: res.data.peers, supported: true });
+      } else if (!res.ok && res.code === 'disabled') {
+        setFedDirState({ scope: targetScope, peers: [], supported: false });
+      }
+    } finally {
+      if (fedDirGenRef.current === gen) setFedDirRetrying(false);
+    }
+  }, [cfg, fedNetworkId, fedDirScope, fedDirState.scope, fedDirState.supported, preview, !!onOpenPerson]);
   useEffect(() => subscribeHumanDm(() => { void loadPeople(); }), [loadPeople]);
   useEffect(() => subscribeMemberDisplayName(ev => {
     if (ev.serverUrl === cfg.serverUrl && ev.networkId === cfg.networkId) void loadPeople();
@@ -842,9 +919,22 @@ export default function AgentsScreen({
   const groupsShown = groupsCollapsed ? [] : groupsMatched;
   const groupsHeaderHRef = useRef<number | null>(null);
   const groupsSectionHRef = useRef<number | null>(null);
+  // RFC-044 Phase 2 PR3 (#88): Cross-Hub remote directory search & visibility.
+  const showFederatedDirectory = !preview && !!onOpenPerson && !filtering && effectiveTab === 'all';
+  const matchedFederatedPeers = useMemo(
+    () => (showFederatedDirectory
+      ? filterFederationDirectoryPeers(
+          fedDirPeers,
+          query,
+          (text, qText) => pinyinMatch(text, qText) || text.toLowerCase().includes(qText.trim().toLowerCase()),
+        )
+      : []),
+    [showFederatedDirectory, fedDirPeers, query],
+  );
+  const totalFederatedNodeCount = useMemo(() => countFederationDirectoryNodes(fedDirPeers), [fedDirPeers]);
   // 节点职责/签名摘要（#5501）、创建谱系（#5975）与 Antigravity 额度（#6022）：复用 /api/nodes，不依赖是否配置了组织部门。
   const hasSessions = sessions.length > 0;
-  const emptyWorkspace = !loading && !failed && !hasSessions && !registeredRows.length && !q && !filtering && effectiveTab === 'all';
+  const emptyWorkspace = !loading && !failed && !hasSessions && !registeredRows.length && !matchedFederatedPeers.length && !q && !filtering && effectiveTab === 'all';
   const canAddFirst = access?.scope === queryScope && access.create && !restricted;
   const showAdd = !emptyWorkspace || !onGuide || canAddFirst;
   useEffect(() => {
@@ -1545,7 +1635,7 @@ export default function AgentsScreen({
           </Pressable>}
         </View>
         {groupMenuOpen ? <GroupByOptions groupBy={viewGroupBy} onPress={selectGroupBy} onClose={() => setGroupMenuOpen(false)} /> : null}
-        {sessions.length > 10 || searchOpen || query ? (
+        {totalFederatedNodeCount > 0 || sessions.length > 10 || searchOpen || query ? (
           <TextInput ref={searchRef} testID="agents-search" style={[styles.search, compact && { backgroundColor: colors.subtleFill, borderWidth: 0, borderRadius: radius.control, marginBottom: 0 }]} placeholder={deptByAlias.size ? `${t('chat.searchAgent')} · 部门` : t('chat.searchAgent')} placeholderTextColor={colors.textMuted} autoCapitalize="none" autoCorrect={false} value={query} onChangeText={setQuery} onBlur={() => { if (!query) setSearchOpen(false); }} />
         ) : null}
       </View>
@@ -1581,7 +1671,7 @@ export default function AgentsScreen({
             {/* 与紧凑布局保持一致：一旦有查询词就必须显示搜索框，否则清不掉筛选；窄态(<=210dp)无查询词时自动隐藏搜索框与分组胶囊 */}
             {isNarrow && !query ? (
               <Text style={[styles.listHeader, { flex: 1 }]} numberOfLines={1}>{`${sessions.length} 个`}</Text>
-            ) : sessions.length > 10 || query ? (
+            ) : totalFederatedNodeCount > 0 || sessions.length > 10 || query ? (
               <View style={[rowStyles.searchBox, compactPhoneHead && rowStyles.searchBoxCompact, phoneField]}>
                 <Ionicons name="search" size={16} color={colors.textMuted} />
                 <TextInput
@@ -2215,6 +2305,7 @@ export default function AgentsScreen({
           onRefresh={() => {
             setRefreshing(true);
             load();
+            void refreshFederationDirectory(true);
           }}
           tintColor={colors.accent}
         />
@@ -2246,7 +2337,7 @@ export default function AgentsScreen({
             </Pressable>
           </View>
         )
-      ) : registeredRows.length > 0 ? null :
+      ) : registeredRows.length > 0 ? null : matchedFederatedPeers.length > 0 ? null :
         !q && !filtering && hiddenSessions.length > 0 ? null :
         emptyWorkspace && onGuide ? (
           <FirstAgentHint compact={compact} restricted={restricted} refreshing={refreshing}
@@ -2413,6 +2504,23 @@ export default function AgentsScreen({
         ) : null}
       </>) : null}
       ListFooterComponent={<>
+        {/* RFC-044 Phase 2 PR3 (#88): Cross-Hub remote open node directory grouped by peer. */}
+        {matchedFederatedPeers.length > 0 ? (
+          <FederatedDirectorySection
+            peers={matchedFederatedPeers}
+            query={query}
+            selectedAlias={selectedAlias}
+            compact={compact}
+            isNarrow={isNarrow}
+            cardMarginH={cardMarginH}
+            listChromeBg={listChromeBg}
+            collapsedGroups={collapsed}
+            onToggleGroup={toggleGroup}
+            retrying={fedDirRetrying}
+            onRetry={() => { void refreshFederationDirectory(true); }}
+            onOpenNode={node => onOpenChat(node.qualified_alias, fedNetworkId || undefined)}
+          />
+        ) : null}
         {/* 0.2.475(admin #4036):「已登记节点」「人员」原来压在会话列表上方,新消息反而被顶下去。
             现在放到列表**之后**(footer),功能/搜索/展开/未读全部保留,入口不删。 */}
         {registeredRows.length > 0 ? (

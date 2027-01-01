@@ -100,7 +100,7 @@ migrated.push('src/NodeLifecycleAuditCard.tsx');
 migrated.push('src/HubVoiceSettingsCard.tsx');
 migrated.push('src/HubStorageSettingsCard.tsx');
 migrated.push('src/HubDataTransferCard.tsx');
-migrated.push('src/HubFederationCard.tsx', 'src/FederatedOriginBadge.tsx');
+migrated.push('src/HubFederationCard.tsx', 'src/FederatedOriginBadge.tsx', 'src/FederatedDirectorySection.tsx');
 migrated.push('src/PromptPendingCard.tsx');
 migrated.push('src/AgyQuotaCard.tsx');
 migrated.push('src/TokenUsageCard.tsx');

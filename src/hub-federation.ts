@@ -1090,3 +1090,313 @@ export async function fetchRemoteHubIdentity(
     },
   };
 }
+
+// ── RFC-044 Phase 2 PR3 (#88): Remote directory discovery & human direct chat ─
+
+/** Hub /health capability advertising GET /api/federation/directory. */
+export const FEDERATION_DIRECTORY_CAPABILITY = 'federation_directory';
+/** Hub /health capability advertising human (utok_) plain-text direct chat to `<alias>@<peer_name>`. */
+export const FEDERATION_HUMAN_CHAT_CAPABILITY = 'federation_human_chat';
+
+// Backend PEER_NAME_RE (/^[\p{L}\p{N}_-]{1,48}$/u): intentionally rejects '.' so emails never match.
+const FEDERATED_QUALIFIED_PEER_RE = /^[\p{L}\p{N}_-]{1,48}$/u;
+
+export function supportsFederationDirectory(caps: readonly string[] | null | undefined): boolean {
+  return Array.isArray(caps) && caps.includes(FEDERATION_DIRECTORY_CAPABILITY);
+}
+
+export function supportsFederationHumanChat(caps: readonly string[] | null | undefined): boolean {
+  return Array.isArray(caps) && caps.includes(FEDERATION_HUMAN_CHAT_CAPABILITY);
+}
+
+export interface ParsedFederatedAlias {
+  alias: string;
+  peerName: string;
+  qualifiedAlias: string;
+}
+
+/**
+ * Parse a federated qualified alias (`<alias>@<peer_name>`).
+ * Returns null for local aliases, malformed strings, wildcards, or email addresses (`a@b.com`).
+ */
+export function parseFederatedAlias(raw: string | null | undefined): ParsedFederatedAlias | null {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) return null;
+  const at = trimmed.indexOf('@');
+  if (at <= 0 || trimmed.lastIndexOf('@') !== at) return null;
+  const alias = trimmed.slice(0, at).trim();
+  const peerName = trimmed.slice(at + 1).trim();
+  if (!alias || !peerName) return null;
+  if (/[\s*]/.test(alias)) return null;
+  if (!FEDERATED_QUALIFIED_PEER_RE.test(peerName)) return null;
+  return {
+    alias,
+    peerName,
+    qualifiedAlias: `${alias}@${peerName}`,
+  };
+}
+
+export function isFederatedAlias(raw: string | null | undefined): boolean {
+  return parseFederatedAlias(raw) !== null;
+}
+
+function tokenFingerprint(token: string | null | undefined): string {
+  const raw = String(token ?? '').trim();
+  if (!raw) return '0';
+  let h = 0x811c9dc5;
+  for (let i = 0; i < raw.length; i++) {
+    h ^= raw.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16);
+}
+
+/** Stable account+network scope key for clearing cached federation directory immediately on switch. */
+export function federationDirectoryScopeKey(
+  cfg: Pick<HubConfig, 'profileId' | 'serverUrl' | 'token' | 'networkId' | 'username'>,
+  networkIdOverride?: string | null,
+): string {
+  const net = (networkIdOverride ?? cfg.networkId ?? '').trim();
+  return [
+    (cfg.profileId ?? '').trim(),
+    normalizeBaseUrl(cfg.serverUrl),
+    (cfg.username ?? '').trim(),
+    tokenFingerprint(cfg.token),
+    net,
+  ].join('|');
+}
+
+export type FederatedNodeStatusTone = 'working' | 'online' | 'error' | 'offline';
+
+export function federatedNodeStatusTone(status: string | null | undefined): FederatedNodeStatusTone {
+  const s = String(status ?? '').trim().toLowerCase();
+  if (s === 'working' || s === 'running') return 'working';
+  if (s === 'online' || s === 'idle') return 'online';
+  if (s === 'error' || s === 'failed') return 'error';
+  return 'offline';
+}
+
+export interface FederationDirectoryNode {
+  alias: string;
+  status: string;
+  qualified_alias: string;
+}
+
+export interface FederationDirectoryPeer {
+  peer_hub_id: string;
+  peer_name: string;
+  status: string;
+  fetched_at: string | null;
+  error: string | null;
+  nodes: FederationDirectoryNode[];
+}
+
+export interface FederationDirectoryResponse {
+  ok: true;
+  enabled: boolean;
+  peers: FederationDirectoryPeer[];
+}
+
+function nodeStatusSortRank(status: string): number {
+  const tone = federatedNodeStatusTone(status);
+  if (tone === 'working') return 0;
+  if (tone === 'online') return 1;
+  if (tone === 'error') return 2;
+  return 3;
+}
+
+/** Pure defensive parser for GET /api/federation/directory response. */
+export function parseFederationDirectoryResponse(raw: unknown): FederationDirectoryResponse | null {
+  const obj = asObj(raw);
+  if (!obj) return null;
+  if (obj.ok === false) return null;
+  if (obj.enabled === false) {
+    return { ok: true, enabled: false, peers: [] };
+  }
+  if (!Array.isArray(obj.peers)) return null;
+
+  const byPeerName = new Map<string, FederationDirectoryPeer>();
+  for (const row of obj.peers) {
+    const p = asObj(row);
+    if (!p) continue;
+    const peerName = cleanStr(p.peer_name, 64);
+    if (!peerName) continue;
+    const peerHubId = cleanStr(p.peer_hub_id, 128);
+    const status = cleanStr(p.status, 32) || 'active';
+    const fetchedAt = typeof p.fetched_at === 'string' && p.fetched_at.trim()
+      ? p.fetched_at.trim()
+      : (typeof p.fetched_at === 'number' && Number.isFinite(p.fetched_at) ? new Date(p.fetched_at).toISOString() : null);
+    const error = typeof p.error === 'string' && p.error.trim() ? p.error.trim() : null;
+
+    const nodes: FederationDirectoryNode[] = [];
+    const seenQualified = new Set<string>();
+    if (Array.isArray(p.nodes)) {
+      for (const nRaw of p.nodes) {
+        const n = asObj(nRaw);
+        if (!n) continue;
+        const alias = cleanStr(n.alias, 128);
+        if (!alias || alias.includes('@') || alias.includes('*')) continue;
+        const rawQual = cleanStr(n.qualified_alias, 192);
+        const qualifiedAlias = rawQual && parseFederatedAlias(rawQual) ? rawQual : `${alias}@${peerName}`;
+        if (seenQualified.has(qualifiedAlias)) continue;
+        seenQualified.add(qualifiedAlias);
+        const nodeStatus = cleanStr(n.status, 32) || 'offline';
+        nodes.push({ alias, status: nodeStatus, qualified_alias: qualifiedAlias });
+      }
+    }
+    nodes.sort((a, b) => nodeStatusSortRank(a.status) - nodeStatusSortRank(b.status) || a.alias.localeCompare(b.alias));
+
+    byPeerName.set(peerName, {
+      peer_hub_id: peerHubId,
+      peer_name: peerName,
+      status,
+      fetched_at: fetchedAt,
+      error,
+      nodes,
+    });
+  }
+
+  const peers = Array.from(byPeerName.values()).sort((a, b) => a.peer_name.localeCompare(b.peer_name));
+  return { ok: true, enabled: obj.enabled !== false, peers };
+}
+
+/**
+ * GET /api/federation/directory?network_id=<net>[&refresh=1]
+ * Fetches remote exposed node directories from paired external Hubs.
+ * Degrades cleanly to `code: 'disabled'` on older Hubs (404/405/501/503) or when federation is disabled.
+ */
+export function fetchFederationDirectory(
+  cfg: HubConfig,
+  networkId: string,
+  opts?: FederationRequestOptions & { refresh?: boolean },
+): Promise<FederationResult<FederationDirectoryResponse>> {
+  const net = (networkId || '').trim();
+  if (!net) return Promise.resolve({ ok: false, code: 'invalid', message: 'network_id_required' });
+  const qs = new URLSearchParams({ network_id: net });
+  if (opts?.refresh) qs.set('refresh', '1');
+  return federationRequest(
+    cfg,
+    `/api/federation/directory?${qs.toString()}`,
+    { method: 'GET', auth: true },
+    obj => parseFederationDirectoryResponse(obj),
+    opts,
+  );
+}
+
+const defaultDirectoryMatch = (text: string, q: string): boolean =>
+  text.toLowerCase().includes(q.toLowerCase());
+
+/**
+ * Filter remote directory peers & nodes by search query.
+ * - Matches `node.alias`, `node.qualified_alias`, and `peer.peer_name`.
+ * - Hides empty healthy peers (0 nodes, no error) so the list stays uncluttered.
+ * - Preserves peers with `error` (e.g. `directory_unavailable`) when unfiltered or when `peer_name` matches.
+ */
+export function filterFederationDirectoryPeers(
+  peers: readonly FederationDirectoryPeer[],
+  query: string,
+  match: (text: string, q: string) => boolean = defaultDirectoryMatch,
+): FederationDirectoryPeer[] {
+  const q = String(query ?? '').trim();
+  const out: FederationDirectoryPeer[] = [];
+  for (const peer of peers) {
+    if (!q) {
+      if (peer.nodes.length > 0 || peer.error) out.push(peer);
+      continue;
+    }
+    const peerMatches = match(peer.peer_name, q);
+    const matchedNodes = peerMatches
+      ? peer.nodes
+      : peer.nodes.filter(n => match(n.alias, q) || match(n.qualified_alias, q));
+    if (matchedNodes.length > 0 || (peer.error && peerMatches)) {
+      out.push({ ...peer, nodes: matchedNodes });
+    }
+  }
+  return out;
+}
+
+export function countFederationDirectoryNodes(peers: readonly FederationDirectoryPeer[]): number {
+  let count = 0;
+  for (const peer of peers) count += peer.nodes.length;
+  return count;
+}
+
+export interface FederatedChatPolicy {
+  isFederated: boolean;
+  peerName: string;
+  remoteAlias: string;
+  qualifiedAlias: string;
+  humanChatSupported: boolean;
+  capabilityLoading: boolean;
+  showUpgradeNotice: boolean;
+  canSendPlainText: boolean;
+  allowAttachments: boolean;
+  allowVoiceInput: boolean;
+  allowVoiceCall: boolean;
+  allowModelPicker: boolean;
+  allowVariantPicker: boolean;
+  allowNodeInfoPanel: boolean;
+  allowLocalProbes: boolean;
+  allowToolRail: boolean;
+  allowOnlyMe: boolean;
+  allowLiveStream: boolean;
+  allowSlashAndMention: boolean;
+}
+
+/**
+ * Pure policy matrix for ChatScreen when opening a local alias vs a federated `<alias>@<peer_name>`.
+ * Remote federated chats strictly allow plain-text messaging (when Hub advertises `federation_human_chat`)
+ * and disable all local-only controls (attachments, voice, model/variant pickers, node info/rules/skills/dept/owner/whitelist).
+ */
+export function resolveFederatedChatPolicy(
+  alias: string | null | undefined,
+  opts: { capabilitiesLoaded: boolean; capabilities: readonly string[] },
+): FederatedChatPolicy {
+  const parsed = parseFederatedAlias(alias);
+  if (!parsed) {
+    return {
+      isFederated: false,
+      peerName: '',
+      remoteAlias: String(alias ?? ''),
+      qualifiedAlias: String(alias ?? ''),
+      humanChatSupported: true,
+      capabilityLoading: false,
+      showUpgradeNotice: false,
+      canSendPlainText: true,
+      allowAttachments: true,
+      allowVoiceInput: true,
+      allowVoiceCall: true,
+      allowModelPicker: true,
+      allowVariantPicker: true,
+      allowNodeInfoPanel: true,
+      allowLocalProbes: true,
+      allowToolRail: true,
+      allowOnlyMe: true,
+      allowLiveStream: true,
+      allowSlashAndMention: true,
+    };
+  }
+  const humanChatSupported = supportsFederationHumanChat(opts.capabilities);
+  const capabilityLoading = !opts.capabilitiesLoaded;
+  return {
+    isFederated: true,
+    peerName: parsed.peerName,
+    remoteAlias: parsed.alias,
+    qualifiedAlias: parsed.qualifiedAlias,
+    humanChatSupported,
+    capabilityLoading,
+    showUpgradeNotice: opts.capabilitiesLoaded && !humanChatSupported,
+    canSendPlainText: opts.capabilitiesLoaded && humanChatSupported,
+    allowAttachments: false,
+    allowVoiceInput: false,
+    allowVoiceCall: false,
+    allowModelPicker: false,
+    allowVariantPicker: false,
+    allowNodeInfoPanel: false,
+    allowLocalProbes: false,
+    allowToolRail: false,
+    allowOnlyMe: false,
+    allowLiveStream: false,
+    allowSlashAndMention: false,
+  };
+}
