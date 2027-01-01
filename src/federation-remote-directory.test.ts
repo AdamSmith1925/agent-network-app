@@ -19,7 +19,7 @@ import {
   supportsFederationHumanChat,
   type FederationDirectoryPeer,
 } from './hub-federation';
-import { replyWakesConversation } from './reply-wake';
+import { onConversationReply, replyWakesConversation } from './reply-wake';
 import type { HubConfig } from './api';
 
 let pass = 0;
@@ -334,11 +334,37 @@ async function runAsync() {
   ck('fetchFederationDirectory rejects empty network_id',
     !missingNetRes.ok && missingNetRes.code === 'invalid');
 
-  // 11. Source wiring contracts
+  // 11. Source wiring contracts & live SSE wake verification
+  let sseWoke = 0;
+  let emitSse: ((ev: any) => void) | null = null;
+  const offReply = onConversationReply(
+    CFG,
+    'node@peer',
+    () => { sseWoke++; },
+    {
+      coalesceMs: 0,
+      open: (_cfg, _netId, handlers) => {
+        emitSse = handlers.onEvent;
+        return () => { emitSse = null; };
+      },
+    },
+  );
+  emitSse?.({ type: 'new_reply', from: 'node@peer', to: 'alice', task_id: 't_fed_1' });
+  await new Promise(resolve => setTimeout(resolve, 15));
+  offReply();
+
   const agentsSrc = readFileSync(new URL('./AgentsScreen.tsx', import.meta.url), 'utf8');
   const chatSrc = readFileSync(new URL('./ChatScreen.tsx', import.meta.url), 'utf8');
   const dirSrc = readFileSync(new URL('./FederatedDirectorySection.tsx', import.meta.url), 'utf8');
   const composerSrc = readFileSync(new URL('./ComposerRowParts.tsx', import.meta.url), 'utf8');
+
+  const replyEffectIdx = chatSrc.indexOf('onConversationReply(cfg, alias,');
+  const replyEffectWindow = replyEffectIdx > 0 ? chatSrc.slice(Math.max(0, replyEffectIdx - 120), replyEffectIdx + 80) : '';
+  ck('ChatScreen onConversationReply SSE wake is never gated by allowLocalProbes and responds to from="node@peer"',
+    sseWoke === 1
+    && replyEffectIdx > 0
+    && replyEffectWindow.includes('if (!foreground) return;')
+    && !replyEffectWindow.includes('allowLocalProbes'));
 
   ck('AgentsScreen gates directory on supportsFederationDirectory, clears on scope switch, and avoids short polling',
     agentsSrc.includes('supportsFederationDirectory')
@@ -359,7 +385,8 @@ async function runAsync() {
     && chatSrc.includes('fedPolicy.canSendPlainText')
     && chatSrc.includes('fedPolicy.allowNodeInfoPanel')
     && chatSrc.includes('hidePlus={!fedPolicy.allowAttachments}')
-    && composerSrc.includes('hidePlus = false'));
+    && composerSrc.includes('hidePlus = false')
+    && composerSrc.includes('const sendDisabled = rawSendDisabled || sendBlocked;'));
 
   console.log(`\nfederation remote directory: ${pass}/${total} passed`);
   process.exit(pass === total ? 0 : 1);

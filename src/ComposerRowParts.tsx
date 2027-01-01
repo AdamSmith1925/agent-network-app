@@ -35,7 +35,7 @@ function useReduceMotion(): boolean {
  * The gap before 发送 is the row gap (ChatScreen styles.inputRow.gap = spacing.sm), so
  * field → ＋ and ＋ → 发送 are the same distance.
  */
-export function ComposerRightSlot({ slot, sendDisabled, sendBlocked = false, plusOpen, onSend, onPlus, embedded = false, hidePlus = false }: {
+export function ComposerRightSlot({ slot, sendDisabled: rawSendDisabled, sendBlocked = false, plusOpen, onSend, onPlus, embedded = false, hidePlus = false }: {
   embedded?: boolean;
   hidePlus?: boolean;
   slot: Slot;
@@ -45,6 +45,7 @@ export function ComposerRightSlot({ slot, sendDisabled, sendBlocked = false, plu
   onSend: () => void;
   onPlus: () => void;
 }) {
+  const sendDisabled = rawSendDisabled || sendBlocked;
   const reduceMotion = useReduceMotion();
   const { t } = useTranslation();
   const show = slot === 'send';
@@ -86,11 +87,11 @@ export function ComposerRightSlot({ slot, sendDisabled, sendBlocked = false, plu
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('chat.send')}
-            accessibilityState={{ disabled: sendDisabled || sendBlocked }}
+            accessibilityState={{ disabled: sendDisabled }}
             testID="composer-send"
             onLayout={e => { const w = Math.ceil(e.nativeEvent.layout.width); if (w > 0 && w !== pillWidth) setPillWidth(w); }}
-            style={({ pressed }) => [styles.sendPill, styles.sendPillPinned, embedded && styles.sendEmbedded, (sendDisabled || sendBlocked) && styles.sendPillDisabled, pressed && { opacity: 0.7 }]}
-            onPress={() => { if (!sendBlocked) onSend(); }}
+            style={({ pressed }) => [styles.sendPill, styles.sendPillPinned, embedded && styles.sendEmbedded, sendDisabled && styles.sendPillDisabled, pressed && { opacity: 0.7 }]}
+            onPress={onSend}
             disabled={sendDisabled || !show}
           >
             <Text style={styles.sendPillText}>{t('chat.send')}</Text>

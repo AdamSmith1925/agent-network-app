@@ -1572,7 +1572,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   const shownTaskIds = useRef<Set<string>>(new Set());
   shownTaskIds.current = new Set(messages.map(m => m.task_id).filter((id): id is string => !!id));
   useEffect(() => {
-    if (!foreground || !fedPolicy.allowLocalProbes) return;
+    if (!foreground) return;
     let live = true;
     const off = onConversationReply(cfg, alias, () => {
       void rounds.reply(async () => {
