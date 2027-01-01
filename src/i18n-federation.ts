@@ -185,4 +185,22 @@ registerTranslations({
   // Cross-Hub origin badge (Chat & Inbox)
   'federation.originBadge': ['外部 Hub · {source}', 'External Hub · {source}'],
   'federation.originBadgeShort': ['外部 Hub', 'External Hub'],
+
+  // Per-node Chat Info federation config (#86)
+  'federation.nodeSummaryConfigured': ['已配 {count} 个 Hub', '{count} Hub(s) configured'],
+  'federation.nodeSummaryNone': ['未配置', 'Not configured'],
+  'federation.nodeModalTitle': ['跨 Hub 联邦 · {alias}', 'Cross-Hub Federation · {alias}'],
+  'federation.nodeModalSubtitle': ['配置此节点与外部 Hub 的互通白名单', 'Configure cross-Hub whitelist access for this node'],
+  'federation.nodeInboundLabel': ['对外开放', 'Expose inbound'],
+  'federation.nodeInboundHint': ['允许对方 Hub 向此节点发送任务', 'Allow the remote Hub to send tasks to this node'],
+  'federation.nodeOutboundLabel': ['允许外发', 'Allow outbound'],
+  'federation.nodeOutboundHint': ['允许此节点向对方 Hub 发送任务', 'Allow this node to send tasks to the remote Hub'],
+  'federation.nodeNoPeersTitle': ['尚未建联外部 Hub', 'No paired external Hubs yet'],
+  'federation.nodeNoPeersHint': [
+    '请前往「设置 → 跨 Hub 联邦」完成配对后，再回到这里为节点开启互通权限。',
+    'Pair an external Hub in Settings → Cross-Hub Federation first, then return here to enable access for this node.',
+  ],
+  'federation.nodePeerReadonly': ['该外部 Hub 当前为{status}状态，无法修改白名单', 'This remote Hub is {status}; whitelist cannot be edited'],
+  'federation.nodeRouteSaved': ['已保存', 'Saved'],
+  'federation.nodeLoadFailed': ['无法加载跨 Hub 联邦列表，请重试', 'Could not load federated Hubs. Please retry.'],
 });

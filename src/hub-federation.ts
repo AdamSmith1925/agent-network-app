@@ -213,6 +213,79 @@ export function peerRouteSets(peer: Pick<FederationPeer, 'routes'> | null | unde
   };
 }
 
+/**
+ * Pure single-alias toggle on a peer route whitelist.
+ * Adds or removes ONLY `alias` while preserving every other whitelisted node verbatim (anti-overwrite guard).
+ */
+export function toggleAliasInPeerRoute(
+  currentAliases: readonly string[],
+  alias: string,
+  enabled: boolean,
+): string[] {
+  const base = dedupeAliases(currentAliases);
+  const target = (alias || '').trim();
+  if (!target) return base;
+  const has = base.includes(target);
+  if (enabled) {
+    return has ? base : [...base, target];
+  }
+  return has ? base.filter(item => item !== target) : base;
+}
+
+/** Inspect whether a given local `alias` is enabled for inbound/outbound on a specific peer. */
+export function nodePeerRouteFlags(
+  peer: Pick<FederationPeer, 'routes'> | null | undefined,
+  alias: string,
+): { inbound: boolean; outbound: boolean } {
+  const target = (alias || '').trim();
+  if (!target) return { inbound: false, outbound: false };
+  const { exposedAliases, allowedSenders } = peerRouteSets(peer);
+  return {
+    inbound: exposedAliases.includes(target),
+    outbound: allowedSenders.includes(target),
+  };
+}
+
+export interface NodeFederationSummary {
+  totalPeerCount: number;
+  activePeerCount: number;
+  configuredPeerCount: number;
+  inboundPeerCount: number;
+  outboundPeerCount: number;
+}
+
+/** Summarize a single node's federation status across paired Hubs (only active peers count as configured). */
+export function summarizeNodeFederation(
+  peers: readonly FederationPeer[],
+  alias: string,
+): NodeFederationSummary {
+  let activePeerCount = 0;
+  let configuredPeerCount = 0;
+  let inboundPeerCount = 0;
+  let outboundPeerCount = 0;
+  for (const peer of peers) {
+    if (peer.status !== 'active') continue;
+    activePeerCount++;
+    const flags = nodePeerRouteFlags(peer, alias);
+    if (flags.inbound) inboundPeerCount++;
+    if (flags.outbound) outboundPeerCount++;
+    if (flags.inbound || flags.outbound) configuredPeerCount++;
+  }
+  return {
+    totalPeerCount: peers.length,
+    activePeerCount,
+    configuredPeerCount,
+    inboundPeerCount,
+    outboundPeerCount,
+  };
+}
+
+/** Sort peers for single-node configuration: active first, then suspended, then revoked, then peer_name. */
+export function sortFederationPeersForNode(peers: readonly FederationPeer[]): FederationPeer[] {
+  const rank = (status: FederationPeerStatus) => (status === 'active' ? 0 : status === 'suspended' ? 1 : 2);
+  return [...peers].sort((a, b) => rank(a.status) - rank(b.status) || a.peer_name.localeCompare(b.peer_name));
+}
+
 /** Filter Hub nodes to eligible local agent aliases (excludes host_supervisor & merges saved aliases). */
 export function filterWhitelistCandidateNodes(
   nodes: readonly Partial<HubNode>[],
@@ -594,6 +667,49 @@ export function deleteFederationPeer(
 }
 
 /**
+ * 7a. PUT /api/federation/peers/:peer_id/routes (single direction).
+ * Touches ONLY the specified direction so concurrent edits to the opposite direction are never clobbered.
+ */
+export async function updateFederationPeerSingleRoute(
+  cfg: HubConfig,
+  networkId: string,
+  peerId: string,
+  direction: 'inbound' | 'outbound',
+  aliases: readonly string[],
+  opts?: FederationRequestOptions,
+): Promise<FederationResult<string[]>> {
+  const net = (networkId || '').trim();
+  const id = (peerId || '').trim();
+  if (!net || !id) return { ok: false, code: 'invalid', message: 'missing_peer_or_network' };
+
+  const cleanList = dedupeAliases(aliases);
+  if (cleanList.length > FEDERATION_MAX_ALIASES) {
+    return { ok: false, code: 'invalid', message: 'too_many_aliases' };
+  }
+
+  const path = `/api/federation/peers/${encodeURIComponent(id)}/routes`;
+  const res = await federationRequest(
+    cfg,
+    path,
+    {
+      method: 'PUT',
+      auth: true,
+      body: {
+        network_id: net,
+        local_network_id: net,
+        direction,
+        exposed_aliases: direction === 'inbound' ? cleanList : [],
+        allowed_senders: direction === 'outbound' ? cleanList : [],
+      },
+    },
+    obj => (obj.ok === true ? { ok: true } : null),
+    opts,
+  );
+  if (!res.ok) return res;
+  return { ok: true, data: cleanList };
+}
+
+/**
  * 7. PUT /api/federation/peers/:peer_id/routes — Save inbound & outbound node whitelists.
  * Backend strictly forbids mixing inbound and outbound arrays in a single PUT, so we always send
  * two sequential single-direction requests: inbound (exposed_aliases) then outbound (allowed_senders).
@@ -605,57 +721,13 @@ export async function saveFederationPeerRoutes(
   routes: { exposedAliases: readonly string[]; allowedSenders: readonly string[] },
   opts?: FederationRequestOptions,
 ): Promise<FederationResult<{ exposedAliases: string[]; allowedSenders: string[] }>> {
-  const net = (networkId || '').trim();
-  const id = (peerId || '').trim();
-  if (!net || !id) return { ok: false, code: 'invalid', message: 'missing_peer_or_network' };
-
-  const exposedAliases = dedupeAliases(routes.exposedAliases);
-  const allowedSenders = dedupeAliases(routes.allowedSenders);
-  if (exposedAliases.length > FEDERATION_MAX_ALIASES || allowedSenders.length > FEDERATION_MAX_ALIASES) {
-    return { ok: false, code: 'invalid', message: 'too_many_aliases' };
-  }
-
-  const path = `/api/federation/peers/${encodeURIComponent(id)}/routes`;
-
-  const inboundRes = await federationRequest(
-    cfg,
-    path,
-    {
-      method: 'PUT',
-      auth: true,
-      body: {
-        network_id: net,
-        local_network_id: net,
-        direction: 'inbound',
-        exposed_aliases: exposedAliases,
-        allowed_senders: [],
-      },
-    },
-    obj => (obj.ok === true ? { ok: true } : null),
-    opts,
-  );
+  const inboundRes = await updateFederationPeerSingleRoute(cfg, networkId, peerId, 'inbound', routes.exposedAliases, opts);
   if (!inboundRes.ok) return inboundRes;
 
-  const outboundRes = await federationRequest(
-    cfg,
-    path,
-    {
-      method: 'PUT',
-      auth: true,
-      body: {
-        network_id: net,
-        local_network_id: net,
-        direction: 'outbound',
-        exposed_aliases: [],
-        allowed_senders: allowedSenders,
-      },
-    },
-    obj => (obj.ok === true ? { ok: true } : null),
-    opts,
-  );
+  const outboundRes = await updateFederationPeerSingleRoute(cfg, networkId, peerId, 'outbound', routes.allowedSenders, opts);
   if (!outboundRes.ok) return outboundRes;
 
-  return { ok: true, data: { exposedAliases, allowedSenders } };
+  return { ok: true, data: { exposedAliases: inboundRes.data, allowedSenders: outboundRes.data } };
 }
 
 // ── #7068 PR1: 1-copy pairing bundle codec & 15-min TTL local pairing state ───

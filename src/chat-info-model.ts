@@ -87,6 +87,7 @@ export type ChatInfoRowKey =
   | 'node'
   | 'department'
   | 'owner'
+  | 'federation'
   | 'agyLogin'
   | 'codexLogin'
   | 'codexModelSource'
@@ -152,6 +153,8 @@ export interface ChatInfoInput {
   department?: { label: string; editable?: boolean; readonlySuffix?: string; note?: string | null } | null;
   /** #7052 —— 「人类负责人」行（紧邻所属部门；只读态隐藏右侧跳转箭头）。 */
   owner?: { label: string; editable?: boolean; note?: string | null } | null;
+  /** #86 —— 「跨 Hub 联邦」行（仅管理员且 Hub 开启联邦时显示，紧邻人类负责人下方）。 */
+  federation?: { detail: string; note?: string | null } | null;
   /** agy（antigravity-acp）节点登录状态与一键触发 `agy acp --login` 切号入口（仅 agy_login_capable === true 时传入）。 */
   agyLogin?: { state: AgyLoginDisplayState; detail: string } | null;
   /** #6173 —— Codex 节点登录状态与一键 Device Code 登录/切号入口（仅 codex_login_capable === true 时传入）。 */
@@ -197,6 +200,16 @@ export function chatInfoGroups(input: ChatInfoInput): ChatInfoRow[][] {
         label: '人类负责人',
         detail: input.owner.label,
         ...(readonly ? { readonly: true } : {}),
+        ...(note ? { note } : {}),
+      });
+    }
+    if (input.federation) {
+      const note = input.federation.note?.trim() || undefined;
+      head.push({
+        key: 'federation',
+        kind: 'link',
+        label: '跨 Hub 联邦',
+        detail: input.federation.detail,
         ...(note ? { note } : {}),
       });
     }
@@ -299,6 +312,7 @@ export function chatInfoRowVisual(key: ChatInfoRowKey): ChatInfoRowVisual {
   switch (key) {
     case 'department': return { icon: 'business-outline', tone: 'accent' };
     case 'owner': return { icon: 'person-outline', tone: 'accent' };
+    case 'federation': return { icon: 'globe-outline', tone: 'accent' };
     case 'search': return { icon: 'search-outline', tone: 'accent' };
     case 'searchFiles': return { icon: 'folder-open-outline', tone: 'accent' };
     case 'onlyMe': return { icon: 'funnel-outline', tone: 'accent' };
