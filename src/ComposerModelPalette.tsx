@@ -458,7 +458,7 @@ export default function ComposerModelPalette({
   const effectiveBusy = busy || externalWriteBusy || unconfirmedLocked;
   const checkColor = pickAccessibleAccent(colors.accent, colors.railActiveBg, colors.text, 3.0);
   useEffect(() => {
-    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    if (Platform.OS !== 'web' || typeof document === 'undefined' || providerModalOpen) return;
     if (!desktop) {
       const active = document.activeElement as HTMLElement | null;
       const tag = active?.tagName?.toUpperCase() ?? '';
@@ -467,11 +467,28 @@ export default function ComposerModelPalette({
       }
     }
     const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.preventDefault(); closeRef.current(); }
+      if (event.key !== 'Escape' || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeRef.current();
     };
-    document.addEventListener('keydown', escape);
-    return () => document.removeEventListener('keydown', escape);
-  }, [desktop]);
+    // Desktop uses an anchored card, not the mobile Modal backdrop. Capture
+    // before RN Web Pressables consume the click. Let the trigger toggle once.
+    const outside = (event: MouseEvent) => {
+      if (!(event.target instanceof Element) || event.target.closest('[data-testid="composer-model-sheet"], [data-testid="composer-model-entry"]')) return;
+      // Match the modal backdrop: dismiss without activating e.g. Stop or Send.
+      event.preventDefault();
+      event.stopPropagation();
+      closeRef.current();
+    };
+    // The desktop search field consumes bubbling key events.
+    document.addEventListener('keydown', escape, desktop);
+    if (desktop) document.addEventListener('click', outside, true);
+    return () => {
+      document.removeEventListener('keydown', escape, desktop);
+      if (desktop) document.removeEventListener('click', outside, true);
+    };
+  }, [desktop, providerModalOpen]);
 
   // 打开面板就读一次受权配置：footer 的基准值与写入用的 baseRevision 都来自它。
   // 这不是「乐观值」：它只是节点当前真实配置，切没切成仍由写后的 ACK+读回决定。
