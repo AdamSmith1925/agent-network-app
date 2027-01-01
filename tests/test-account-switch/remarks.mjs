@@ -23,7 +23,11 @@ function accounts({ theme, language }) {
       window.accountActions.push([cmd, args.profileId]);
       return null;
     }
-    if (['switch_desktop_profile', 'update_desktop_profile', 'remove_desktop_profile', 'plugin:webview|create_webview_window'].includes(cmd)) window.accountActions.push(cmd);
+    if (cmd === 'switch_desktop_profile') {
+      window.accountActions.push([cmd, args.profileId]);
+      return JSON.stringify({ ...JSON.parse(await invoke('load_active_desktop_profile')), ...profiles.find(p => p.profileId === args.profileId) });
+    }
+    if (['update_desktop_profile', 'remove_desktop_profile', 'plugin:webview|create_webview_window'].includes(cmd)) window.accountActions.push(cmd);
     return invoke(cmd, args);
   };
 }
@@ -50,7 +54,7 @@ async function check(width, theme, language) {
     if (process.env.OUT) await panel.screenshot({ path: process.env.OUT + '/' + width + '-' + step + '.png', animations: 'disabled' });
   };
   try {
-    await page.goto(web.url);
+    await page.goto(web.url + '?safeAreaSim=0,0,0,0');
     await open();
     await edit('lab').waitFor();
     assert.equal(await edit('local-workspace').count(), 0);
@@ -105,7 +109,21 @@ async function check(width, theme, language) {
     assert.equal(await input.inputValue(), '公司主网');
     await id('account-switch-nick-cancel').click();
     assert.equal(await label('office'), '公司主网');
-    if (phone) {
+    if (!phone) {
+      await id('account-switch-close').click();
+      await page.evaluate(() => window.__anetLayoutSweep.setScreen({ name: 'settings' }));
+      const saved = id('settings-profile-lab');
+      await saved.waitFor();
+      assert.ok(await id('desktop-rail-account').isVisible());
+      assert.ok(await id('settings-sign-out-row').isVisible());
+      assert.equal(await id('settings-switch-account-row').count(), 0);
+      await id('settings-sidebar').locator('input').fill(language === 'zh' ? '切换账号' : 'Switch account');
+      await id('settings-account-security').waitFor({ state: 'hidden' });
+      assert.equal(await id('settings-switch-account-row').count(), 0);
+      await saved.click();
+      await page.waitForFunction(() => window.accountActions.length > 0);
+      assert.deepEqual(await page.evaluate(() => window.accountActions), [['switch_desktop_profile', 'lab']]);
+    } else {
       // A real switcher and compact settings page, with the native calls recorded by the isolated bridge.
       await id('account-switch-close').click();
       await id('mobile-tab-settings').click();

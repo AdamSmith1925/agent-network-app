@@ -24,7 +24,15 @@ const keys = account.rows.map(r => r.key);
 ck('S1 the account category has 切换账号 directly above 退出账号 and 移除当前账号', keys.indexOf('switchAccount') >= 0 && keys.indexOf('signOut') === keys.indexOf('switchAccount') + 1 && keys.indexOf('logout') === keys.indexOf('signOut') + 1, keys.join(','));
 ck('S2 searching 服务器 / switch finds it (account and server are one entry)', ['服务器', 'switch', '切换账号'].every(q => filterSettings(q).some(c => c.key === 'account' && c.rows.some(r => r.key === 'switchAccount'))));
 ck('S2b searching 退出账号 / sign out / 登出 finds signOut', ['退出账号', '退出登录', '登出', 'sign out'].every(q => filterSettings(q).some(c => c.key === 'account' && c.rows.some(r => r.key === 'signOut'))));
-ck('S3 it exists on every platform (phone and desktop)', ['android', 'ios', 'desktop', 'web'].every(pl => filterSettings('', {}, undefined, pl as any).some(c => c.rows.some(r => r.key === 'switchAccount') && c.rows.some(r => r.key === 'signOut'))));
+ck('S3 phone and browser keep the switcher and sign-out actions', (['android', 'ios', 'web'] as const).every(pl =>
+  filterSettings('', {}, undefined, pl).some(c => c.rows.some(r => r.key === 'switchAccount') && c.rows.some(r => r.key === 'signOut'))));
+const desktopAccountKeys = (q: string) => filterSettings(q, {}, undefined, 'desktop')
+  .find(c => c.key === 'account')?.rows.map(r => r.key) ?? [];
+ck('S3a desktop keeps saved accounts and sign out without a duplicate switch row',
+  ['profiles', 'addAccount', 'signOut', 'logout'].every(key => desktopAccountKeys('').includes(key))
+  && !desktopAccountKeys('').includes('switchAccount'));
+ck('S3b desktop searches point to the saved account list', ['切换账号', '多账号', 'switch', 'Switch account', 'server'].every(q =>
+  desktopAccountKeys(q).includes('profiles') && !desktopAccountKeys(q).includes('switchAccount')));
 
 // ── phone list: its own block right above 退出登录, same block style ──
 const phoneSwitch = settings.indexOf('testID="settings-switch-account-block"');
@@ -51,7 +59,8 @@ ck('S6d both dialogs bind the active profile and display its nickname',
 const wideSwitch = settings.indexOf('testID="settings-switch-account-row"');
 const wideSignOut = settings.indexOf('testID="settings-sign-out-row"');
 const wideLogout = settings.indexOf("show('account', 'logout') && canLogout ?");
-ck('S7 wide/desktop: 切换账号 row sits directly before 退出账号, both before 移除当前账号', wideSwitch > 0 && wideSignOut > wideSwitch && wideLogout > wideSignOut && !settings.slice(wideSwitch, wideSignOut).includes('</SettingsGroup>'));
+ck('S7 wide non-desktop layouts: switch row is platform-filtered and precedes sign out',
+  settings.includes("show('account', 'switchAccount') ? (") && wideSwitch > 0 && wideSignOut > wideSwitch && wideLogout > wideSignOut && !settings.slice(wideSwitch, wideSignOut).includes('</SettingsGroup>'));
 ck('S7b wide/desktop: 退出账号 opens confirm dialog and clears chat process & local IPC before calling onSignOut', settings.includes('testID="settings-sign-out-dialog"') && settings.includes('testID="settings-sign-out-confirm"') && /testID="settings-sign-out-confirm"[\s\S]*?clearAllChatProcessHistory\(\)[\s\S]*?activateLocalIpcScope\(null\)[\s\S]*?onSignOut/.test(settings));
 // ── the switcher ──
 ck('S8 phone gets the bottom sheet, wide/desktop gets the dialog (not a phone sheet)', settings.includes("variant={compact ? 'sheet' : 'dialog'}"));

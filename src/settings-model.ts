@@ -40,7 +40,7 @@ export const SETTINGS_CATEGORIES: readonly SettingsCategory[] = [
     label: '账号',
     icon: 'person-circle-outline',
     rows: [
-      { key: 'profiles', label: '账号与 Hub', keywords: ['登录', '服务器', 'profile', 'hub', 'account'] },
+      { key: 'profiles', label: '账号与 Hub', keywords: ['登录', '服务器', 'profile', 'hub', 'account', '切换账号', '多账号', 'switch account', 'server'] },
       { key: 'avatar', label: '我的头像', keywords: ['头像', 'avatar', 'profile photo'] },
       { key: 'goals', label: '近期目标与 OKR', keywords: ['OKR', 'okr', '近期目标', '目标', '关键结果', 'goals', 'goal', 'objective', 'kr', 'key result'] },
       { key: 'addAccount', label: '添加 Hub / 账号', keywords: ['添加', '登录', 'add'] },
@@ -50,7 +50,8 @@ export const SETTINGS_CATEGORIES: readonly SettingsCategory[] = [
       { key: 'changePassword', label: '修改密码', keywords: ['密码', '改密码', '修改密码', '弱密码', '安全', 'password', 'change password', 'security'] },
       // 外部存储中转(ModelScope / 阿里云 OSS / AWS S3):文件/图片/视频直传直下,不占 Hub 带宽。
       { key: 'storage', label: '文件存储中转', keywords: ['存储', '中转', '图传', '文件', '图片', '视频', '带宽', 'modelscope', '魔搭', '阿里云', 'oss', 'aws', 's3', 'storage', 'relay', 'upload'] },
-      { key: 'switchAccount', label: '切换账号', keywords: ['切换', '服务器', '多账号', 'switch', 'account', 'server'] },
+      // 桌面端已有侧栏入口，设置里直接点已保存的账号切换。
+      { key: 'switchAccount', label: '切换账号', keywords: ['切换', '服务器', '多账号', 'switch', 'account', 'server'], platforms: ['android', 'ios', 'web'] },
       { key: 'signOut', label: '退出账号', keywords: ['退出', '退出登录', '登出', 'sign out', 'logout'] },
       { key: 'logout', label: '移除当前账号', keywords: ['移除', '删除', 'remove', 'delete account'] },
     ],
