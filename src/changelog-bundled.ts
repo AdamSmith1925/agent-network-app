@@ -5,6 +5,14 @@
 export const BUNDLED_RELEASE_BODY: string = [
   "ANet 桌面版有 macOS（Apple Silicon）与 Windows（x64）安装包；Ubuntu 24.04 在提供安装包的版本里才会出现。",
   "",
+  "What's new in 0.2.849:",
+  "- **聊天信息页单节点跨 Hub 联邦白名单（#2655）**：管理员打开任意节点的「聊天信息」页即可在顶部卡片直接查看并配置该节点在各已建联外部 Hub 的「对外开放」与「允许外发」开关，保存前自动基于最新对端白名单仅增删当前节点，避免覆盖其他节点配置；老 Hub、未启用联邦或普通成员自动隐藏。",
+  "- **Per-node Cross-Hub Federation whitelist in Chat Info (#2655)**: Admins can now view and toggle a node's inbound (\"Expose inbound\") and outbound (\"Allow outbound\") permissions across paired external Hubs directly from its Chat Info card, refreshing the latest peer whitelist before each change so other nodes are never overwritten; hidden automatically on older Hubs, when federation is disabled, or for non-admins.",
+  "- **任务仪表盘 Token 消耗（#2654）**：修复部分节点在任务仪表盘 Token 消耗图表中仅显示 `node_xxx` 代号的问题，现在自动解析并显示可读节点名称；饼图各扇区同步直接显示百分比，支持深浅主题高对比度与小扇区外置引线防重叠排布。",
+  "- **Task dashboard token charts (#2654)**: Fixed nodes showing raw `node_xxx` IDs in the task dashboard token charts by resolving readable node names from the network directory and people list; pie slices now display percentage labels directly with theme-aware contrast and non-overlapping callouts for small slices.",
+  "- **桌面端 Agent 详情返回（#2653）**：从桌面端「聊天信息」抽屉进入 Agent 详情页时，左上角提供返回按钮，点击可直接回到上一级聊天信息抽屉。",
+  "- **Desktop agent details back navigation (#2653)**: Added a top-left back button when opening Agent details from the desktop Chat Info drawer so you can return directly to the previous Chat Info drawer.",
+  "",
   "What's new in 0.2.848:",
   "- **跨 Hub 联邦入口层级提升（#2651）**：将「跨 Hub 联邦」从二级「设置 → 服务器」移出，提升至外层「设置 → 功能」（排在「文件中转」下方）与桌面设置搜索/账号页，仅对具备管理权限的管理员显示；桌面端服务器侧栏仍保留一键直达入口。",
   "- **Cross-Hub Federation top-level Settings entry (#2651)**: Promoted Cross-Hub Federation out of the nested Settings → Server subpage into top-level Settings → Features (right below File Relay) and desktop Settings search/Account for admins, while keeping the one-click Server sidebar entry on desktop.",
@@ -3725,6 +3733,7 @@ export const BUNDLED_RELEASE_BODY: string = [
 
 /** Release date (published_at) per version, as far as it was known when this file was generated. */
 export const BUNDLED_RELEASE_DATES: Record<string, string> = {
+  "0.2.848": "2027-01-01T08:56:00Z",
   "0.2.847": "2027-01-01T06:36:05Z",
   "0.2.846": "2027-01-01T05:11:51Z",
   "0.2.845": "2027-01-01T03:19:10Z",
