@@ -95,7 +95,13 @@ import ChatWaitNotice from './ChatWaitNotice';
 import { codexWaitNotice } from './chat-codex-timeout';
 import { openCodeWaitNotice } from './chat-opencode-timeout';
 import { chatSecretRequestFromMeta, secretSavedAfter } from './chat-secret-request';
-import { federatedOriginFromMeta } from './hub-federation';
+import {
+  canManageFederation,
+  federatedOriginFromMeta,
+  fetchFederationPeers,
+  summarizeNodeFederation,
+  type FederationPeer,
+} from './hub-federation';
 import { FederatedOriginBadge } from './FederatedOriginBadge';
 import PromptPendingCard from './PromptPendingCard';
 import { nextPromptPendingOnPoll, type ParsedPromptPending } from './prompt-pending';
@@ -320,6 +326,7 @@ import { messageAvatarAuthor } from './message-avatar-target';
 import { extractAnchorRect, type ProfileCardAnchorRect } from './profile-card-bus';
 import NodeDepartmentPicker from './NodeDepartmentPicker';
 import NodeOwnerPickerModal from './NodeOwnerPickerModal';
+import NodeFederationModal from './NodeFederationModal';
 import { fetchHumans } from './human-dm-api';
 import type { Human } from './human-dm';
 import { canAssignNodeOwner, resolveCurrentOwnerDisplay, supportsNodeOwnerAssign } from './node-owner-model';
@@ -1192,6 +1199,17 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     const timer = setTimeout(() => setOwnerNote(null), 2500);
     return () => clearTimeout(timer);
   }, [ownerNote]);
+  // #86 —— 聊天信息首屏紧邻「人类负责人」的「跨 Hub 联邦」快捷配置入口（仅管理员且 Hub 开启联邦时显示）。
+  const [fedInfo, setFedInfo] = useState<{ networkId: string; peers: FederationPeer[] } | null>(null);
+  const [fedNote, setFedNote] = useState<string | null>(null);
+  const [fedModalOpen, setFedModalOpen] = useState(false);
+  const fedReturnInfoRef = useRef(false);
+  useEffect(() => { setFedInfo(null); setFedNote(null); setFedModalOpen(false); fedReturnInfoRef.current = false; }, [alias, localChatScope]);
+  useEffect(() => {
+    if (!fedNote) return;
+    const timer = setTimeout(() => setFedNote(null), 2500);
+    return () => clearTimeout(timer);
+  }, [fedNote]);
   const [agySwitch, setAgySwitch] = useState<{ scope: object; observedAt: string } | null>(null);
   const [agyNodeInfo, setAgyNodeInfo] = useState<{ scope?: object; alias: string; capable: boolean; state: AgyLoginDisplayState; nodeId: string | null; quota: AgyQuotaSnapshot | null; opencodeUsage?: OpencodeUsageSnapshot | null }>({ alias: '', capable: false, state: 'unknown', nodeId: null, quota: null, opencodeUsage: null });
   const [codexLoginOpen, setCodexLoginOpen] = useState(false);
@@ -2309,7 +2327,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   }, [searchOpen]);
   // #5969 iOS 左边缘右滑返回：上层打开搜索/加号面板/聊天信息/图片预览/弹窗时避让，不穿透误退会话。
   useEdgeSwipeBackBlock(
-    searchOpen || plusMenuOpen || callOpen || infoOpen || contextPopoverOpen || !!viewer || !!menuFor || !!expandFor || !!forwardFor || deptPickerOpen || ownerPickerOpen || !!forkOpenScope,
+    searchOpen || plusMenuOpen || callOpen || infoOpen || contextPopoverOpen || !!viewer || !!menuFor || !!expandFor || !!forwardFor || deptPickerOpen || ownerPickerOpen || fedModalOpen || !!forkOpenScope,
   );
   // 桌面 Ctrl/⌘+F:直接打开「查找聊天内容」(已开就把光标放回搜索框)。登记在 设置 → 快捷键
   // (shortcuts-model.ts FIXED_SHORTCUTS 'chatFind')。只在会话页挂着时生效(节点页的规则文件有自己的 Ctrl/⌘+F)。
@@ -5761,6 +5779,22 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
         editable: Boolean(ownerNodeId && ownerNetworkId && canAssignNodeOwner({ ownerAssignSupported, me, networkId: ownerNetworkId })),
         humans: humansList,
       });
+      const fedNetworkId = ownerNetworkId || pickDefaultNetworkId(me) || '';
+      const fedCfg = fedNetworkId && fedNetworkId !== cfg.networkId ? { ...cfg, networkId: fedNetworkId } : cfg;
+      const canProbeFed = !daemonMgmt && !isHostSupervisorAlias(alias) && !alias.includes('@') && !alias.includes('*')
+        && !!fedNetworkId && canManageFederation(me, fedNetworkId);
+      if (canProbeFed) {
+        void fetchFederationPeers(fedCfg, fedNetworkId).then(fedRes => {
+          if (!live) return;
+          if (fedRes.ok) {
+            setFedInfo({ networkId: fedNetworkId, peers: fedRes.data });
+          } else {
+            setFedInfo(null);
+          }
+        }).catch(() => { if (live) setFedInfo(null); });
+      } else {
+        setFedInfo(null);
+      }
       setAgyNodeInfo({
         scope: effectiveScope,
         alias,
@@ -6884,6 +6918,17 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
           note: ownerNote,
         }
       : null,
+    federation: fedInfo
+      ? (() => {
+          const sum = summarizeNodeFederation(fedInfo.peers, alias);
+          return {
+            detail: sum.configuredPeerCount > 0
+              ? t('federation.nodeSummaryConfigured', { count: sum.configuredPeerCount })
+              : t('federation.nodeSummaryNone'),
+            note: fedNote,
+          };
+        })()
+      : null,
     agyLogin: agyCapable ? { state: agyLoginState, detail: agyAccount.detail } : null,
     codexLogin: codexCapable
       ? {
@@ -6958,6 +7003,17 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
           ownerReturnInfoRef.current = false;
         }
         setOwnerPickerOpen(true);
+        return;
+      case 'federation':
+        if (!fedInfo) return;
+        setFedNote(null);
+        if (chatInfoPresentation({ desktop, hideBack }) === 'page') {
+          fedReturnInfoRef.current = true;
+          setInfoOpen(false);
+        } else {
+          fedReturnInfoRef.current = false;
+        }
+        setFedModalOpen(true);
         return;
       default:
         // 头像行(概览)和各分区行:打开节点信息页的那个分区。
@@ -8992,7 +9048,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
         sessionControlTarget={backgroundTarget}
         onOpenAgyLogin={agyCapable ? () => { setInfoOpen(false); agyDialog.show(); } : undefined}
         onOpenContextDetails={openContextDetailsFromInfo}
-        suppressDismiss={grokLoginOpen || codexSourcePickerOpen || ownerPickerOpen}
+        suppressDismiss={grokLoginOpen || codexSourcePickerOpen || ownerPickerOpen || fedModalOpen}
         onClose={() => setInfoOpen(false)}
         onDismiss={flushInfoReturnFocus}
         onRow={onInfoRow}
@@ -9074,6 +9130,25 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
             void fetchHubNode(refreshCfg, { nodeId: ownerInfo.nodeId!, force: true }).catch(() => {});
             if (ownerReturnInfoRef.current) {
               ownerReturnInfoRef.current = false;
+              setInfoOpen(true);
+            }
+          }}
+        />
+      ) : null}
+      {fedModalOpen && fedInfo ? (
+        <NodeFederationModal
+          cfg={fedInfo.networkId && fedInfo.networkId !== cfg.networkId ? { ...cfg, networkId: fedInfo.networkId } : cfg}
+          networkId={fedInfo.networkId}
+          alias={alias}
+          initialPeers={fedInfo.peers}
+          onPeersUpdated={(nextPeers, saved) => {
+            setFedInfo(prev => (prev ? { ...prev, peers: nextPeers } : prev));
+            if (saved) setFedNote(t('federation.nodeRouteSaved'));
+          }}
+          onClose={() => {
+            setFedModalOpen(false);
+            if (fedReturnInfoRef.current) {
+              fedReturnInfoRef.current = false;
               setInfoOpen(true);
             }
           }}

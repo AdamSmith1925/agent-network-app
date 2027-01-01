@@ -484,6 +484,7 @@ export const chatTranslations = {
   // t('chat.info.'+key) 找不到键,admin 2026-11-20 截图里这一行直接显示原始键名 "chat.info.department"。
   'chat.info.department': ['所属部门', 'Department'],
   'chat.info.owner': ['人类负责人', 'Human owner'],
+  'chat.info.federation': ['跨 Hub 联邦', 'Cross-Hub Federation'],
   'chat.info.searchFiles': ['查找聊天文件', 'Search chat files'],
   'chat.info.onlyMe': ['只看与我相关', 'Only me'],
   'chat.info.agyLogin': ['Antigravity 账号', 'Antigravity account'],
