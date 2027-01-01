@@ -24,6 +24,7 @@ const tables: TranslationTable = {
   'nav.fullscreenExit': ['退出全屏 ({shortcut})', 'Exit fullscreen ({shortcut})'],
   'nav.server': ['服务器', 'Server'],
   'nav.scheduled': ['定时任务', 'Schedules'],
+  'sidebar.resizeNamed': ['拖动调整{name}侧栏宽度，双击恢复默认', 'Drag to resize the {name} sidebar. Double-click to reset.'],
   'chat.empty': ['选择一个 agent 开始聊天', 'Select an agent to start chatting'],
   'chat.emptyHint': ['从左侧打开 Agent，选一个示例或直接告诉它你的目标。', 'Open an Agent on the left, then choose an example or describe your goal.'],
   'chat.reportedModel': ['节点上报：{model}', 'Node-reported: {model}'],

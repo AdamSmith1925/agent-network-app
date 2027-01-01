@@ -647,6 +647,10 @@
       "kind": "stub",
       "secs": 7
     },
+    "test-desktop-sidebars-resize/drive.mjs": {
+      "kind": "stub",
+      "secs": 18
+    },
     "test-task-status-filter/drive.mjs": {
       "kind": "docker",
       "image": "test-phone-board",
