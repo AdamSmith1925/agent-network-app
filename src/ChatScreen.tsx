@@ -98,7 +98,10 @@ import { chatSecretRequestFromMeta, secretSavedAfter } from './chat-secret-reque
 import {
   canManageFederation,
   federatedOriginFromMeta,
+  federationDirectoryScopeKey,
   fetchFederationPeers,
+  isFederatedAlias,
+  resolveFederatedChatPolicy,
   summarizeNodeFederation,
   type FederationPeer,
 } from './hub-federation';
@@ -165,7 +168,7 @@ import { attachmentsFromFiles, filesFromTransfer, plusPressAction, transferHasFi
 import { addToDraft, draftCountLabel, draftImageCount, isDraftImage, isDraftVideo, MAX_DRAFT_IMAGES, MAX_UPLOAD_BYTES, oversizeMessage, remainingImageSlots, removeFromDraft, sendBlocker, willCompressBeforeUpload } from './image-draft';
 import { createUploadMemo, removeAttachmentAt, UPLOAD_CONCURRENCY, withUploadState, type UploadState } from './upload-queue';
 import type { UploadedFile } from './attach';
-import { colors as appColors, onThemeChange, radius, spacing, themeMode, type as typeScale, weight } from './theme';
+import { colors as appColors, mixHex, onThemeChange, radius, spacing, themeMode, type as typeScale, weight } from './theme';
 import { bubbleInk, MineBubble } from './bubble-ink';
 import { popoutHeaderCenterBalanceRight, popoutHeaderCentersIdentity, popoutHeaderChrome, type PopoutChrome } from './window-shell';
 import ChatForkPalette from './ChatForkPalette';
@@ -800,9 +803,43 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   const { colors, mode: chatMode } = useChatTheme();
   const styles = useStyles(appStyles);
   const { language } = useTranslation();
-  const showModelInfo = useShowModelInfo();
+  const rawShowModelInfo = useShowModelInfo();
   // #769: everything below is agent-scoped — use THIS agent's network, not the account's current one.
   const cfg = useMemo(() => cfgForAgent(accountCfg, alias, networkId), [accountCfg, alias, networkId]);
+  // RFC-044 Phase 2 PR3 (#88): Cross-Hub federated chat capability gate & policy matrix.
+  const aliasIsFederated = isFederatedAlias(alias);
+  const federatedChatScope = useMemo(
+    () => federationDirectoryScopeKey(cfg),
+    [cfg.profileId, cfg.serverUrl, cfg.username, cfg.token, cfg.networkId],
+  );
+  const [fedChatCaps, setFedChatCaps] = useState<{ scope: string; loaded: boolean; caps: string[] }>({
+    scope: '',
+    loaded: false,
+    caps: [],
+  });
+  useEffect(() => {
+    if (!aliasIsFederated) return;
+    let live = true;
+    const scope = federatedChatScope;
+    setFedChatCaps(prev => (prev.scope === scope ? prev : { scope, loaded: false, caps: [] }));
+    void fetchHubHealthCapabilities(cfg)
+      .then(caps => {
+        if (live) setFedChatCaps({ scope, loaded: true, caps });
+      })
+      .catch(() => {
+        if (live) setFedChatCaps({ scope, loaded: true, caps: [] });
+      });
+    return () => { live = false; };
+  }, [aliasIsFederated, federatedChatScope, cfg.serverUrl, cfg.token]);
+  const fedPolicy = useMemo(
+    () => resolveFederatedChatPolicy(alias, {
+      capabilitiesLoaded: fedChatCaps.scope === federatedChatScope && fedChatCaps.loaded,
+      capabilities: fedChatCaps.scope === federatedChatScope ? fedChatCaps.caps : [],
+    }),
+    [alias, fedChatCaps, federatedChatScope],
+  );
+  const isFederatedChat = fedPolicy.isFederated;
+  const showModelInfo = rawShowModelInfo && fedPolicy.allowModelPicker;
   const plugin = useDecisionPlugin(cfg);
   const localChatScope = useMemo(() => localNodeLogsScope(cfg), [cfg.profileId, cfg.username, cfg.serverUrl, cfg.token, cfg.networkId]);
   const localRecallScope = useMemo(
@@ -845,7 +882,8 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     () => onlyMeAccountScope({ profileId: cfg.profileId, serverUrl: cfg.serverUrl, username: cfg.username }),
     [cfg.profileId, cfg.serverUrl, cfg.username],
   );
-  const [onlyMe, setOnlyMe] = useState<boolean>(() => readOnlyMeSync(onlyMeScope));
+  const [onlyMePref, setOnlyMe] = useState<boolean>(() => readOnlyMeSync(onlyMeScope));
+  const onlyMe = fedPolicy.allowOnlyMe ? onlyMePref : false;
   useEffect(() => {
     setOnlyMe(readOnlyMeSync(onlyMeScope));
     let alive = true;
@@ -900,8 +938,8 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   // #632 草稿(微信同款):按 账号 + Hub + 网络 + 会话 存在本机,离开 / 切会话 / 退后台 / 重启后放回。
   // 主窗口复用同一个 ChatScreen 切会话 —— key 变就等于离开旧会话、进新会话(composer-drafts.ts)。
 
-  const slashOpen = slashMenuOpen(draft);
-  const mentionOpen = !slashOpen && dismissedMentionDraft !== draft && mentionMenuOpen(draft, draftCursor);
+  const slashOpen = fedPolicy.allowSlashAndMention && slashMenuOpen(draft);
+  const mentionOpen = fedPolicy.allowSlashAndMention && !slashOpen && dismissedMentionDraft !== draft && mentionMenuOpen(draft, draftCursor);
 
   const slashRows = useMemo(() => slashOpen ? slashCandidates(draft, slashSkills).map(item => ({
     id: item.id,
@@ -1138,6 +1176,11 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   plusOpenRef.current = plusMenuOpen;
   const lastKeyboardHeightRef = useRef<number | undefined>(undefined);
   const plusEvent = (event: PlusPanelEvent): boolean => {
+    if (!fedPolicy.allowAttachments && event === 'toggle') {
+      plusOpenRef.current = false;
+      setPlusMenuOpen(false);
+      return false;
+    }
     const t = nextPlusPanel(plusOpenRef.current, event);
     plusOpenRef.current = t.open;
     if (t.dismissKeyboard && !desktop) {
@@ -1147,6 +1190,12 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     setPlusMenuOpen(t.open);
     return t.handled;
   };
+  useEffect(() => {
+    if (!fedPolicy.allowAttachments && plusOpenRef.current) {
+      plusOpenRef.current = false;
+      setPlusMenuOpen(false);
+    }
+  }, [fedPolicy.allowAttachments]);
   // Keyboard up (tap on the input, IME restore, …) → panel down: they never stack.
   useEffect(() => {
     if (keyboardVisible) plusEvent('keyboardShown');
@@ -1255,14 +1304,14 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   const glass = useGlassChrome();
   const [rootWidth, setRootWidth] = useState(0);
   const [toolRail, setToolRail] = useChatToolRail();
-  const showToolRail = desktop && !studioDocked && SHOW_CHAT_TOOL_RAIL;
+  const showToolRail = desktop && !studioDocked && SHOW_CHAT_TOOL_RAIL && fedPolicy.allowToolRail;
   const moreInToolRail = chatMoreInToolRail(windowChrome, showToolRail);
   const toolRailReserve = showToolRail ? chatToolRailReserve(toolRail.open, toolRail.width, rootWidth) : 0;
   const paneWidth = rootWidth > 0 ? Math.max(0, rootWidth - toolRailReserve) : 0;
   const [headerHeight, setHeaderHeight] = useState(0);
   const windowPin = useDesktopWindowPin();
   // Switching conversation (two-pane sidebar) never carries the panel over.
-  useEffect(() => { setInfoOpen(initialInfoOpen); }, [alias, initialInfoOpen]);
+  useEffect(() => { setInfoOpen(fedPolicy.allowNodeInfoPanel ? initialInfoOpen : false); }, [alias, initialInfoOpen, fedPolicy.allowNodeInfoPanel]);
   const [parallelBarHeight, setParallelBarHeight] = useState(0);
   // Leave the existing message-list reserve intact when the desktop composer
   // was dragged to maximum height and the parallel task list opens above it.
@@ -1389,11 +1438,11 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       let outgoing: Promise<void> | undefined;
       const results = await loadChatSources({
         // 只等入站（to_name=本 agent）先画：首屏不能被第二次请求拖慢（drives 的首屏/时延断言就是量这个）。
-        tasks: () => withHardDeadline(fetchTasks(cfg, { ...params, includeExecution: true }), 'chat tasks'),
+        tasks: () => withHardDeadline(fetchTasks(cfg, { ...params, includeExecution: !isFederatedChat }), 'chat tasks'),
         proactive: () => withHardDeadline(fetchChatUserMessages(cfg), 'chat user messages'),
         isCurrent,
         onTasks: data => {
-          acceptExecution(data.execution);
+          acceptExecution(isFederatedChat ? null : data.execution);
           const fetched = data.tasks ?? [];
           setQueuePage(returnPage(fetched, Date.now()));
           if (fetched.length < params.limit) setHasOlder(false);
@@ -1405,7 +1454,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
           paint('tasks', firstPaintRows(rows, outgoingCacheRef.current, alias, displayLimit), fetched, confirmed);
           // 出站（from_name=本 agent）再补一次：这些行 to_name 是别的节点，result 才是**对方回给它的**内容，
           // 只拉入站会让「节点回给它的那半」永远不出现。**不阻塞首屏**，回来后再合并重画一次。
-          if (!chatForeground()) return;
+          if (!chatForeground() || isFederatedChat) return;
           outgoing = fetchTasks(cfg, { from_name: alias, limit: params.limit, skipStats: true })
             .then(out => {
               if (!isCurrent()) return;
@@ -1523,7 +1572,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   const shownTaskIds = useRef<Set<string>>(new Set());
   shownTaskIds.current = new Set(messages.map(m => m.task_id).filter((id): id is string => !!id));
   useEffect(() => {
-    if (!foreground) return;
+    if (!foreground || !fedPolicy.allowLocalProbes) return;
     let live = true;
     const off = onConversationReply(cfg, alias, () => {
       void rounds.reply(async () => {
@@ -1725,7 +1774,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   const rootOriginRef = useRef({ x: 0, y: 0 });
   const measureRootOrigin = () => originProbeRef.current?.measureInWindow((x, y) => { rootOriginRef.current = { x, y }; });
   const voice = useVoiceInput({
-    cfg, suspended: callOpen,
+    cfg, suspended: callOpen || !fedPolicy.allowVoiceInput,
     onInsert: text => {
       insertVoiceText(text);
     },
@@ -1755,6 +1804,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   );
   // 桌面:点 🎤 开始 / 完成 ✓(Enter)/ 取消 ✕(Esc),走同一套麦克风处理(按下冻结光标处选区 → 插到光标处)。
   const desktopMicClick = () => {
+    if (!fedPolicy.allowVoiceInput) return;
     const a = micClickAction(voice.state.phase);
     if (a === 'start') voiceHandlersFor('desktopMic').onResponderGrant(DESKTOP_CLICK_EVENT as unknown as GestureResponderEvent);
     else if (a === 'done') desktopVoiceDone();
@@ -1923,7 +1973,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   // Text-only pastes are deliberately untouched.
   // 剪贴板里有几个文件就收几个(desktop-file-intake.ts,与「＋」和拖放同一个出口)。
   useEffect(() => {
-    if (!(desktop || isTauriDesktop()) || typeof window === 'undefined') return;
+    if (!(desktop || isTauriDesktop()) || !fedPolicy.allowAttachments || typeof window === 'undefined') return;
     const onPaste = (event: ClipboardEvent) => {
       const pasted = attachmentsFromClipboard(event.clipboardData?.items);
       if (!pasted.length) return;
@@ -1932,14 +1982,14 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [appendAttachments, desktop]);
+  }, [appendAttachments, desktop, fedPolicy.allowAttachments]);
   // 桌面:把文件拖进聊天区(整个会话窗格,不只是输入框)= 加进草稿。拖的是文字 / 链接不接。
   // Tauri 窗口要关掉原生拖放(tauri.conf.json / desktop-chat-menu.ts 的 dragDropEnabled: false),
   // 否则系统拖进来的文件被 Tauri 截走,网页里收不到 drop。
   const [dropActive, setDropActive] = useState(false);
   useEffect(() => {
     const doc = (globalThis as any).document;
-    if (!desktop || !doc?.addEventListener) return;
+    if (!desktop || !fedPolicy.allowAttachments || !doc?.addEventListener) return;
     let clear: ReturnType<typeof setTimeout> | null = null;
     const inPane = (event: DragEvent) => !!(event.target as Element | null)?.closest?.('[data-testid="chat-pane"]');
     const onOver = (event: DragEvent) => {
@@ -1965,7 +2015,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       doc.removeEventListener('dragover', onOver);
       doc.removeEventListener('drop', onDrop);
     };
-  }, [appendAttachments, desktop]);
+  }, [appendAttachments, desktop, fedPolicy.allowAttachments]);
   // 图片预览(ImageViewer.tsx):同一条消息的全部图片 + 当前第几张。null = 未打开。
   // 预览层带「下载原图」(多图方格里放不下那一行)。
   // #5916 — 裸文件引用 / 缺失扩展名附件的 Hub 元数据解析（按账号/网络严格隔离，不下载文件体）
@@ -2088,8 +2138,15 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   const headerChrome = popoutHeaderChrome(windowChrome, spacing.lg);
   // macOS 分离聊天窗:红黄绿灯在左上角,把头像+名字居中到页头正中,并按左右占用差补齐对称留白。
   const centerHeaderIdentity = popoutHeaderCentersIdentity(windowChrome);
+  useEffect(() => {
+    if (!fedPolicy.allowAttachments && attachedRef.current.length) {
+      attachedRef.current.forEach(releaseClipboardAttachment);
+      attachedRef.current = [];
+      setAttached([]);
+    }
+  }, [fedPolicy.allowAttachments]);
   // A narrow Tauri window uses the phone layout but still has desktop controls.
-  const showHeaderCall = showHeaderCallEntry(pointer);
+  const showHeaderCall = showHeaderCallEntry(pointer) && fedPolicy.allowVoiceCall;
   const callEntry = callEntryLayout(desktop, !!windowChrome, paneWidth || windowWidth, spacing.md, ds(100), showHeaderCall);
   const headerContentWidth = callEntry.remaining;
   const trailingWidth =
@@ -3279,6 +3336,14 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
         }).join('')}`;
       }
       const sendTaskWithLocalCompat = async () => {
+        if (isFederatedChat) {
+          const sendCfg = !cfg.networkId && fallbackNetworkId
+            ? { ...cfg, networkId: fallbackNetworkId }
+            : cfg;
+          return await sendTask(sendCfg, alias, outgoing, undefined, priority, dashboardRequestIdForLocalId(localId), {
+            currentNetworkOnly: Boolean(sendCfg.networkId?.trim()),
+          });
+        }
         const routing = { parallelImages, parallelAttachments, currentNetworkOnly: studioDocked };
         try {
           return await sendTask(cfg, alias, outgoing, attachments, priority, dashboardRequestIdForLocalId(localId),
@@ -3376,7 +3441,11 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   };
 
   const submit = async (opts?: { interruptFirst?: boolean; inject?: boolean }) => {
-    const parsed = parseBtwFirstToken(draft);
+    if (isFederatedChat && !fedPolicy.canSendPlainText) {
+      if (fedPolicy.showUpgradeNotice) setComposerNotice(t('federation.humanChatUnsupportedTitle'));
+      return;
+    }
+    const parsed = isFederatedChat ? { kind: 'plain' as const, content: draft } : parseBtwFirstToken(draft);
     if (parsed.kind === 'invalid') {
       Alert.alert(t('chat.btwQuestion'), parsed.message);
       setBtwLaunch(current => ({ id: (current?.id ?? 0) + 1 }));
@@ -4162,7 +4231,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   // #6159：聊天可见且唯一授权目标解析后，静默异步读取当前节点配置（不预载 81 模型大全，后台 0 轮询）。
   // 同域预取已命中时不再因打开面板刷新 /api/status 而重拉全量 /api/nodes（#88022/#88023）。
   useEffect(() => {
-    if (!foreground) return;
+    if (!foreground || !fedPolicy.allowLocalProbes) return;
     let live = true;
     const cachedHit = authorizedTargetRef.current.scope === scopeToken
       && authorizedTargetRef.current.status === 'ready'
@@ -4375,7 +4444,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
 
   // 手机复用页头空间，但来源与桌面一致：只展示当前 scope 内未过期的上报。
   useEffect(() => {
-    if (!foreground) return;
+    if (!foreground || !fedPolicy.allowLocalProbes) return;
     let live = true;
     let generation = 0;
     let expiry: ReturnType<typeof setTimeout> | undefined;
@@ -4750,7 +4819,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     agent: controlSession?.agent,
     generation: resolvedGeneration,
     variant: footerVariant,
-  }) && variantPillState.kind !== 'unavailable';
+  }) && variantPillState.kind !== 'unavailable' && fedPolicy.allowVariantPicker;
   const variantInlineNotice = resolveVariantInlineNotice({
     scope: effectiveScope,
     writeState: variantWriteState,
@@ -5587,7 +5656,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   const plusHeight = plusLayout.height + composerInset;
   const coveredHeight = desktop ? 0 : iosKeyboard.inset ||
     (plusMenuOpen ? plusHeight : keyboardVisible ? plusPanelHeight(plusWindowHeight, lastKeyboardHeightRef.current) : 0);
-  const parallelComposer = capacity && effectiveEntry && loaded && !selectionMode && !searchOpen ? (
+  const parallelComposer = !isFederatedChat && capacity && effectiveEntry && loaded && !selectionMode && !searchOpen ? (
     <ChatParallelSessions key={conversationKeyFor} state={capacity} work={work} fetchedAt={effectiveEntry.fetchedAt}
       attachmentChoice={attachmentChoice}
       mobileWidth={desktop ? undefined : paneWidth || windowWidth}
@@ -5599,7 +5668,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       onChoose={primary => setPrimaryScope(primary ? effectiveScope : null)} onLocate={goToMessage} />
   ) : null;
   useEffect(() => {
-    if (!foreground) return;
+    if (!foreground || !fedPolicy.allowLocalProbes) return;
     let live = true;
     const pollNodes = () => {
       const reqGen = grokReqGenRef.current;
@@ -5679,15 +5748,19 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     pollNodes();
     const timer = setInterval(pollNodes, 15_000);
     return () => { live = false; clearInterval(timer); };
-  }, [cfg, alias, matchedControlNodeId, infoOpen, foreground, hasActiveTurnTask, effectiveScope]);
+  }, [cfg, alias, matchedControlNodeId, infoOpen, foreground, hasActiveTurnTask, effectiveScope, fedPolicy.allowLocalProbes]);
   useEffect(() => {
     let live = true;
     setControlState(prev => ({
       scope: composerModelScope,
       attempt: controlAttempt,
-      kind: 'loading',
-      session: prev?.scope === composerModelScope ? prev.session : null,
+      kind: alias.includes('@') ? 'ready' : 'loading',
+      session: alias.includes('@') ? null : (prev?.scope === composerModelScope ? prev.session : null),
     }));
+    if (alias.includes('@')) {
+      setTurnReport({ cfg, alias, session: null });
+      return;
+    }
     fetchNodeStatus(cfg, alias)
       .then(data => {
         if (!live) return;
@@ -5733,7 +5806,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   // #4863 —— 打开「聊天信息」时取这台节点的部门归属 + 组织树（用于「所属部门」那一行）。
   // 取不到（旧 Hub / 无部门表）也照样给一行「未归属」——**这一行不能消失**。
   useEffect(() => {
-    if (!infoOpen) return;
+    if (!infoOpen || !fedPolicy.allowNodeInfoPanel) return;
     setDeptNote(null);
     let live = true;
     void (async () => {
@@ -6713,7 +6786,10 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   const chatInfoModelSummary = footerModel || null;
   const chatInfoProfileMeta = chatInfoRuntimeName || null;
   const chatInfoStatusTone = resolveChatInfoStatusTone(sessionStatus, processing, subtitle);
-  const headerLayout = resolveChatHeaderLayout({ desktop, windowChrome, paneWidth: headerContentWidth, windowWidth });
+  const baseHeaderLayout = resolveChatHeaderLayout({ desktop, windowChrome, paneWidth: headerContentWidth, windowWidth });
+  const headerLayout = isFederatedChat
+    ? { ...baseHeaderLayout, showContextRing: false, showTelemetryBadges: false, onlyMeMode: 'info' as const }
+    : baseHeaderLayout;
   // Keep the existing reset watchers alive even when the usage popover is closed.
   const quotaLang = language === 'en' ? 'en' : 'zh';
   const { view: codexView } = useCodexQuotaLiveView(codexQuota, agyQuota, quotaLang, refreshCodexQuota);
@@ -7257,18 +7333,31 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
               <View style={centerHeaderIdentity ? styles.headerTitleColCentered : styles.headerTitleCol} testID="chat-header-title">
                 <View style={styles.headerTitleLine}>
                   <Text style={[styles.title, headerLayout.isPhone && styles.titleMobile, { flexShrink: 1, minWidth: 0 }]} numberOfLines={1} ellipsizeMode="tail" ref={fullTextTitleRef(alias) as any}>
-                    {alias}
+                    {isFederatedChat ? fedPolicy.remoteAlias : alias}
                   </Text>
-                  {isLocalChatNode ? (
+                  {isFederatedChat ? (
+                    <View
+                      testID="chat-header-federation-badge"
+                      accessibilityRole="text"
+                      accessibilityLabel={t('federation.chatHeaderBadge', { peer: fedPolicy.peerName })}
+                      style={styles.headerFedBadge}
+                    >
+                      <Ionicons name="globe-outline" size={12} color={colors.accent} />
+                      <Text selectable={false} numberOfLines={1} style={styles.headerFedBadgeText}>
+                        {t('federation.chatHeaderBadge', { peer: fedPolicy.peerName })}
+                      </Text>
+                    </View>
+                  ) : null}
+                  {!isFederatedChat && isLocalChatNode ? (
                     <Text selectable={false} testID="chat-header-local-tag" style={{ fontSize: typeScale.caption, color: colors.textMuted, fontWeight: weight.regular, flexShrink: 0 }}>
                       {t('chat.tabLocal')}
                     </Text>
                   ) : null}
-                  {headerLayout.showTelemetryBadges ? (
+                  {!isFederatedChat && headerLayout.showTelemetryBadges ? (
                     <AgyQuotaBadge quota={agyQuota} compact={!desktop} size="sm" testID="chat-header-agy-quota" />
                   ) : null}
                 </View>
-                {execution || subtitle || (headerLayout.showSubtitleDescription && nodeDescription) ? (
+                {!isFederatedChat && (execution || subtitle || (headerLayout.showSubtitleDescription && nodeDescription)) ? (
                   <View style={[styles.subtitleRow, headerLayout.isPhone && styles.subtitleRowMobile]}>
                     {splitStatus && subtitle && !execution ? (
                       <View testID="chat-split-status" style={[styles.splitStatusDot, { backgroundColor: colors[splitStatus.tone] }]}></View>
@@ -7326,9 +7415,9 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
           return (
             <Pressable
               onPress={onOpenNodeSettings ? () => setInfoOpen(true) : undefined}
-              disabled={!onOpenNodeSettings}
-              accessibilityRole={onOpenNodeSettings ? 'button' : undefined}
-              accessibilityLabel={onOpenNodeSettings ? t('chat.info') : undefined}
+              disabled={!onOpenNodeSettings || !fedPolicy.allowNodeInfoPanel}
+              accessibilityRole={fedPolicy.allowNodeInfoPanel && onOpenNodeSettings ? 'button' : undefined}
+              accessibilityLabel={fedPolicy.allowNodeInfoPanel && onOpenNodeSettings ? t('chat.info') : undefined}
               style={({ focused }: any) => [
                 styles.headerIdentity,
                 headerLayout.isPhone && styles.headerIdentityMobile,
@@ -7353,7 +7442,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
             testID="chat-header-context-ring"
           />
         ) : null}
-        {!windowChrome ? (
+        {!windowChrome && fedPolicy.allowLiveStream ? (
           <ChatLiveStreamToggle
             enabled={liveStreamEnabled}
             compact={headerLayout.onlyMeMode === 'compact'}
@@ -7393,7 +7482,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
             {callEntry.labeled && <Text numberOfLines={1} style={{ color: colors.accent, fontWeight: '500', fontSize: 13 }}>{t('chat.call.entry')}</Text>}
           </Pressable>
         ) : null}
-        {!moreInToolRail ? (
+        {!moreInToolRail && fedPolicy.allowNodeInfoPanel ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('chat.info')}
@@ -8443,13 +8532,32 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       {/* ⤢ 全屏编辑(手机/双栏):同一份草稿;Android 返回 / Esc 走 onRequestClose 收起,草稿保留。 */}
       <ComposerFullscreenEditor
         visible={!desktop && fullEditorOpen}
-        alias={alias}
+        alias={isFederatedChat ? fedPolicy.remoteAlias : alias}
         draft={draft}
         onChangeDraft={setDraft}
         sendDisabled={!canSend(draft, attached.length > 0, sending)}
+        sendBlocked={!fedPolicy.canSendPlainText}
         onSend={() => { fullEditorEvent('sent'); void submit(); }}
         onClose={() => fullEditorEvent('back')}
       />
+
+      {fedPolicy.showUpgradeNotice ? (
+        <View
+          testID="chat-federation-upgrade-banner"
+          accessibilityRole="alert"
+          style={styles.fedUpgradeBanner}
+        >
+          <Ionicons name="alert-circle-outline" size={16} color={colors.accent} style={{ marginTop: 1, flexShrink: 0 }} />
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text style={styles.fedUpgradeTitle} testID="chat-federation-upgrade-title">
+              {t('federation.humanChatUnsupportedTitle')}
+            </Text>
+            <Text style={styles.fedUpgradeBody} testID="chat-federation-upgrade-body">
+              {t('federation.humanChatUnsupportedBody')}
+            </Text>
+          </View>
+        </View>
+      ) : null}
 
 
       {desktop ? (
@@ -8514,9 +8622,18 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
           </Text>
           <TextInput
             ref={mainComposerRef}
-            style={[styles.desktopInput, { maxHeight: inputMaxHeight(composerHeight) }]}
-            placeholder={t('chat.messagePlaceholder', { alias })}
+            style={[styles.desktopInput, { maxHeight: inputMaxHeight(composerHeight) }, isFederatedChat && !fedPolicy.canSendPlainText && { opacity: 0.6 }]}
+            placeholder={
+              fedPolicy.showUpgradeNotice
+                ? t('federation.humanChatUnsupportedTitle')
+                : isFederatedChat && fedPolicy.capabilityLoading
+                  ? t('federation.humanChatChecking')
+                  : isFederatedChat
+                    ? t('federation.chatPlaceholder', { alias: fedPolicy.remoteAlias })
+                    : t('chat.messagePlaceholder', { alias })
+            }
             placeholderTextColor={colors.textMuted}
+            editable={!isFederatedChat || fedPolicy.canSendPlainText}
             value={draft}
             onChangeText={handleComposerChangeText}
             onSelectionChange={onComposerSelectionChange}
@@ -8537,9 +8654,11 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
           <View style={styles.desktopToolbar} onLayout={event => setDesktopToolbarTop(event.nativeEvent.layout.y)}>
             {/* admin 2026-11-19「下面的交互都做好一点」：附件、模型、思考档位归到左边一组（同一种圆角 chip，带图标和悬停态）；
                 右边只留运行时才出现的「停止」、快捷键提示、麦克风和发送。 */}
-            <Pressable accessibilityLabel={t('chat.addFile')} testID="composer-desktop-plus" style={({ pressed }) => [styles.desktopToolButton, pressed && { opacity: 0.6 }]} onPress={onPlusPress} hitSlop={6}>
+            {fedPolicy.allowAttachments ? (
+              <Pressable accessibilityLabel={t('chat.addFile')} testID="composer-desktop-plus" style={({ pressed }) => [styles.desktopToolButton, pressed && { opacity: 0.6 }]} onPress={onPlusPress} hitSlop={6}>
                 <Ionicons name="add-circle-outline" size={24} color={colors.textSecondary} />
-            </Pressable>
+              </Pressable>
+            ) : null}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t('chat.emoji.open')}
@@ -8551,6 +8670,11 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
             >
               <Ionicons name="happy-outline" size={22} color={emojiPickerOpen ? colors.accent : colors.textSecondary} />
             </Pressable>
+            {isFederatedChat ? (
+              <Text selectable={false} numberOfLines={1} testID="composer-federation-plaintext-hint" style={styles.shortcutHint}>
+                {t('federation.chatPlainTextHint')}
+              </Text>
+            ) : null}
                 {showModelInfo ? <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={modelButtonLabel}
@@ -8698,15 +8822,15 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
               {composerShowsShortcutHint(paneWidth) ? <Text style={styles.shortcutHint} testID="composer-shortcut-hint">{t(sendKey === 'modEnter' ? 'chat.shortcutMod' : 'chat.shortcutEnter', { modifier: isMacKeyboard() ? '⌘' : 'Ctrl' })}</Text> : null}
               {voice.available ? <DesktopMicButton voice={voice} onPress={desktopMicClick} /> : null}
               <Pressable
-                style={({ pressed }) => [styles.desktopSend, !canSend(draft, attached.length > 0, sending) && styles.desktopSendDisabled, pressed && { opacity: 0.7 }]}
+                style={({ pressed }) => [styles.desktopSend, !(fedPolicy.canSendPlainText && canSend(draft, fedPolicy.allowAttachments && attached.length > 0, sending)) && styles.desktopSendDisabled, pressed && { opacity: 0.7 }]}
                 testID="desktop-composer-send"
                 accessibilityRole="button"
                 accessibilityLabel={t('chat.send')}
                 onPress={() => void submit()}
-                disabled={!canSend(draft, attached.length > 0, sending)}
+                disabled={!(fedPolicy.canSendPlainText && canSend(draft, fedPolicy.allowAttachments && attached.length > 0, sending))}
               >
-                <Ionicons name="arrow-up" size={15} color={canSend(draft, attached.length > 0, sending) ? colors.onAccent : colors.textMuted} />
-                <Text style={[styles.desktopSendText, !canSend(draft, attached.length > 0, sending) && styles.sendTextDisabled]}>{t('chat.send')}</Text>
+                <Ionicons name="arrow-up" size={15} color={fedPolicy.canSendPlainText && canSend(draft, fedPolicy.allowAttachments && attached.length > 0, sending) ? colors.onAccent : colors.textMuted} />
+                <Text style={[styles.desktopSendText, !(fedPolicy.canSendPlainText && canSend(draft, fedPolicy.allowAttachments && attached.length > 0, sending)) && styles.sendTextDisabled]}>{t('chat.send')}</Text>
               </Pressable>
             </View>
           </View>
@@ -8769,6 +8893,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       ) : null}
       {/* #6049 / #6159 — 移动/平板端输入栏上方工具栏：左右 12、控件间 8、距语音/输入区 ≥8，
           两颗外层按钮均 ≥44×44 且绝不相叠；优先保思考档位完整，模型过长中截，大字不足优雅换行。 */}
+      {!isFederatedChat ? (
       <View style={styles.composerModelRow} testID="composer-model-row">
         <View style={styles.composerModelLeft}>
           {showModelInfo ? <Pressable
@@ -8823,6 +8948,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
           </View>
         ) : null}
       </View>
+      ) : null}
       {showVariantInlineNotice && variantInlineNotice ? (
         <View style={styles.mobileVariantStatusRow}>
           {variantInlineNotice.kind === 'unconfirmed' || variantInlineNotice.kind === 'stale' ? (
@@ -8914,13 +9040,23 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
         <TextInput
           ref={mainComposerRef}
           style={[styles.input, styles.inputInWrap, !voice.available && !showExpand && { paddingLeft: spacing.md },
+            isFederatedChat && !fedPolicy.canSendPlainText && { opacity: 0.6 },
             Platform.OS === 'web' && { height: webComposerInputHeight(inputLines), flexBasis: 'auto' }]}
           // Web only: a textarea without rows is 2 lines tall, not 1 (native TextInput starts at
           // one line). rows=1 + the explicit height above make the web export lay out like the
           // phone, so the Playwright alignment check measures the real geometry.
           {...(Platform.OS === 'web' ? { rows: 1 } : null)}
-          placeholder={t('chat.messagePlaceholder', { alias })}
+          placeholder={
+            fedPolicy.showUpgradeNotice
+              ? t('federation.humanChatUnsupportedTitle')
+              : isFederatedChat && fedPolicy.capabilityLoading
+                ? t('federation.humanChatChecking')
+                : isFederatedChat
+                  ? t('federation.chatPlaceholder', { alias: fedPolicy.remoteAlias })
+                  : t('chat.messagePlaceholder', { alias })
+          }
           placeholderTextColor={colors.textMuted}
+          editable={!isFederatedChat || fedPolicy.canSendPlainText}
           value={draft}
           onChangeText={handleComposerChangeText}
           onSelectionChange={onComposerSelectionChange}
@@ -8949,8 +9085,10 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
         </View>
         <ComposerRightSlot
           embedded
+          hidePlus={!fedPolicy.allowAttachments}
           slot={rightSlot}
           sendDisabled={!canSend(draft, attached.length > 0, sending)}
+          sendBlocked={!fedPolicy.canSendPlainText}
           plusOpen={plusMenuOpen}
           onSend={() => void submit()}
           onPlus={() => plusEvent('toggle')}
@@ -9008,6 +9146,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
         </View>
       ) : null}
       {showToolRail ? <ChatToolRail cfg={cfg} alias={alias} session={controlSession} state={toolRail} setState={setToolRail} dockedWidth={dockedPanelWidth(toolRail.width, rootWidth)} onJumpToTask={goToMessage} onOpenTask={onOpenTask} onOpenInfo={moreInToolRail ? () => setInfoOpen(true) : undefined} infoLabel={t('chat.info')} /> : null}
+      {fedPolicy.allowNodeInfoPanel ? (
       <ChatInfoPanel
         visible={infoOpen}
         presentation={chatInfoPresentation({ desktop, hideBack })}
@@ -9053,6 +9192,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
         onDismiss={flushInfoReturnFocus}
         onRow={onInfoRow}
       />
+      ) : null}
       <ChatContextPopover
         visible={contextPopoverOpen}
         cfg={cfg}
@@ -9757,6 +9897,48 @@ const makeStyles = (colors = appColors, mode = themeMode(), B = bubbleLayout()) 
   mobilePriorityButton: { width: composerControlSize(uiScale().densityFactor), height: composerControlSize(uiScale().densityFactor), borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
   mobilePriorityText: { color: colors.textMuted, fontSize: 15 },
   shortcutHint: { color: colors.textMuted, fontSize: 10 },
+  headerFedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flexShrink: 0,
+    maxWidth: 168,
+    paddingHorizontal: spacing.xs + 2,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+    backgroundColor: mixHex(colors.card, colors.accent, 0.12),
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: mixHex(colors.border, colors.accent, 0.35),
+  },
+  headerFedBadgeText: {
+    color: colors.accent,
+    fontSize: typeScale.caption,
+    fontWeight: weight.medium,
+    flexShrink: 1,
+  },
+  fedUpgradeBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.xs,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.control,
+    backgroundColor: mixHex(colors.card, colors.accent, 0.10),
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: mixHex(colors.border, colors.accent, 0.35),
+  },
+  fedUpgradeTitle: {
+    color: colors.text,
+    fontSize: typeScale.caption + 1,
+    fontWeight: weight.strong,
+  },
+  fedUpgradeBody: {
+    color: colors.textSecondary,
+    fontSize: typeScale.caption,
+    lineHeight: 17,
+  },
   desktopSend: { flexDirection: 'row', gap: 5, minWidth: ds(72), height: ds(32), borderRadius: radius.pill, paddingHorizontal: spacing.lg, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.accent },
   desktopSendDisabled: { backgroundColor: colors.subtleFill },
   desktopSendText: { color: colors.onAccent, fontSize: 13, fontWeight: '600' },
