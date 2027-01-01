@@ -36,6 +36,7 @@ import { contentDirty } from './schedule-content-edit';
 import { runDisplay, runDurationText, runFailureText, runIsOpen } from './schedule-run-result';
 import { groupScheduleRuns, skipGroupText, skipGroupTimes } from './schedule-run-groups';
 import { useTranslation } from './i18n-react';
+import { useResizableSidebar } from './useResizableSidebar';
 import {
   DEFAULT_SCHEDULE_FILTER,
   countByStatus,
@@ -183,6 +184,13 @@ export default function ScheduledTasksScreen({ cfg, onOpenChat, open }: {
   const { width: windowWidth } = useWindowDimensions();
   const [measuredWidth, setMeasuredWidth] = useState<number | null>(null);
   const wide = isMasterDetail(measuredWidth ?? windowWidth);
+  const scheduleContainerWidth = measuredWidth ?? windowWidth;
+  const scheduleSidebar = useResizableSidebar({
+    id: 'scheduled',
+    enabled: wide,
+    availableWidth: scheduleContainerWidth,
+    defaultWidth: masterListWidth(scheduleContainerWidth),
+  });
 
   const load = useCallback(async (manual = false) => {
     if (manual) setRefreshing(true);
@@ -443,7 +451,7 @@ export default function ScheduledTasksScreen({ cfg, onOpenChat, open }: {
         ))}
       </ScrollView>
       <View style={styles.masterDetail}>
-        <View style={wide ? [styles.masterList, { width: masterListWidth(measuredWidth ?? windowWidth) }] : styles.flex}>
+        <View testID={wide ? 'schedule-master-list' : undefined} style={wide ? [styles.masterList, { width: masterListWidth(measuredWidth ?? windowWidth) }, scheduleSidebar.style] : styles.flex}>
         <FlatList
           data={visible}
           keyExtractor={row => row.schedule_id}
@@ -475,6 +483,7 @@ export default function ScheduledTasksScreen({ cfg, onOpenChat, open }: {
             />
           )}
         />
+        {wide ? scheduleSidebar.handle : null}
         </View>
         {wide ? (
           <View style={styles.detailPane} testID="schedule-detail-pane">
@@ -1240,7 +1249,7 @@ function makeStyles() { return StyleSheet.create({
   masterDetail: { flex: 1, flexDirection: 'row', borderTopWidth: 1, borderTopColor: colors.border },
   masterList: { flexShrink: 0, borderRightWidth: 1, borderRightColor: colors.border, backgroundColor: colors.listBg },
   listContent: { padding: spacing.sm, gap: spacing.sm, paddingBottom: spacing.xl },
-  detailPane: { flex: 1, backgroundColor: colors.bg },
+  detailPane: { flex: 1, minWidth: 0, backgroundColor: colors.bg },
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 100, paddingRight: spacing.xs, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: radius.control },
   rowSelected: { backgroundColor: colors.tonalBg, borderColor: colors.accent },
   rowMain: { flex: 1, minWidth: 0, padding: spacing.md, borderRadius: radius.control },

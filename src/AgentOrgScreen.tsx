@@ -17,7 +17,8 @@ import OrgGoalCard from './OrgGoalCard';
 import { applyOrgGoalDetailToSnapshot, loadOrgGoals, ORG_ROOT_SCOPE_ID, orgGoalScopeForFocus, peekOrgGoals, type OrgGoalDetail, type OrgGoalsSnapshot } from './org-goals';
 import { anchorRowMenu, rowMenuHeight, rowMenuMetrics } from './agent-row-menu';
 import { elevated } from './elevation';
-import { uiScale } from './ui-scale';
+import { ds, uiScale } from './ui-scale';
+import { useResizableSidebar } from './useResizableSidebar';
 import { useModalSafePadding } from './safe-area-runtime';
 import { pointerUi } from './pointer-ui';
 import { SettingsButton, SettingsChoiceRow, SettingsGroup, SettingsRow } from './settings-kit';
@@ -119,6 +120,7 @@ function firstOrgFrame(cfg: HubConfig, networkId: string): OrgPhase {
 function OrgBody(p: { cfg: HubConfig; networkId: string; networkName?: string; phone: boolean; canManageStructure: boolean; fill?: boolean; onOpenAgent?: (alias: string) => void; onOpenChat?: (alias: string) => void; phoneHeader?: ReactNode; onScrollTop?: () => void; title?: string; onPopOut?: () => void; renderMembers?: (onBack?: () => void) => ReactNode; renderPeople?: (deptId: string | null, onSelect: (id: string | null) => void, onOpenAccounts?: () => void) => ReactNode }) {
   const { t } = useTranslation();
   const win = useWindowDimensions();
+  const [columnsWidth, setColumnsWidth] = useState<number | null>(null);
   const narrowFill = !!p.fill && win.width < 920;
   const [attempt, setAttempt] = useState(0);
   const [phase, setPhase] = useState<OrgPhase>(() => firstOrgFrame(p.cfg, p.networkId));
@@ -279,6 +281,12 @@ function OrgBody(p: { cfg: HubConfig; networkId: string; networkName?: string; p
   }, [p.cfg, p.phone, setStatusByAlias, attempt, chartPollsStatus]);
   // 手机(管理员 2026-11-16「手机上没有组织架构啊」):树 → 部门 / 架构图 / 账号与权限,各自一屏,上面有返回。
   const showTree = !p.phone || (focus === undefined && view !== 'chart' && view !== 'members');
+  const orgSidebar = useResizableSidebar({
+    id: 'org',
+    enabled: !p.phone && showTree,
+    availableWidth: columnsWidth ?? (p.fill ? win.width - ds(64) : win.width),
+    defaultWidth: narrowFill ? 216 : (p.fill ? 272 : 240),
+  });
   const treeApi = !!data?.departmentsApi;
   const orgGoalsSupported = orgGoals !== null;
   const openDeptMenu = (dept: Department | null, x: number, y: number, touch: boolean): boolean => {
@@ -425,9 +433,12 @@ function OrgBody(p: { cfg: HubConfig; networkId: string; networkName?: string; p
                 这一页只负责 Agent 归属。 */}
             {p.phone && !showTree ? null : editHint}
           </View> : null}
-          <View style={!p.phone ? [styles.columns, p.fill && styles.fillColumns] : undefined}>
+          <View
+            style={!p.phone ? [styles.columns, p.fill && styles.fillColumns] : undefined}
+            onLayout={!p.phone ? e => setColumnsWidth(e.nativeEvent.layout.width) : undefined}
+          >
           {showTree ? (
-            <View testID="agent-org-navigation" style={!p.phone ? [styles.navigation, p.fill && styles.navigationFill, narrowFill && { width: 216 }, p.fill && mobileGlowActive() && { backgroundColor: 'transparent', borderRightColor: colors.border + '66' }] : undefined}>
+            <View testID="agent-org-navigation" style={!p.phone ? [styles.navigation, p.fill && styles.navigationFill, narrowFill && { width: 216 }, p.fill && mobileGlowActive() && { backgroundColor: 'transparent', borderRightColor: colors.border + '66' }, orgSidebar.style] : undefined}>
               {p.fill ? <>
                 <DepartmentTree fill networkName={p.networkName} onOpenAgent={p.onOpenAgent} onSelectAgent={selectDirectoryAgent} title={p.title} data={navigation} pending={!!preview} placed={placed} focus={view !== 'dept' ? undefined : focus} onFocus={focusDept} collapsed={collapsed} onToggle={toggleCollapsed}
                   nav={preview ? [] : [
@@ -459,6 +470,7 @@ function OrgBody(p: { cfg: HubConfig; networkId: string; networkName?: string; p
                   onMenu={data ? (dept, x, y) => { openDeptMenu(dept, x, y, true); } : undefined} />
               </> : <DepartmentTree networkName={p.networkName} pending={!data} data={navigation} placed={placed} focus={focus} onFocus={setFocus}
                 onMenu={data ? (dept, x, y) => { openDeptMenu(dept, x, y, true); } : undefined} />}
+              {!p.phone ? orgSidebar.handle : null}
             </View>
           ) : null}
           {!data ? (

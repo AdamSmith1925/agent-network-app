@@ -96,6 +96,8 @@ import { rememberSettingsCategory, requestSettingsDetail, settingsDetailFromQuer
 import AgentsScreen from './src/AgentsScreen';
 import TasksScreen from './src/TasksScreen';
 import DesktopTaskSidebar from './src/DesktopTaskSidebar';
+import { workspaceSidebarIdFor } from './src/desktop-sidebar-resize';
+import { useResizableSidebar } from './src/useResizableSidebar';
 import TaskDetailScreen from './src/TaskDetailScreen';
 import NodeDetailScreen from './src/NodeDetailScreen';
 import LogsScreen from './src/LogsScreen';
@@ -2174,12 +2176,19 @@ function DesktopWorkspace({ mainWindow, newUser, cfg, screen, setScreen, onSelec
   const accountActionsRef = useRef({ toggle: onToggleAccountSwitcher, quick: onQuickSwitchAccount });
   accountActionsRef.current = { toggle: onToggleAccountSwitcher, quick: onQuickSwitchAccount };
   // Leave room for Help + Fullscreen above Settings in a short window at comfortable density.
-  const compactDesktopRail = useWindowDimensions().height < ds(652);
+  const desktopWindow = useWindowDimensions();
+  const compactDesktopRail = desktopWindow.height < ds(652);
   useSyncExternalStore(subscribeNodeRoles, nodeRolesVersion, nodeRolesVersion);
   // Daemon management has its own navigation; unrelated conversations should
   // not take a second sidebar. Keep the rail so returning to Agents is one click.
   const daemonWorkspace = (screen.name === 'chat' || screen.name === 'nodeInfo')
     && (screen.daemonMgmt || isHostSupervisorAlias(screen.alias));
+  const workspaceSidebar = useResizableSidebar({
+    id: workspaceSidebarIdFor({ serverWorkspace, screenName: screen.name }),
+    enabled: !studioWorkspace && !taskWorkspace && !daemonWorkspace && !orgWorkspace && !scheduledWorkspace,
+    availableWidth: desktopWindow.width - desktopStyles.rail.width,
+    defaultWidth: desktopStyles.conversations.width,
+  });
   // 设置 → 快捷键(src/shortcuts-model.ts):主窗口的全局键盘快捷键。组合可改,读的是最新存储;
   // 设置页正在录入新组合时不执行。⌘K:列表栏是服务器侧栏时先切回 Agents,再请求聚焦搜索框。
   const [shortcutToast, setShortcutToast] = useState<string | null>(() => accountSwitchToast ?? null);
@@ -2449,7 +2458,7 @@ function DesktopWorkspace({ mainWindow, newUser, cfg, screen, setScreen, onSelec
       {studioWorkspace ? null : taskWorkspace ? (
         <DesktopTaskSidebar railWidth={desktopStyles.rail.width} onNavigate={() => { if (screen.name !== 'tasks') setScreen({ name: 'tasks' }); }} />
       ) : (
-      <>{!daemonWorkspace && !orgWorkspace && !scheduledWorkspace ? <View testID="desktop-workspace-sidebar" style={desktopStyles.conversations}>
+      <>{!daemonWorkspace && !orgWorkspace && !scheduledWorkspace ? <View testID="desktop-workspace-sidebar" style={[desktopStyles.conversations, workspaceSidebar.style]}>
         {serverWorkspace ? (
           <ServerSidebar cfg={cfg} active={serverSectionForScreen(screen)} onSelect={section => {
             if (section === 'overview') setScreen({ name: 'server' });
@@ -2467,6 +2476,7 @@ function DesktopWorkspace({ mainWindow, newUser, cfg, screen, setScreen, onSelec
         ) : (
           <AgentsScreen cfg={cfg} compact onEmptyScope={setEmptyScope} onGuide={() => setScreen({ name: 'guidedSetup', preferTemplates: true })} selectedAlias={screen.name === 'chat' || screen.name === 'nodeInfo' ? screen.alias : undefined} pinnedAliases={pinnedAliases} onTogglePin={togglePin} mutedAliases={mutedAliases} onToggleMute={toggleMute} onOpenChatWindow={alias => { void openRememberedChatWindow(alias, cfg.profileId, cfg.username || maskedHubHost(cfg.serverUrl)); }} onOpenChat={(alias, networkId) => setScreen({ name: 'chat', alias, networkId })} onOpenPerson={p => setScreen(dmScreenFor(p))} selectedPerson={screen.name === 'dm' ? screen.alias : undefined} onOpenGroup={g => setScreen(groupScreenFor(g))} selectedGroup={screen.name === 'group' ? screen.alias : undefined} onOpenPicker={() => setScreen({ name: 'quickCreate' })} onOpenNodeDetail={alias => setScreen({ name: 'nodeDetail', alias })} onOpenCodexLoginNode={alias => setScreen({ name: 'nodeDetail', alias, focusCodexLogin: true })} onOpenSkillReview={() => setScreen({ name: 'hubSkills', tab: 'pending' })} />
         )}
+        {workspaceSidebar.handle}
       </View> : null}</>
       )}
       <GlassContent style={desktopStyles.content}>
