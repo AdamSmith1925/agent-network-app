@@ -111,11 +111,12 @@ const app = fs.readFileSync(path.join(root, 'App.tsx'), 'utf8');
 const chat = fs.readFileSync(path.join(root, 'src/ChatScreen.tsx'), 'utf8');
 const detail = fs.readFileSync(path.join(root, 'src/NodeDetailScreen.tsx'), 'utf8');
 check('mobile chat opens exact-alias nodeInfo', app.includes('onOpenNodeSettings={() => setScreen(nodeInfoFromChat(screen))}'));
-check('detached chat opens exact-alias nodeInfo', app.includes("onOpenNodeSettings={() => setScreen({ name: 'nodeInfo', alias: detachedAlias, daemonMgmt: screen.daemonMgmt })}"));
+check('nodeInfo and back keep the exact alias and network', app.includes('alias: chat.alias, networkId: chat.networkId') && app.includes('alias: info.alias, networkId: info.networkId'));
+check('chat-origin desktop info has a guarded back button in its card', detail.includes('paneShowsBack(desktop) || readOnly') && detail.includes('{workspace ? backButton : null}') && detail.includes('onPress={guardedBack}'));
 check('nodeInfo Back restores the same chat', app.includes('onBack={() => setScreen(chatBackFromNodeInfo(screen))} readOnly'));
 check('Android hardware Back restores the same chat', app.includes("if (screen.name === 'nodeInfo')") && app.includes('setScreen(chatBackFromNodeInfo(screen))'));
 // Since 聊天信息 the header's 「设置」 is gone: node settings are the panel's avatar row + section rows.
-check('聊天信息 rows open node settings (with the section they name)', chat.includes('canOpenNode: !!onOpenNodeSettings') && /requestNodeSection\(nodeInfoSectionKey\(cfg\.profileId \?\? cfg\.serverUrl, alias\), row\.section\);\s*onOpenNodeSettings\?\.\(\);/.test(chat));
+check('聊天信息 rows open node settings (with the section they name)', chat.includes('canOpenNode: !!onOpenNodeSettings') && /requestNodeSection\(nodeInfoSectionKey\(cfg\.profileId \?\? cfg\.serverUrl, alias\), row\.section\);\s*onOpenNodeSettings\?\.\('chatInfo'\);/.test(chat));
 check('node info page honours the requested section (read-only page only)', detail.includes('const requested = readOnly ? takeNodeSectionRequest(sectionHandoffKey) : undefined;'));
 check('read-only details hide all mutation surfaces including overview restart/stop (#6369)', detail.includes('!readOnly ? <AvatarEditSection') && detail.includes('visible={!!pendingAction && !readOnly}') && detail.includes("{readOnly ? '节点信息' : '节点详情'}"));
 check('details use network-scoped full status rather than the list projection', detail.includes('fetchNodeStatus(cfg, alias)'));

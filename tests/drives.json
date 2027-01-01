@@ -721,6 +721,10 @@
       "kind": "stub",
       "secs": 8
     },
+    "test-node-info-back/drive.mjs": {
+      "kind": "stub",
+      "secs": 9
+    },
     "test-model-palette-dismiss/drive.mjs": {
       "kind": "stub",
       "secs": 9

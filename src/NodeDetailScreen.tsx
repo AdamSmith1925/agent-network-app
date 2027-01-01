@@ -775,6 +775,13 @@ export default function NodeDetailScreen({
     backgroundColor: pressed ? colors.rowActive : hovered ? colors.rowHover : 'transparent',
     marginLeft: windowChrome === 'mac' ? 4 : 0,
   });
+  // The chat drawer has no equivalent destination in the desktop sidebar.
+  const showBack = paneShowsBack(desktop) || readOnly;
+  const backButton = showBack ? (
+    <Pressable onPress={guardedBack} testID={PANE_BACK_TEST_ID} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('chat.back')} style={headerBackStyle}>
+      <Ionicons name="chevron-back" size={20} color={colors.text} />
+    </Pressable>
+  ) : null;
   const header = (
     <View
       testID="screen-header"
@@ -790,11 +797,7 @@ export default function NodeDetailScreen({
         gap: spacing.sm,
       }, headerChrome.style]}
     >
-      {paneShowsBack(desktop) ? (
-        <Pressable onPress={guardedBack} testID={PANE_BACK_TEST_ID} hitSlop={8} accessibilityRole="button" accessibilityLabel="返回" style={headerBackStyle}>
-          <Ionicons name="chevron-back" size={20} color={colors.text} />
-        </Pressable>
-      ) : null}
+      {backButton}
       <Text style={{ color: colors.text, fontSize: 17, fontWeight: '600' }}>{readOnly ? '节点信息' : '节点详情'}</Text>
       {copiedHint ? (
         <Text
@@ -1260,6 +1263,7 @@ export default function NodeDetailScreen({
     <View testID="node-detail-header-card" style={[localStyles.headerCard, { borderBottomColor: pane.border },
       workspace && { backgroundColor: pane.card, paddingVertical: 14 }]}>
       <View style={localStyles.desktopHeaderLeft}>
+        {workspace ? backButton : null}
         {canOpenChat ? (
           <Pressable
             accessibilityRole="button"

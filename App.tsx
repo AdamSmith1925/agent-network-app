@@ -222,10 +222,10 @@ type Screen =
   | { name: 'serverNodes'; filter?: AgentListFilter }
   | { name: 'serverNodeDetail'; alias: string }
   | { name: 'settings' }
-  | { name: 'chat'; alias: string; focusTaskId?: string; networkId?: string; daemonMgmt?: boolean; /** #1543 通知点进来的:找不到那条就安静停在最新,不弹提示 */ focusSilent?: boolean }  // daemonMgmt: Hub 概览点机器进守护进程管理(角色未 hydrate 时也显示管理页)
+  | { name: 'chat'; alias: string; focusTaskId?: string; networkId?: string; daemonMgmt?: boolean; restoreChatInfo?: boolean; /** #1543 通知点进来的:找不到那条就安静停在最新,不弹提示 */ focusSilent?: boolean }  // daemonMgmt: Hub 概览点机器进守护进程管理(角色未 hydrate 时也显示管理页)
   | { name: 'dm'; alias: string; userId: string; displayName?: string | null; avatarUrl?: string | null }  // 人与人私信(hub#2086);alias = 对方用户名
   | { name: 'group'; alias: string; groupName?: string }  // 群聊(RFC-042,Hub ≥ .93);alias = group_id
-  | { name: 'nodeInfo'; alias: string; daemonMgmt?: boolean }
+  | { name: 'nodeInfo'; alias: string; networkId?: string; daemonMgmt?: boolean; from?: 'chatInfo' }
   | { name: 'taskDetail'; taskId: string }   // full-screen (no tab bar) — hardware back returns to /tasks list
   | { name: 'nodeDetail'; alias: string; focusCodexLogin?: boolean; focusRules?: boolean }  // issue #8 row 4 (V1) — 会话行菜单「节点详情」(以前是直接长按); back returns to agents
   | { name: 'logs' }                        // row 6 — network event stream leaf reached from Server tab; back returns to server
@@ -238,11 +238,11 @@ type Screen =
 /** Hub 服务器概览点机器行:进该 daemon 的管理域(节点设置 + 虚拟机域设置)。 */
 const openDaemonFromHub = (alias: string): Screen => ({ name: 'chat', alias, daemonMgmt: true });
 
-const nodeInfoFromChat = (chat: Extract<Screen, { name: 'chat' }>): Screen =>
-  ({ name: 'nodeInfo', alias: chat.alias, daemonMgmt: chat.daemonMgmt });
+const nodeInfoFromChat = (chat: Extract<Screen, { name: 'chat' }>, from?: 'chatInfo'): Screen =>
+  ({ name: 'nodeInfo', alias: chat.alias, networkId: chat.networkId, daemonMgmt: chat.daemonMgmt, from });
 
 const chatBackFromNodeInfo = (info: Extract<Screen, { name: 'nodeInfo' }>): Screen =>
-  ({ name: 'chat', alias: info.alias, daemonMgmt: info.daemonMgmt });
+  ({ name: 'chat', alias: info.alias, networkId: info.networkId, daemonMgmt: info.daemonMgmt, restoreChatInfo: info.from === 'chatInfo' });
 
 // 跟微信的学一学 (Vincent tg 807): icon over small label, active tint.
 // Desktop keeps operational modules together and pins Settings to the bottom.
@@ -1385,7 +1385,8 @@ function AppRoot() {
             networkId={screen.networkId}
             daemonMgmt={screen.daemonMgmt}
             onBack={() => {}}
-            onOpenNodeSettings={() => setScreen({ name: 'nodeInfo', alias: detachedAlias, daemonMgmt: screen.daemonMgmt })}
+            initialInfoOpen={screen.restoreChatInfo}
+            onOpenNodeSettings={from => setScreen(nodeInfoFromChat(screen, from))}
             onOpenManagedChat={managedAlias => setScreen({ name: 'chat', alias: managedAlias })}
             onOpenSenderChat={target => setScreen({ name: 'chat', alias: target.alias, networkId: target.networkId })}
             desktop
@@ -2252,7 +2253,8 @@ function DesktopWorkspace({ mainWindow, newUser, cfg, screen, setScreen, onSelec
       networkId={screen.networkId}
       daemonMgmt={screen.daemonMgmt}
       onBack={() => setScreen({ name: 'agents' })}
-      onOpenNodeSettings={() => setScreen(nodeInfoFromChat(screen))}
+      initialInfoOpen={screen.restoreChatInfo}
+      onOpenNodeSettings={from => setScreen(nodeInfoFromChat(screen, from))}
       onOpenHubProviders={() => setScreen({ name: 'hubProviders', back: screen })}
       onCreateNode={daemon => setScreen({ name: 'wizard', daemon, back: { name: 'chat', alias: screen.alias, networkId: screen.networkId, daemonMgmt: screen.daemonMgmt } })}
       onOpenManagedChat={managedAlias => setScreen({ name: 'chat', alias: managedAlias, networkId: screen.networkId })}
