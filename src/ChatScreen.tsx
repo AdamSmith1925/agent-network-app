@@ -395,7 +395,8 @@ import { loadChatLocalRecalled, loadChatOnlyMe, removeChatLocalRecalled, saveCha
 import './i18n-chat-only-me';
 import { retryUnreadPersistFromPoll } from './conversation-unread-persist';
 import { conversationOpened } from './conversation-flags';
-import { dispatchUnread, hubHasAgentUnread, markAgentRepliesSeen, markAgentServerUnreadCleared, recordChatLatestActivity, unackedIdsForAgent } from './unread-store';
+import { canReadOnInteraction, CHAT_LATEST_OFFSET } from './chat-read';
+import { dispatchUnread, getUnreadSnapshot, hubHasAgentUnread, markAgentRepliesSeen, markAgentServerUnreadCleared, recordChatLatestActivity, unackedIdsForAgent } from './unread-store';
 import { latestChatMessage } from './agent-row-model';
 import { ackAgentUnread } from './agent-ack';
 import MarkdownMessage from './MarkdownMessage';
@@ -2740,7 +2741,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     const y = e.nativeEvent.contentOffset.y; // inverted: 0 = 底部(最新)
     lastOffsetRef.current = y;
     setShowJump(shouldShowJumpPill(y));
-    if (y < 40) setUnread(0); // 回到底部 → 清未读
+    if (y < CHAT_LATEST_OFFSET) setUnread(0); // 回到底部 → 清未读
   };
   const jumpToLatest = () => {
     listRef.current?.scrollToOffset({ offset: 0, animated: true });
@@ -2828,27 +2829,50 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       dispatchUnread({ kind: 'conversation_left' });
     };
   }, [alias]);
+  // The sidebar can receive a new unread count without changing conversationReady
+  // or showJump. Reuse the same receipt on interaction, without subscribing the
+  // message list to every sidebar poll.
+  const pendingRead = useRef<{ agent: string; body: unknown } | null>(null);
+  const markLatestRead = () => {
+    const snap = getUnreadSnapshot();
+    dispatchUnread({ kind: 'rendered_to_latest', agent: alias });
+    markAgentRepliesSeen(alias);
+    if (hubHasAgentUnread()) {
+      if (pendingRead.current?.agent === alias && pendingRead.current.body === snap.serverBody) return;
+      const pending = { agent: alias, body: snap.serverBody };
+      pendingRead.current = pending;
+      void ackAgentUnread(alias, {
+        ackAgent: agent => ackAgentMessages(cfg, agent),
+        ackIds: ids => ackUserMessages(cfg, ids),
+        idsFor: agent => unackedIdsForAgent(agent, snap),
+        clearServerUnread: agent => {
+          // A later poll or profile switch may have replaced this count.
+          if (getUnreadSnapshot().serverBody === snap.serverBody) markAgentServerUnreadCleared(agent);
+        },
+        warn: (message, error) => console.warn(message, error),
+      }).finally(() => {
+        if (pendingRead.current === pending) pendingRead.current = null;
+      });
+    }
+  };
   useEffect(() => {
     if (!conversationReady) return;
     if (showJump) {
       dispatchUnread({ kind: 'conversation_opened', agent: alias });
       return;
     }
-    dispatchUnread({ kind: 'rendered_to_latest', agent: alias });
-    // 回复未读(inbox 表那一半)也在这一刻清:推进该 agent 的水位线并持久化。
-    markAgentRepliesSeen(alias);
-    // #1828:hub 给权威数时,同一刻把这个 agent 的未读在 hub 上 ack 掉(两表);失败不影响本地清零,下次渲染再补。
-    // 先试 agent 级 ack(hub ≥ .55 一次清该 agent 全部未读;老 hub 400 → 退回按当前页 id)。
-    if (hubHasAgentUnread()) {
-      void ackAgentUnread(alias, {
-        ackAgent: agent => ackAgentMessages(cfg, agent),
-        ackIds: ids => ackUserMessages(cfg, ids),
-        idsFor: agent => unackedIdsForAgent(agent),
-        clearServerUnread: agent => markAgentServerUnreadCleared(agent),
-        warn: (message, error) => console.warn(message, error),
-      });
-    }
+    markLatestRead();
   }, [alias, conversationReady, showJump]);
+
+  const readOnInteraction = () => {
+    if (!conversationReady || showJump || !chatForeground()) return;
+    if (canReadOnInteraction(getUnreadSnapshot(), alias, visibleMessages, lastOffsetRef.current)) markLatestRead();
+  };
+  // RN Web Pressable consumes the click on bubbles. Observe pointer release
+  // without taking the responder or interfering with selection and long press.
+  const readEvents = Platform.OS === 'web'
+    ? { onPointerUp: (e: { nativeEvent: { button: number } }) => { if (e.nativeEvent.button === 0) readOnInteraction(); } }
+    : { onTouchEnd: readOnInteraction };
 
   const localFileRefFor = (a: Pick<AttachmentView, 'localRelPath' | 'localNodeId' | 'localOnly'>): LocalNodeFileRef | undefined => {
     const env = localAttachmentEnvRef.current;
@@ -7540,7 +7564,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
         <ChatStarterEmptyState alias={alias} status={sessionStatus} composing={starterComposing}
           access={starterAccess} onExample={fillStarterExample} onSendStarter={handleSendStarterTask} />
       ) : (
-        <View style={styles.listViewport}>
+        <View style={styles.listViewport} {...readEvents}>
         <FlatList
           ref={listRef}
           onScroll={onScroll}
@@ -8389,7 +8413,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
             </Pressable>
           </View>
         ) : null}
-        <View style={styles.desktopComposerWrap} onLayout={event => setComposerFooterTop(event.nativeEvent.layout.y)}>
+        <View style={styles.desktopComposerWrap} onLayout={event => setComposerFooterTop(event.nativeEvent.layout.y)} {...readEvents}>
         {parallelComposer}
         {suggestOpen ? (
           <View style={styles.composerSuggestAnchor} pointerEvents="box-none">
@@ -8656,7 +8680,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
           onClear={() => { setDraft(''); selectionCaptureRef.current.reset(); }}
         />
       ) : null}
-      <View style={styles.composerFooterBlock} onLayout={event => setComposerFooterTop(event.nativeEvent.layout.y)}>
+      <View style={styles.composerFooterBlock} onLayout={event => setComposerFooterTop(event.nativeEvent.layout.y)} {...readEvents}>
       {parallelComposer}
       {suggestOpen ? (
         <View style={styles.composerSuggestAnchor} pointerEvents="box-none">

@@ -178,6 +178,10 @@
       "kind": "stub",
       "secs": 38
     },
+    "test-chat-active-unread/drive.mjs": {
+      "kind": "stub",
+      "secs": 15
+    },
     "test-chat-bubble-geometry/drive.mjs": {
       "kind": "stub",
       "secs": 18
