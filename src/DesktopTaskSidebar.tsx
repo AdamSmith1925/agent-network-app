@@ -4,7 +4,7 @@ import { lockDocumentSelection } from './composer-resize';
 import { useTranslation } from './i18n-react';
 import TaskFilterSidebar from './TaskFilterSidebar';
 import { clampTaskSidebar, MIN_TASK_SIDEBAR, readTaskSidebarWidth, taskSidebarMax, writeTaskSidebarWidth } from './task-sidebar-prefs';
-import { colors } from './theme';
+import { colors, radius } from './theme';
 import { ds } from './ui-scale';
 
 // Keep the expensive filter tree out of pointer moves unless its density changes.
@@ -83,7 +83,7 @@ export default function DesktopTaskSidebar({ railWidth, onNavigate }: { railWidt
         }}
       >
         {active && <span style={{ position: 'absolute', width: 2, height: '100%', background: colors.accent }} />}
-        <span style={{ width: 4, height: 32, borderRadius: 4, background: active ? colors.accent : colors.textMuted, opacity: active ? 1 : 0.4 }} />
+        <span style={{ width: 4, height: 32, borderRadius: radius.pill, background: active ? colors.accent : colors.textMuted, opacity: active ? 1 : 0.4 }} />
       </div>
     </View>
   );
