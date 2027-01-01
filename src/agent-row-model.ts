@@ -10,6 +10,7 @@
 
 import type { HubMessage, HubUserMessage, Session } from './api';
 import { hubTimeMs } from './agent-unread-counts';
+import { displayFederatedText } from './hub-federation';
 import { markdownToPlainText } from './markdown-plain-text';
 
 /** Row height (dp): 12 + 44 avatar + 12. WeChat's list row is 64–72. */
@@ -180,7 +181,8 @@ function stripResidualPreviewMarkdown(text: string): string {
 const PREVIEW_PARSE_CHARS = 600;
 export const previewText = (raw: unknown, max = 80, selfAlias?: string | null): string => {
   if (typeof raw !== 'string') return '';
-  const sliced = raw.slice(0, PREVIEW_PARSE_CHARS);
+  const unwrapped = displayFederatedText(raw);
+  const sliced = unwrapped.slice(0, PREVIEW_PARSE_CHARS);
   const preStripped = selfAlias ? stripDuplicateAliasPrefix(sliced, selfAlias) : sliced;
   let plain = preStripped;
   try { plain = markdownToPlainText(preStripped); } catch { /* 解析失败就用原文 */ }
