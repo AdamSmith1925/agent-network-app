@@ -410,13 +410,20 @@ ck('i18n renders bilingual federation title and cross-Hub origin badge',
 const read = (p: string) => readFileSync(p, 'utf8').replace(/\r\n?/g, '\n');
 const serverScreen = read('src/ServerScreen.tsx');
 const serverSidebar = read('src/ServerSidebar.tsx');
+const settingsScreen = read('src/SettingsScreen.tsx');
+const settingsPhonePages = read('src/SettingsPhonePages.tsx');
 const chatScreen = read('src/ChatScreen.tsx');
 const inboxSection = read('src/NodeInboxSection.tsx');
 const fedCard = read('src/HubFederationCard.tsx');
 
-ck('ServerScreen and ServerSidebar mount HubFederationEntry',
-  serverScreen.includes('<HubFederationEntry cfg={cfg} placement="server" />')
-  && serverSidebar.includes('<HubFederationEntry cfg={cfg} placement="nav" />'));
+ck('HubFederationEntry promoted from ServerScreen to top-level Settings while preserving ServerSidebar',
+  !serverScreen.includes('<HubFederationEntry')
+  && serverSidebar.includes('<HubFederationEntry cfg={cfg} placement="nav" />')
+  && settingsScreen.includes('<HubFederationEntry key={cat.key} cfg={cfg} placement="features" authMe={authMe} />')
+  && settingsScreen.includes('<HubFederationEntry cfg={cfg} placement="settings" authMe={authMe} />')
+  && settingsPhonePages.includes('<HubFederationEntry cfg={ctx.cfg} placement="settings" authMe={ctx.authMe} />')
+  && fedCard.includes('testID="features-hub-federation-entry"')
+  && fedCard.includes('testID="settings-hub-federation-entry"'));
 ck('ChatScreen wires federatedOriginFromMeta and FederatedOriginBadge',
   chatScreen.includes('federatedOriginFromMeta(')
   && chatScreen.includes('<FederatedOriginBadge origin={federatedOrigin}'));

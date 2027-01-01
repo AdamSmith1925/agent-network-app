@@ -50,6 +50,8 @@ export const SETTINGS_CATEGORIES: readonly SettingsCategory[] = [
       { key: 'changePassword', label: '修改密码', keywords: ['密码', '改密码', '修改密码', '弱密码', '安全', 'password', 'change password', 'security'] },
       // 外部存储中转(ModelScope / 阿里云 OSS / AWS S3):文件/图片/视频直传直下,不占 Hub 带宽。
       { key: 'storage', label: '文件存储中转', keywords: ['存储', '中转', '图传', '文件', '图片', '视频', '带宽', 'modelscope', '魔搭', '阿里云', 'oss', 'aws', 's3', 'storage', 'relay', 'upload'] },
+      // 跨 Hub 联邦（RFC-044 / #79）：与其他 Hub 配对并配置节点互通白名单，仅 Hub 管理员或当前网络 owner/admin 可见。
+      { key: 'federation', label: '跨 Hub 联邦', keywords: ['联邦', '跨 Hub', '跨hub', '配对', '白名单', '互通', '外部 Hub', 'federation', 'cross-hub', 'cross hub', 'pair', 'pairing', 'whitelist', 'peer'] },
       // 桌面端已有侧栏入口，设置里直接点已保存的账号切换。
       { key: 'switchAccount', label: '切换账号', keywords: ['切换', '服务器', '多账号', 'switch', 'account', 'server'], platforms: ['android', 'ios', 'web'] },
       { key: 'signOut', label: '退出账号', keywords: ['退出', '退出登录', '登出', 'sign out', 'logout'] },
@@ -199,7 +201,7 @@ export function rowMatches(row: SettingsRow, query: string): boolean {
  */
 export function filterSettings(
   query: string,
-  available: Partial<Record<SettingsCategoryKey, boolean>> & { voiceLocal?: boolean; storage?: boolean } = {},
+  available: Partial<Record<SettingsCategoryKey, boolean>> & { voiceLocal?: boolean; storage?: boolean; federation?: boolean } = {},
   categories: readonly SettingsCategory[] = SETTINGS_CATEGORIES,
   platform?: SettingsPlatform,
 ): SettingsCategory[] {
@@ -211,7 +213,7 @@ export function filterSettings(
     const webHubVoice = cat.key === 'voice' && platform === 'web' && available.voice === true;
     const harmonyLocalVoice = cat.key === 'voice' && platform === 'web' && available.voiceLocal === true;
     const rows = cat.rows.filter((r) => (rowOnPlatform(r, platform) || harmonyLocalVoice || (webHubVoice && (r.key === 'hub' || r.key === 'mic' || r.key === 'test'))) && (!r.adminOnly || available.users === true)
-      && (r.key !== 'storage' || available.storage === true) && (catHit || rowMatches(r, query)));
+      && (r.key !== 'storage' || available.storage === true) && (r.key !== 'federation' || available.federation === true) && (catHit || rowMatches(r, query)));
     if (rows.length) out.push({ ...cat, rows });
   }
   return out;
@@ -327,7 +329,7 @@ export const PHONE_ICON_COLOR: Partial<Record<SettingsCategoryKey | 'server', st
 export const PHONE_ROW_LABEL: Partial<Record<SettingsCategoryKey, string>> = { about: '关于 ANet' };
 export const phoneRowLabel = (cat: Pick<SettingsCategory, 'key' | 'label'>): string => PHONE_ROW_LABEL[cat.key] ?? cat.label;
 
-type PhoneSettingsRow = Pick<SettingsCategory, 'key' | 'label'> | { readonly key: 'storage' };
+type PhoneSettingsRow = Pick<SettingsCategory, 'key' | 'label'> | { readonly key: 'storage' } | { readonly key: 'federation' };
 
 /**
  * 按当前可见的分类(filterSettings 的结果:已按平台与本地 Hub 是否存在筛过)排出手机分组;
@@ -336,14 +338,16 @@ type PhoneSettingsRow = Pick<SettingsCategory, 'key' | 'label'> | { readonly key
 export function phoneSettingsGroups(available: readonly SettingsCategory[], platform?: SettingsPlatform) {
   const byKey = new Map(available.map((c) => [c.key, c] as const));
   const relay = platform !== 'desktop' && byKey.get('account')?.rows.some(row => row.key === 'storage');
+  const federation = platform !== 'desktop' && byKey.get('account')?.rows.some(row => row.key === 'federation');
   const out: { title: string | null; rows: PhoneSettingsRow[] }[] = [];
   for (const g of PHONE_SETTINGS_GROUPS) {
     const rows: PhoneSettingsRow[] = [];
     for (const key of g.keys) {
       const category = byKey.get(key);
       if (category) rows.push(category);
-      // 语音仅是排序位置，手机网页没有语音行时仍可单独展示中转。
+      // 语音仅是排序位置，手机网页没有语音行时仍可单独展示文件中转与跨 Hub 联邦。
       if (key === 'voice' && relay) rows.push({ key: 'storage' });
+      if (key === 'voice' && federation) rows.push({ key: 'federation' });
     }
     if (rows.length) out.push({ title: g.title, rows });
   }

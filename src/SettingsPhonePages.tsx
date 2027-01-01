@@ -51,6 +51,8 @@ import { hasHubVoiceSettings } from './hub-voice';
 import { SpeechSettings } from './SpeechSettings';
 import { HubVoiceEditPage, HubVoicePhoneGroup } from './HubVoiceSettingsCard';
 import { HubStorageEntry } from './HubStorageSettingsCard';
+import { HubFederationEntry } from './HubFederationCard';
+import type { AuthMe } from './user-admin';
 import MicDeviceSetting from './MicDeviceSetting';
 import SystemVoiceSetting from './SystemVoiceSetting';
 import { MODE_LABELS, STREAM_UNAVAILABLE_HINT, streamingSupported } from './voice-stream-policy';
@@ -81,6 +83,7 @@ export type PhonePagesCtx = {
   me: { username?: string; networkId?: string };
   profileError: string;
   storageDiagnostics: DesktopStorageDiagnostics | null;
+  authMe?: AuthMe | null;
   tauriDesktop: boolean;
   /** 列表里当前账号的 id(手机上迁移过来的账号 cfg 没有 profileId,它的 id 是 legacy)。 */
   currentProfileId: string | undefined;
@@ -271,6 +274,7 @@ function AccountPage({ ctx }: { ctx: PhonePagesCtx }) {
         </SettingsGroup>
       ) : null}
       {show('account', 'storage') ? <HubStorageEntry cfg={ctx.cfg} placement="settings" /> : null}
+      {show('account', 'federation') ? <HubFederationEntry cfg={ctx.cfg} placement="settings" authMe={ctx.authMe} /> : null}
       {show('account', 'logout') && ctx.onRemoveCurrent ? (
         <SettingsGroup footer={tr('settings.copy.23')} testID="settings-account-danger">
           <SettingsRow centered tone="danger" label={tr('settings.copy.22')} onPress={ctx.onRemoveCurrent} testID="settings-logout-row" />

@@ -327,6 +327,8 @@ const copy = [
   ['退出账号', 'Sign out'],
   // 末尾追加(编号按位置):设置 → 外观「AI 助手悬浮窗」显示开关。
   ['AI 助手悬浮窗', 'AI Assistant floating window'],
+  // 末尾追加(编号按位置):RFC-044 / #79 设置外层「跨 Hub 联邦」入口。
+  ['跨 Hub 联邦', 'Cross-Hub Federation'],
 ] as const;
 export const settingsTranslations = Object.fromEntries(copy.map((pair, index) => [`settings.copy.${index}`, pair]));
 registerTranslations(settingsTranslations);
