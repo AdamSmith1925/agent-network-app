@@ -92,7 +92,7 @@ const fixture = (mode) => {
     return {
       ok: true, network_id: url.searchParams.get('network_id'), since_hours: Number(url.searchParams.get('since_hours')),
       nodes: [
-        { node_id: 'n1', alias: '示例节点甲', input_tokens: 10, output_tokens: 5, cache_read_tokens: 15 },
+        { node_id: 'n_sweep_a', alias: '', input_tokens: 10, output_tokens: 5, cache_read_tokens: 15 },
         { node_id: 'n2', alias: '示例节点乙', input_tokens: 8, output_tokens: 2 },
       ],
     };
@@ -135,7 +135,10 @@ async function open(page, phone) {
   await page.locator(tid('task-dashboard')).first().waitFor({ timeout: 20000 });
   const usage = page.locator(tid('task-token-chart'));
   await usage.getByText('40 Tokens', { exact: true }).waitFor({ timeout: 10000 });
-  await usage.getByText('75%', { exact: true }).waitFor({ timeout: 10000 });
+  await usage.getByText('示例-A', { exact: true }).waitFor({ timeout: 10000 });
+  await usage.locator('svg text').filter({ hasText: '75%' }).waitFor({ timeout: 10000 });
+  await usage.locator('svg text').filter({ hasText: '25%' }).waitFor({ timeout: 10000 });
+  await usage.getByText('75%', { exact: true }).first().waitFor({ timeout: 10000 });
   await usage.locator('svg path[fill]').first().waitFor({ timeout: 10000 });
   await page.waitForTimeout(1500); // count-up 0.9 s
 }
