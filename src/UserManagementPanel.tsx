@@ -11,6 +11,7 @@ import { fetchOrg } from './org-api';
 import type { OrgData } from './org-model';
 import { OrgDesktopPanel, OrgPhoneModal } from './OrgChart';
 import { AgentTeamsSection } from './AgentTeams';
+import { AdminAuthSettingsSection } from './AdminAuthSettingsSection';
 import { useCallback, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet,  View } from 'react-native';
 import { Text, TextInput } from './ui-text';
@@ -45,7 +46,7 @@ export type PhoneMemberNav = {
 };
 
 /** hideOrg:一级栏「组织」里用 —— 部门树已经在左侧栏,人在部门里的管理在部门详情的「成员」页签;这里不再嵌一棵树(管理员 2026-11-15)。 */
-type MemberSection = 'accounts' | 'departments' | 'agentGroups' | 'agentTeams';
+type MemberSection = 'accounts' | 'departments' | 'agentGroups' | 'agentTeams' | 'authGovernance';
 
 export default function UserManagementPanel({ cfg, me, networkId, phone, hideOrg, onChangePassword }: { cfg: HubConfig; me: AuthMe | null; networkId: string | undefined; phone?: PhoneMemberNav; hideOrg?: boolean; onChangePassword?: () => void }) {
   useTranslation();
@@ -54,6 +55,7 @@ export default function UserManagementPanel({ cfg, me, networkId, phone, hideOrg
   const [notice, setNotice] = useState('');
   const [section, setSection] = useState<MemberSection>('accounts');
   const [hasTeams, setHasTeams] = useState(false);
+  const [hasAuthGov, setHasAuthGov] = useState(false);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<NetworkMember | null>(null);
   const [memberQuery, setMemberQuery] = useState('');
@@ -120,6 +122,7 @@ export default function UserManagementPanel({ cfg, me, networkId, phone, hideOrg
   if (org && members && !hideOrg) sections.push('departments');
   if (showWhenUsed(agentGroups)) sections.push('agentGroups');
   if (hasTeams && members) sections.push('agentTeams');
+  if (me?.user?.role === 'admin' && hasAuthGov) sections.push('authGovernance');
   const active = sections.includes(section) ? section : 'accounts';
   const newAccount = (
     <Pressable accessibilityRole="button" onPress={() => { setNotice(''); setCreating(true); }}
@@ -270,6 +273,7 @@ export default function UserManagementPanel({ cfg, me, networkId, phone, hideOrg
       {/* Keep availability loaded across switches. Older hubs do not expose teams. */}
       {members ? <AgentTeamsSection cfg={cfg} networkId={networkId} me={me} people={members} phone={!!phone}
         visible={!!phone || active === 'agentTeams'} onAvailable={phone ? undefined : setHasTeams} /> : null}
+      {me?.user?.role === 'admin' ? <AdminAuthSettingsSection cfg={cfg} me={me} visible={!!phone || active === 'authGovernance'} onAvailable={setHasAuthGov} /> : null}
       {orgOpen && org && members ? (
         <OrgPhoneModal cfg={cfg} me={me} networkId={networkId} networkName={networkName} org={org} people={members} onChanged={load} onClose={() => setOrgOpen(false)} />
       ) : null}

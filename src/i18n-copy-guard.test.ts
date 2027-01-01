@@ -69,7 +69,7 @@ migrated.push('src/TaskGantt.tsx', 'src/TaskCalendar.tsx');
 migrated.push('src/TaskDashboard.tsx', 'src/ShareCardNative.tsx');
 migrated.push('src/TaskTagStatusChart.tsx');
 migrated.push('src/AccountSwitcher.tsx', 'src/AccountRowActions.tsx');
-migrated.push('src/UserManagementPanel.tsx', 'src/DmChatScreen.tsx');
+migrated.push('src/UserManagementPanel.tsx', 'src/AdminAuthSettingsSection.tsx', 'src/DmChatScreen.tsx');
 migrated.push('src/MemberEditor.tsx', 'src/MemberEditorKit.tsx', 'src/TaskAccessSection.tsx', 'src/RemoveSheet.tsx');
 migrated.push('src/ChangelogScreen.tsx');
 migrated.push('src/FatalBoundary.tsx', 'src/LastCrashChip.tsx');
