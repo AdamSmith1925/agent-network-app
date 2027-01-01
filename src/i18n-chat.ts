@@ -334,6 +334,12 @@ export const chatTranslations = {
   // 已知的 Android 系统级选择器失效(expo/expo#50386)：说清楚怎么办，而不是扔一段 Java 异常。
   'chat.pickerNeedsRestart': ['图片/文件选择器暂时用不了，请完全退出本 App 再重新打开后重试', 'The photo/file picker is temporarily unavailable — please fully quit and reopen the app, then try again'],
   'chat.back': ['返回', 'Back'],
+  'chat.toolRail.tasks': ['任务', 'Tasks'],
+  'chat.toolRail.schedules': ['定时任务', 'Schedules'],
+  'chat.toolRail.rules': ['规则', 'Rules'],
+  'chat.toolRail.skills': ['技能', 'Skills'],
+  'chat.toolRail.files': ['文件', 'Files'],
+  'chat.toolRail.logs': ['日志', 'Logs'],
   'chat.info': ['聊天信息', 'Chat info'],
   'chat.infoHint': ['查找聊天内容、置顶、免打扰、节点设置', 'Search, pin, mute or open node settings'],
   'chat.search': ['搜索当前会话', 'Search this chat'],

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { CHAT_MIN_WIDTH_WITH_PANEL, CHAT_TOOL_RAIL_WIDTH, COMPOSER_HINT_MIN_WIDTH, chatMoreInToolRail, chatToolRailReserve, chatToolRailTopInset, composerShowsShortcutHint, dockedPanelWidth, PANEL_MIN_WIDTH } from './chat-tool-rail-layout';
 import { WINDOWS_TITLE_BAR_HEIGHT } from './window-shell';
 const chatSrc = () => readFileSync(new URL('./ChatScreen.tsx', import.meta.url), 'utf8');
+import { chatTranslations } from './i18n-chat';
 import { SHOW_CHAT_TOOL_RAIL } from './chat-entry-flags';
 
 // 收起:只留图标条
@@ -45,7 +46,11 @@ console.log('chat-tool-rail-layout: ok');
 {
   const { readFileSync } = await import('node:fs');
   const rail = readFileSync(new URL('./ChatToolRail.tsx', import.meta.url), 'utf8');
-  assert.match(rail, /\{ key: 'schedules', label: '定时任务', icon: 'time-outline' \}/);
+  assert.match(rail, /\{ key: 'schedules', icon: 'time-outline' \}/);
+  for (const key of ['tasks', 'schedules', 'rules', 'skills', 'files', 'logs'] as const) {
+    const [zh, en] = chatTranslations[`chat.toolRail.${key}`];
+    assert.ok(zh && en && zh !== en, key);
+  }
   assert.match(rail, /<NodeSchedulesSection cfg=\{cfg\} nodeId=\{scheduleNodeId\} editable createSeq=\{scheduleCreateSeq\} emptyCreate=\{false\}(?: isActive=\{[^}]+\})? \/>/);
   assert.match(rail, /testID="chat-tool-schedule-create"/);
   assert.match(rail, /testID="chat-tool-schedules-no-node"/);

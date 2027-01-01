@@ -11,6 +11,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Platform, Pressable, ScrollView, View } from 'react-native';
 import { Text } from './ui-text';
+import { useTranslation } from './i18n-react';
+import './i18n-chat';
 import { Ionicons } from './icons';
 import NodeFilesSection from './NodeFilesSection';
 import NodeLogsSection from './NodeLogsSection';
@@ -38,15 +40,44 @@ type Tool = ChatToolKey;
 export type ChatToolRailState = { open: boolean; tool: Tool; width: number };
 
 /** needSession 的工具要拿到该会话的 Session(聊天页的 controlSession)才能发请求,没有就置灰。 */
-const TOOLS: { key: Tool; label: string; icon: string; needSession?: boolean }[] = [
-  { key: 'tasks', label: '任务', icon: 'checkbox-outline' },
+const TOOLS: { key: Tool; icon: keyof typeof Ionicons.glyphMap; needSession?: boolean }[] = [
+  { key: 'tasks', icon: 'checkbox-outline' },
   // admin 2026-11-19「这里来一个定时任务的入口？」：这个 agent 要执行的定时任务，就地新建 / 编辑（同节点页的分区）。
-  { key: 'schedules', label: '定时任务', icon: 'time-outline' },
-  { key: 'rules', label: '规则', icon: 'book-outline' },
-  { key: 'skills', label: '技能', icon: 'sparkles-outline' },
-  { key: 'files', label: '文件', icon: 'folder-outline', needSession: true },
-  { key: 'logs', label: '日志', icon: 'document-text-outline', needSession: true },
+  { key: 'schedules', icon: 'time-outline' },
+  { key: 'rules', icon: 'book-outline' },
+  { key: 'skills', icon: 'sparkles-outline' },
+  { key: 'files', icon: 'folder-outline', needSession: true },
+  { key: 'logs', icon: 'document-text-outline', needSession: true },
 ];
+
+function ToolRailButton({ testID, label, icon, selected = false, disabled = false, onPress }: {
+  testID: string; label: string; icon: keyof typeof Ionicons.glyphMap;
+  selected?: boolean; disabled?: boolean; onPress: () => void;
+}) {
+  const [hovered, setHovered] = useState(false);
+  // The slot still receives pointer events when its button is disabled (offline files/logs).
+  return (
+    <View
+      onPointerEnter={event => setHovered(event.nativeEvent.pointerType !== 'touch')}
+      onPointerLeave={() => setHovered(false)}
+      onPointerCancel={() => setHovered(false)}
+      style={{ justifyContent: 'center' }}
+    >
+      <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label}
+        accessibilityState={{ selected, disabled }} disabled={disabled} onPress={onPress}
+        style={({ pressed }) => [{ width: 36, height: 36, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center',
+          backgroundColor: selected ? colors.subtleFill : hovered && !disabled ? colors.railHover : 'transparent' }, pressed && { opacity: 0.7 }]}>
+        <Ionicons name={icon} size={18} color={disabled ? colors.textMuted : selected ? colors.accent : colors.textSecondary} />
+      </Pressable>
+      {hovered ? (
+        <View testID="chat-tool-tooltip" pointerEvents="none" aria-hidden
+          style={{ position: 'absolute', right: 44, paddingHorizontal: 8, paddingVertical: 4, borderRadius: radius.item, backgroundColor: colors.railTooltipBg }}>
+          <Text numberOfLines={1} style={{ color: colors.railTooltipText, fontSize: 12, fontWeight: '500' }}>{label}</Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
 
 function readState(): ChatToolRailState {
   try {
@@ -85,6 +116,8 @@ export default function ChatToolRail({ cfg, alias, session, state, setState, doc
 }) {
   // 桌面整窗渐变时图标条透明，不在右下角把光切断；展开的面板仍是实底（要读文字）。
   const glass = useGlassChrome();
+  const { t } = useTranslation();
+  const toolLabel = (tool: Tool) => t('chat.toolRail.' + tool);
   // Windows 分离聊天窗右上角有 32px 高的 – □ ×（PopoutWindowControls），工具条和面板从其下方开始。
   const topInset = chatToolRailTopInset(popoutChatChrome(Platform.OS));
   const pick = (tool: Tool) => setState(s => (s.open && s.tool === tool ? { ...s, open: false } : { ...s, open: true, tool }));
@@ -156,7 +189,7 @@ export default function ChatToolRail({ cfg, alias, session, state, setState, doc
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, height: 44, borderBottomWidth: 1, borderBottomColor: colors.border }}>
             <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
               <Text style={{ color: colors.text, fontSize: typeScale.body, fontWeight: '600', flexShrink: 1 }} numberOfLines={1} testID="chat-tool-title">
-                {TOOLS.find(t => t.key === active)?.label ?? ''}
+                {active ? toolLabel(active) : ''}
               </Text>
               {logSourceLabel ? (
                 <View testID="node-logs-source-badge" style={{ paddingHorizontal: 6, paddingVertical: 1, borderRadius: radius.sm, backgroundColor: colors.subtleFill }}>
@@ -201,35 +234,19 @@ export default function ChatToolRail({ cfg, alias, session, state, setState, doc
 
         形态本来就该是「贴右侧边缘的常驻竖直图标条」（见文件头注释），
         所以这里改成绝对定位：不参与列流、不占高度、永远贴右边。
-        zIndex 低于工具面板（面板是 25），面板浮在它左侧（right: 44）。
+        工具条比面板（25）高一层，悬停提示才能显示在面板上方。
       */}
-      <View testID="chat-tool-rail" style={{ position: 'absolute', right: 0, top: topInset, bottom: 0, zIndex: 20, width: CHAT_TOOL_RAIL_WIDTH, borderLeftWidth: 1, borderLeftColor: colors.border, backgroundColor: glass ? 'transparent' : colors.bg, paddingTop: spacing.sm, gap: spacing.xs, alignItems: 'center' }}>
+      <View testID="chat-tool-rail" style={{ position: 'absolute', right: 0, top: topInset, bottom: 0, zIndex: 26, width: CHAT_TOOL_RAIL_WIDTH, borderLeftWidth: 1, borderLeftColor: colors.border, backgroundColor: glass ? 'transparent' : colors.bg, paddingTop: spacing.sm, gap: spacing.xs, alignItems: 'center' }}>
         {onOpenInfo ? (
           <>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={infoLabel || '聊天信息'}
-              testID="chat-tool-more"
-              onPress={onOpenInfo}
-              style={({ pressed }) => [{ width: 36, height: 36, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center' }, pressed && { opacity: 0.7 }]}
-            >
-              <Ionicons name="ellipsis-horizontal" size={18} color={colors.textSecondary} />
-            </Pressable>
+            <ToolRailButton testID="chat-tool-more" label={infoLabel || t('chat.info')} icon="ellipsis-horizontal" onPress={onOpenInfo} />
             <View testID="chat-tool-more-divider" style={{ width: 22, height: 1, backgroundColor: colors.border, marginVertical: 2 }} />
           </>
         ) : null}
-        {TOOLS.map(t => {
-          const on = active === t.key;
-          const disabled = !!t.needSession && !effectiveSession;
-          return (
-            <Pressable key={t.key} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={t.label}
-              testID={`chat-tool-${t.key}`} disabled={disabled} onPress={() => pick(t.key)}
-              style={({ pressed }) => [{ width: 36, height: 36, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center',
-                backgroundColor: on ? colors.subtleFill : 'transparent' }, pressed && { opacity: 0.7 }]}>
-              <Ionicons name={t.icon as never} size={18} color={disabled ? colors.textMuted : on ? colors.accent : colors.textSecondary} />
-            </Pressable>
-          );
-        })}
+        {TOOLS.map(tool => (
+          <ToolRailButton key={tool.key} testID={`chat-tool-${tool.key}`} label={toolLabel(tool.key)} icon={tool.icon}
+            selected={active === tool.key} disabled={!!tool.needSession && !effectiveSession} onPress={() => pick(tool.key)} />
+        ))}
       </View>
     </>
   );
