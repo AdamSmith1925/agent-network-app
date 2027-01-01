@@ -11,6 +11,11 @@ for (const q of ['文件存储', 'S3', 'OSS', 'ModelScope']) {
   ck(`存储搜索仅按当前网络的中转管理权限显示 · ${q}`, !!hit(true) && !hit() && !hit(false));
 }
 
+for (const q of ['跨 Hub 联邦', '联邦', '白名单', 'Cross-Hub Federation', 'federation', 'whitelist', 'pairing']) {
+  const hit = (federation?: boolean) => visibleRowKeys(q, filterSettings(q, { federation, users: true }))?.has('account.federation');
+  ck(`联邦搜索仅按当前网络的联邦管理权限显示 · ${q}`, !!hit(true) && !hit() && !hit(false));
+}
+
 // —— 结构:每类非空、键不重复、图标都给了 ——
 {
   const keys = SETTINGS_CATEGORIES.map((c) => c.key);

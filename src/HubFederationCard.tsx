@@ -12,6 +12,7 @@ import * as Clipboard from 'expo-clipboard';
 import { Text, TextInput } from './ui-text';
 import { Ionicons } from './icons';
 import DialogFrame from './DialogFrame';
+import { SettingsGroup, SettingsRow } from './settings-kit';
 import { a11yChecked } from './a11y-checked';
 import { buttonStyle, buttonTextStyle } from './elevation';
 import { colors, mixHex, onThemeChange, radius, spacing, type as typeScale, weight } from './theme';
@@ -63,10 +64,15 @@ import {
 
 const authCache = new Map<string, AuthMe>();
 
-function useFederationAccess(cfg: HubConfig): { allowed: boolean; networkId: string | undefined } {
+function useFederationAccess(cfg: HubConfig, providedMe?: AuthMe | null): { allowed: boolean; networkId: string | undefined } {
   const scopeKey = `${cfg.serverUrl}|${cfg.token}|${cfg.networkId ?? ''}`;
-  const [me, setMe] = useState<AuthMe | null>(() => authCache.get(scopeKey) ?? null);
+  const [me, setMe] = useState<AuthMe | null>(() => providedMe ?? authCache.get(scopeKey) ?? null);
   useEffect(() => {
+    if (providedMe !== undefined) {
+      if (providedMe) authCache.set(scopeKey, providedMe);
+      setMe(providedMe);
+      return;
+    }
     let alive = true;
     const cached = authCache.get(scopeKey);
     if (cached) { setMe(cached); return; }
@@ -77,25 +83,52 @@ function useFederationAccess(cfg: HubConfig): { allowed: boolean; networkId: str
       setMe(res);
     }).catch(() => { if (alive) setMe(null); });
     return () => { alive = false; };
-  }, [cfg, scopeKey]);
-  const networkId = cfg.networkId || pickDefaultNetworkId(me);
-  return { allowed: canManageFederation(me, networkId), networkId };
+  }, [cfg, scopeKey, providedMe]);
+  const effectiveMe = providedMe !== undefined ? providedMe : me;
+  const networkId = cfg.networkId || pickDefaultNetworkId(effectiveMe);
+  return { allowed: canManageFederation(effectiveMe, networkId), networkId };
 }
 
-type EntryProps = { cfg: HubConfig; placement: 'nav' | 'server' };
+type EntryProps = { cfg: HubConfig; placement: 'nav' | 'server' | 'settings' | 'features'; authMe?: AuthMe | null };
 
-export function HubFederationEntry({ cfg, placement }: EntryProps) {
-  useTranslation();
+export function HubFederationEntry({ cfg, placement, authMe }: EntryProps) {
+  const { t } = useTranslation();
   const [, setThemeTick] = useState(0);
   useEffect(() => onThemeChange(() => setThemeTick(v => v + 1)), []);
-  const { allowed, networkId } = useFederationAccess(cfg);
-  const [open, setOpen] = useState(false);
+  const { allowed, networkId } = useFederationAccess(cfg, authMe);
+  const [openedFor, setOpenedFor] = useState<HubConfig | null>(null);
+  useEffect(() => {
+    if (!allowed || (openedFor && openedFor !== cfg)) setOpenedFor(null);
+  }, [allowed, cfg, openedFor]);
   if (!allowed) return null;
+  const openModal = () => setOpenedFor(cfg);
+  const modalOpen = openedFor === cfg;
   const nav = placement === 'nav';
   return (
     <>
-      <FederationLauncherButton placement={placement} nav={nav} onPress={() => setOpen(true)} />
-      {open ? <HubFederationModal cfg={cfg} networkId={networkId} onClose={() => setOpen(false)} /> : null}
+      {placement === 'features' ? (
+        <SettingsRow
+          testID="features-hub-federation-entry"
+          label={t('federation.title')}
+          icon="globe-outline"
+          accessibilityLabel={t('federation.title')}
+          onPress={openModal}
+        />
+      ) : placement === 'settings' ? (
+        <SettingsGroup>
+          <SettingsRow
+            testID="settings-hub-federation-entry"
+            label={t('federation.title')}
+            icon="globe-outline"
+            value={t('nav.server')}
+            accessibilityLabel={t('federation.title')}
+            onPress={openModal}
+          />
+        </SettingsGroup>
+      ) : (
+        <FederationLauncherButton placement={placement} nav={nav} onPress={openModal} />
+      )}
+      {modalOpen ? <HubFederationModal cfg={cfg} networkId={networkId} onClose={() => setOpenedFor(null)} /> : null}
     </>
   );
 }
