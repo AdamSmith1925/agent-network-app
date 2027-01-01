@@ -649,6 +649,14 @@ jobs:
           releaseBody: |-
             ANet 桌面版有 macOS（Apple Silicon）与 Windows（x64）安装包；Ubuntu 24.04 在提供安装包的版本里才会出现。
 
+            What's new in 0.2.849:
+            - **聊天信息页单节点跨 Hub 联邦白名单（#2655）**：管理员打开任意节点的「聊天信息」页即可在顶部卡片直接查看并配置该节点在各已建联外部 Hub 的「对外开放」与「允许外发」开关，保存前自动基于最新对端白名单仅增删当前节点，避免覆盖其他节点配置；老 Hub、未启用联邦或普通成员自动隐藏。
+            - **Per-node Cross-Hub Federation whitelist in Chat Info (#2655)**: Admins can now view and toggle a node's inbound ("Expose inbound") and outbound ("Allow outbound") permissions across paired external Hubs directly from its Chat Info card, refreshing the latest peer whitelist before each change so other nodes are never overwritten; hidden automatically on older Hubs, when federation is disabled, or for non-admins.
+            - **任务仪表盘 Token 消耗（#2654）**：修复部分节点在任务仪表盘 Token 消耗图表中仅显示 `node_xxx` 代号的问题，现在自动解析并显示可读节点名称；饼图各扇区同步直接显示百分比，支持深浅主题高对比度与小扇区外置引线防重叠排布。
+            - **Task dashboard token charts (#2654)**: Fixed nodes showing raw `node_xxx` IDs in the task dashboard token charts by resolving readable node names from the network directory and people list; pie slices now display percentage labels directly with theme-aware contrast and non-overlapping callouts for small slices.
+            - **桌面端 Agent 详情返回（#2653）**：从桌面端「聊天信息」抽屉进入 Agent 详情页时，左上角提供返回按钮，点击可直接回到上一级聊天信息抽屉。
+            - **Desktop agent details back navigation (#2653)**: Added a top-left back button when opening Agent details from the desktop Chat Info drawer so you can return directly to the previous Chat Info drawer.
+
             What's new in 0.2.848:
             - **跨 Hub 联邦入口层级提升（#2651）**：将「跨 Hub 联邦」从二级「设置 → 服务器」移出，提升至外层「设置 → 功能」（排在「文件中转」下方）与桌面设置搜索/账号页，仅对具备管理权限的管理员显示；桌面端服务器侧栏仍保留一键直达入口。
             - **Cross-Hub Federation top-level Settings entry (#2651)**: Promoted Cross-Hub Federation out of the nested Settings → Server subpage into top-level Settings → Features (right below File Relay) and desktop Settings search/Account for admins, while keeping the one-click Server sidebar entry on desktop.
@@ -1682,38 +1690,6 @@ jobs:
             - 新增：Agent 卡片上可以看到 agy 的「周额度」和「5 小时额度」，快用完时提前知道（#1895）。
             - 改进：本机文件直传的共享密钥校验与编辑器备份规则更严格（#1892）。
             - 补记：本机直传自 0.2.666 起已随桌面端提供，需要本机节点升级到下一版才真正生效。
-
-            What's new in 0.2.667:
-            - 新增：和本机节点之间直接收发文件（需要本机节点升级到下一版，升级前照常走云端）。
-            - 安全：为了安全，可执行文件和脚本（.exe / .bat / .ps1 / .sh / .command / .lnk / .jar 等）只能在文件夹中查看，不能直接打开。
-            - 改进：本机文件、图片可以「用系统应用打开」或在文件夹中定位；聊天里的文件卡片与右侧文件面板都支持。
-
-            What's new in 0.2.665:
-            - 新增：聊天与节点页显示 agy 登录状态，可一键完成 agy ACP 登录（#1833）。
-            - 改进：桌面端右下角的毛玻璃卡片与底部角落衔接更柔和，不再有明显的硬边（#1840）。
-            - 补记：旧插件接入的会话现在也能看到当前模型（只读），0.2.664 起已生效。
-
-            What's new in 0.2.664:
-            - 新增：Agent 列表每行直接给出「消息」「管理」快捷按钮，不用再进详情页（#1847）。
-            - 改进：节点页顶部换成清晰的 AI 品牌标识，运行时信息不再挤成一枚文字胶囊（#1858）。
-            - 改进：聊天里的密钥授权卡重新梳理层级，密钥徽标与保险库入口更醒目（#1842）。
-            - 修复：浅色模式下手机资料卡头像不可见；现在使用真实头像与透明光晕头部（#1844）。
-
-            What's new in 0.2.663:
-            - 修复：「设置 → 关于 → 更新日志」在离线时也能显示每个版本的发布日期（此前 0.2.310 之后的版本都没有日期）。
-
-            What's new in 0.2.662:
-            - 修复：更新提示与「关于 → 更新日志」不再显示与用户无关的签名说明，只显示平台覆盖与本次更新内容；安卓更新页说明同步清理。
-
-            What's new in 0.2.661:
-            - 修复：远程节点已经收到任务并提交给运行时后，不再误显「正在启动 / 启动较慢」；老 .238 节点也会立即切到执行态。
-            - 新增：手机端与桌面端聊天「过程」区实时展示远程执行的思考、工具与回复步骤；老 Hub / 老节点没有新字段时静默降级。
-            - 改进：远程执行步骤按账号与网络严格隔离，乱序 / 重放 / 陈旧轮询不会倒灌，任务结束后及时清理。
-
-            What's new in 0.2.660:
-            - 修复：独立弹出聊天窗不再丢失「本机」，可直接连本机 IPC 实时看到思考与工具输出。
-            - 修复：同一台主机上的 http / https 两种来源都能识别为本机（此前会被误判成远程节点）。
-            - 改进：本机节点日志读取与弹窗内的会话同步更稳（存储代际加固、聊天同步相互隔离）。
           releaseDraft: true
           prerelease: false
           updaterJsonPreferNsis: true
