@@ -56,7 +56,7 @@ export function messageMenuGroups(ctx: MessageMenuContext): MessageMenuGroup[] {
       ...(ctx.hasText && ctx.selectedText?.trim() ? [{ key: 'copySelection' as const, label: '复制选中内容' }] : []),
       ...(ctx.hasText ? [{ key: 'copy' as const, label: '复制' }] : []),
       ...(ctx.hasText ? [{ key: 'quote' as const, label: '引用' }] : []),
-      ...(ctx.hasText && ctx.canReedit ? [{ key: 'reedit' as const, label: '重新编辑' }] : []),
+      ...(ctx.hasText && ctx.canReedit ? [{ key: 'reedit' as const, label: '撤回并编辑' }] : []),
       ...(ctx.canRecall ? [{ key: 'recall' as const, label: '撤回' }] : []),
     ],
     [
