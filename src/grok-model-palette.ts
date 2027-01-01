@@ -8,7 +8,7 @@
  * - 切模型立即重算，旧选项不继承，模型切换不夹带无效档位；无档位整段隐藏且不发 effort；
  * - 重选原值不写；未确认只刷新不重写；回读一致再标生效。
  */
-import type { NodeConfigRead } from './api';
+import { sanitizeGrokSwitchReceipt, type GrokSwitchReceipt, type GrokSwitchStatus, type HubNode, type NodeConfigRead } from './api';
 import { pickAccessibleColor } from './codex-quota-model';
 import {
   resolveGrokModelEfforts,
@@ -134,7 +134,125 @@ export function buildGrokEffortSwitchPatch(
 export type GrokConfigReadbackOutcome =
   | { kind: 'confirmed' }
   | { kind: 'rejected'; reason: string }
+  | { kind: 'unsupported'; rpcCode?: number }
   | { kind: 'unconfirmed' };
+
+export type GrokSwitchAxisState = GrokSwitchStatus;
+export interface GrokSwitchAxisView {
+  state: GrokSwitchAxisState;
+  desired: string | null;
+  rpcCode?: number;
+  capabilityUnsupported: boolean;
+}
+export interface GrokSwitchAxesState {
+  hotModelCapable: boolean | null;
+  hotConfigCapable: boolean | null;
+  model: GrokSwitchAxisView | null;
+  effort: GrokSwitchAxisView | null;
+}
+
+type GrokSwitchSource = Pick<
+  HubNode,
+  'node_id' | 'grok_hot_model_capable' | 'grok_hot_config_capable' | 'grok_model_switch' | 'grok_reasoning_effort_switch' | 'config_snapshot'
+>;
+
+const RECEIPT_RANK: Record<GrokSwitchStatus, number> = { desired: 1, accepted: 2, unconfirmed: 2, unsupported: 3, confirmed: 4 };
+
+function pickCap(
+  key: 'grok_hot_model_capable' | 'grok_hot_config_capable',
+  config?: NodeConfigRead | null,
+  node?: Partial<GrokSwitchSource> | null,
+): boolean | null {
+  const snap = node?.config_snapshot && typeof node.config_snapshot === 'object' ? node.config_snapshot : null;
+  for (const v of [config?.[key], node?.[key], snap?.[key]]) if (typeof v === 'boolean') return v;
+  return null;
+}
+
+function pickReceipt(
+  key: 'grok_model_switch' | 'grok_reasoning_effort_switch',
+  config?: NodeConfigRead | null,
+  node?: Partial<GrokSwitchSource> | null,
+): GrokSwitchReceipt | null {
+  const snap = node?.config_snapshot && typeof node.config_snapshot === 'object' ? node.config_snapshot : null;
+  for (const v of [config?.[key], node?.[key], snap?.[key]]) {
+    const clean = sanitizeGrokSwitchReceipt(v);
+    if (clean) return clean;
+  }
+  return null;
+}
+
+/** 合并同节点连续回读，防乱序旧 revision 或同 revision 旧阶段倒退；跨节点绝不串状态。 */
+export function mergeGrokConfigReadback(prev: NodeConfigRead | null, incoming: NodeConfigRead | null): NodeConfigRead | null {
+  if (!incoming) return prev;
+  if (!prev || (prev.node_id && incoming.node_id && prev.node_id !== incoming.node_id)) return incoming;
+  if (incoming.config_revision < prev.config_revision) return prev;
+  const keepCap = (a?: boolean | null, b?: boolean | null) => (b !== undefined ? b : a);
+  if (incoming.config_revision > prev.config_revision) {
+    return {
+      ...incoming,
+      grok_hot_model_capable: keepCap(prev.grok_hot_model_capable, incoming.grok_hot_model_capable),
+      grok_hot_config_capable: keepCap(prev.grok_hot_config_capable, incoming.grok_hot_config_capable),
+    };
+  }
+  const keepReceipt = (a?: GrokSwitchReceipt | null, b?: GrokSwitchReceipt | null) => {
+    const pa = sanitizeGrokSwitchReceipt(a);
+    const pb = sanitizeGrokSwitchReceipt(b);
+    return !pb ? pa : (!pa || pa.desired !== pb.desired || RECEIPT_RANK[pb.status] >= RECEIPT_RANK[pa.status]) ? pb : pa;
+  };
+  return {
+    ...incoming,
+    grok_hot_model_capable: keepCap(prev.grok_hot_model_capable, incoming.grok_hot_model_capable),
+    grok_hot_config_capable: keepCap(prev.grok_hot_config_capable, incoming.grok_hot_config_capable),
+    grok_model_switch: keepReceipt(prev.grok_model_switch, incoming.grok_model_switch),
+    grok_reasoning_effort_switch: keepReceipt(prev.grok_reasoning_effort_switch, incoming.grok_reasoning_effort_switch),
+  };
+}
+
+/** #54 (Grok P1-9) — 独立解析模型与思考档位双轴热切状态，区分 unsupported 与 unconfirmed，跨模型丢弃不兼容档位，旧 Hub 省略字段平滑降级。 */
+export function resolveGrokSwitchAxes(input: {
+  config?: NodeConfigRead | null;
+  node?: Partial<GrokSwitchSource> | null;
+  activeModel: string;
+  activeEffort: string | null;
+  allowedEfforts: readonly string[];
+  pendingWrite?: GrokPendingConfigWrite | null;
+  activeScopeKey?: string;
+}): GrokSwitchAxesState {
+  const cfg = input.config && (!input.node?.node_id || !input.config.node_id || input.config.node_id === input.node.node_id) ? input.config : null;
+  const pending = input.pendingWrite && (!input.activeScopeKey || input.pendingWrite.scopeKey === input.activeScopeKey) ? input.pendingWrite : null;
+  const hotModelCapable = pickCap('grok_hot_model_capable', cfg, input.node);
+  const hotConfigCapable = pickCap('grok_hot_config_capable', cfg, input.node);
+  const toView = (r: GrokSwitchReceipt, cap: boolean | null): GrokSwitchAxisView => ({
+    state: r.status, desired: r.desired, rpcCode: r.rpc_code, capabilityUnsupported: r.status === 'unsupported' || cap === false,
+  });
+  const resolveAxis = (receipt: GrokSwitchReceipt | null, cap: boolean | null, pendingTarget: string | null, fallback: string | null): GrokSwitchAxisView | null => {
+    if (pendingTarget) {
+      if (receipt && receipt.desired === pendingTarget) return toView(receipt, cap);
+      return { state: cap === false ? 'unsupported' : 'unconfirmed', desired: pendingTarget, capabilityUnsupported: cap === false };
+    }
+    if (receipt) return toView(receipt, cap);
+    return cap === false ? { state: 'unsupported', desired: fallback, capabilityUnsupported: true } : null;
+  };
+
+  const model = resolveAxis(
+    pickReceipt('grok_model_switch', cfg, input.node),
+    hotModelCapable,
+    pending?.expectedModel?.trim() || null,
+    input.activeModel.trim() || null,
+  );
+
+  let effort: GrokSwitchAxisView | null = null;
+  if (input.allowedEfforts.length > 0) {
+    const allowed = input.allowedEfforts.map(e => e.trim().toLowerCase());
+    const rawEff = pickReceipt('grok_reasoning_effort_switch', cfg, input.node);
+    const effReceipt = rawEff && allowed.includes(rawEff.desired.toLowerCase()) ? { ...rawEff, desired: rawEff.desired.toLowerCase() } : null;
+    const expEff = pending?.expectedEffort?.trim().toLowerCase() || '';
+    const pendingEff = expEff && (!pending?.targetModel || pending.targetModel.trim() === input.activeModel.trim()) && allowed.includes(expEff) ? expEff : null;
+    effort = resolveAxis(effReceipt, hotConfigCapable, pendingEff, input.activeEffort);
+  }
+
+  return { hotModelCapable, hotConfigCapable, model, effort };
+}
 
 /**
  * 聊天层持有的 Grok 模型/思考深度共享未确认写锁（跨面板关闭/重开持久有效，按 Hub/账号/网络/node_id 隔离）。
@@ -320,6 +438,21 @@ export function evaluateGrokConfigReadback(input: {
 }): GrokConfigReadbackOutcome {
   const after = input.after;
   if (!after) return { kind: 'unconfirmed' };
+
+  const modelReceipt = sanitizeGrokSwitchReceipt(after.grok_model_switch);
+  if (input.expectedModel && modelReceipt && modelReceipt.desired === input.expectedModel.trim() && modelReceipt.status === 'unsupported') {
+    return { kind: 'unsupported', rpcCode: modelReceipt.rpc_code };
+  }
+  const effortReceipt = sanitizeGrokSwitchReceipt(after.grok_reasoning_effort_switch);
+  if (
+    input.expectedEffort
+    && effortReceipt
+    && effortReceipt.desired.toLowerCase() === input.expectedEffort.trim().toLowerCase()
+    && (!input.targetModel || (after.model_effective ?? '').trim() === input.targetModel.trim())
+    && effortReceipt.status === 'unsupported'
+  ) {
+    return { kind: 'unsupported', rpcCode: effortReceipt.rpc_code };
+  }
 
   const lastUpdate = after.last_update ?? null;
   const observedUpdateId = (lastUpdate?.update_id ?? '').trim() || null;

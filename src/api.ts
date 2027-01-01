@@ -40,6 +40,46 @@ import {
 // proxies (status / tasks / messages); auth is the network token sent
 // as a Bearer header. Server URL + token live in app state (Settings).
 
+export type GrokSwitchStatus = 'desired' | 'accepted' | 'confirmed' | 'unconfirmed' | 'unsupported';
+export interface GrokSwitchReceipt {
+  desired: string;
+  status: GrokSwitchStatus;
+  accepted: boolean;
+  rpc_code?: number;
+}
+
+const GROK_SWITCH_STATUSES: ReadonlySet<string> = new Set([
+  'desired', 'accepted', 'confirmed', 'unconfirmed', 'unsupported',
+]);
+
+/** #54 (Hub #4764) — 严格白名单清洗 Grok 模型/思考档位热切回执，非法值一律丢弃。 */
+export function sanitizeGrokSwitchReceipt(raw: unknown): GrokSwitchReceipt | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.desired !== 'string' || typeof r.accepted !== 'boolean') return undefined;
+  const desired = r.desired.trim();
+  if (!desired || desired.length > 200 || /[\s\u0000-\u001f]/.test(desired)) return undefined;
+  if (typeof r.status !== 'string' || !GROK_SWITCH_STATUSES.has(r.status)) return undefined;
+  const status = r.status as GrokSwitchStatus;
+  if (status !== 'unconfirmed' && r.accepted !== (status === 'confirmed' || status === 'accepted')) {
+    return undefined;
+  }
+  const clean: GrokSwitchReceipt = { desired, status, accepted: r.accepted };
+  if (r.rpc_code !== undefined) {
+    if (typeof r.rpc_code !== 'number' || !Number.isInteger(r.rpc_code) || r.rpc_code < -2147483648 || r.rpc_code > 2147483647) {
+      return undefined;
+    }
+    clean.rpc_code = r.rpc_code;
+  }
+  return clean;
+}
+
+function readTriStateBool(raw: unknown): boolean | null | undefined {
+  if (typeof raw === 'boolean') return raw;
+  if (raw === null) return null;
+  return undefined;
+}
+
 export interface Session extends TurnCapabilityReport {
   alias: string;
   status: string;
@@ -92,6 +132,8 @@ export interface Session extends TurnCapabilityReport {
   grok_account?: string | null;
   grok_hot_config_capable?: boolean | null;
   grok_hot_model_capable?: boolean | null;
+  grok_model_switch?: GrokSwitchReceipt | null;
+  grok_reasoning_effort_switch?: GrokSwitchReceipt | null;
   grok_models?: string[] | null;
   grok_model_efforts?: string[] | null;
   grok_model_contexts?: Record<string, number> | null;
@@ -527,7 +569,7 @@ function getOrCreateNodeScope(cfg: HubConfig): HubNodeScopeCache {
   return scope;
 }
 
-function mergeLightHubNode(prev: HubNode | undefined, incoming: HubNode, light: boolean): HubNode {
+export function mergeLightHubNode(prev: HubNode | undefined, incoming: HubNode, light: boolean): HubNode {
   if (!light || !prev) return incoming;
   return {
     ...incoming,
@@ -538,6 +580,10 @@ function mergeLightHubNode(prev: HubNode | undefined, incoming: HubNode, light: 
     grok_models: incoming.grok_models ?? prev.grok_models,
     grok_model_efforts: incoming.grok_model_efforts ?? prev.grok_model_efforts,
     grok_model_contexts: incoming.grok_model_contexts ?? prev.grok_model_contexts,
+    grok_hot_config_capable: incoming.grok_hot_config_capable !== undefined ? incoming.grok_hot_config_capable : prev.grok_hot_config_capable,
+    grok_hot_model_capable: incoming.grok_hot_model_capable !== undefined ? incoming.grok_hot_model_capable : prev.grok_hot_model_capable,
+    grok_model_switch: incoming.grok_model_switch !== undefined ? incoming.grok_model_switch : prev.grok_model_switch,
+    grok_reasoning_effort_switch: incoming.grok_reasoning_effort_switch !== undefined ? incoming.grok_reasoning_effort_switch : prev.grok_reasoning_effort_switch,
     agy_models: incoming.agy_models ?? prev.agy_models,
   };
 }
@@ -608,6 +654,10 @@ function rememberSessions(cfg: HubConfig, sessions: Session[] | undefined, now =
           codex_provider_switch_capable: s.codex_provider_switch_capable !== undefined ? s.codex_provider_switch_capable : prev.codex_provider_switch_capable,
           codex_model_source: s.codex_model_source !== undefined ? s.codex_model_source : prev.codex_model_source,
           grok_quota: s.grok_quota !== undefined ? s.grok_quota : prev.grok_quota,
+          grok_hot_config_capable: s.grok_hot_config_capable !== undefined ? s.grok_hot_config_capable : prev.grok_hot_config_capable,
+          grok_hot_model_capable: s.grok_hot_model_capable !== undefined ? s.grok_hot_model_capable : prev.grok_hot_model_capable,
+          grok_model_switch: s.grok_model_switch !== undefined ? s.grok_model_switch : prev.grok_model_switch,
+          grok_reasoning_effort_switch: s.grok_reasoning_effort_switch !== undefined ? s.grok_reasoning_effort_switch : prev.grok_reasoning_effort_switch,
           opencode_usage: s.opencode_usage !== undefined ? s.opencode_usage : prev.opencode_usage,
           mcp_health: s.mcp_health !== undefined ? s.mcp_health : prev.mcp_health,
           channels: s.channels !== undefined ? s.channels : prev.channels,
@@ -830,6 +880,8 @@ export interface HubNode extends TurnCapabilityReport {
     grok_account?: string | null;
     grok_hot_config_capable?: boolean | null;
     grok_hot_model_capable?: boolean | null;
+    grok_model_switch?: GrokSwitchReceipt | null;
+    grok_reasoning_effort_switch?: GrokSwitchReceipt | null;
     grok_models?: string[] | null;
     grok_model_efforts?: string[] | null;
     grok_model_contexts?: Record<string, number> | null;
@@ -903,6 +955,8 @@ export interface HubNode extends TurnCapabilityReport {
   grok_account?: string | null;
   grok_hot_config_capable?: boolean | null;
   grok_hot_model_capable?: boolean | null;
+  grok_model_switch?: GrokSwitchReceipt | null;
+  grok_reasoning_effort_switch?: GrokSwitchReceipt | null;
   grok_models?: string[] | null;
   grok_model_efforts?: string[] | null;
   grok_model_contexts?: Record<string, number> | null;
@@ -2817,8 +2871,10 @@ export interface NodeConfigRead {
   grok_login_capable?: boolean;
   grok_login_state?: GrokLoginState | null;
   grok_account?: string | null;
-  grok_hot_config_capable?: boolean;
-  grok_hot_model_capable?: boolean;
+  grok_hot_config_capable?: boolean | null;
+  grok_hot_model_capable?: boolean | null;
+  grok_model_switch?: GrokSwitchReceipt | null;
+  grok_reasoning_effort_switch?: GrokSwitchReceipt | null;
   grok_models?: string[] | null;
   grok_model_efforts?: string[] | null;
   grok_model_contexts?: Record<string, number> | null;
@@ -2920,8 +2976,10 @@ export const fetchNodeConfig = async (cfg: HubConfig, nodeId: string): Promise<N
     grok_login_capable: (d as any).grok_login_capable === true,
     grok_login_state: sanitizeGrokLoginState((d as any).grok_login_state),
     grok_account: sanitizeGrokAccount((d as any).grok_account),
-    grok_hot_config_capable: (d as any).grok_hot_config_capable === true,
-    grok_hot_model_capable: (d as any).grok_hot_model_capable === true,
+    grok_hot_config_capable: readTriStateBool((d as any).grok_hot_config_capable),
+    grok_hot_model_capable: readTriStateBool((d as any).grok_hot_model_capable),
+    grok_model_switch: sanitizeGrokSwitchReceipt((d as any).grok_model_switch),
+    grok_reasoning_effort_switch: sanitizeGrokSwitchReceipt((d as any).grok_reasoning_effort_switch),
     grok_models: (() => {
       const parsed = sanitizeGrokModelsList((d as any).grok_models);
       return parsed.length > 0 ? parsed : undefined;

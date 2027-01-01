@@ -1212,7 +1212,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     scopeKey: string;
     alias: string;
     nodeId: string | null;
-    node: Pick<HubNode, 'node_id' | 'runtime' | 'grok_login_capable' | 'grok_login_state' | 'grok_account' | 'grok_quota' | 'grok_hot_config_capable' | 'grok_hot_model_capable' | 'grok_models' | 'grok_model_efforts' | 'grok_model_contexts' | 'config_snapshot'> | null;
+    node: Pick<HubNode, 'node_id' | 'runtime' | 'grok_login_capable' | 'grok_login_state' | 'grok_account' | 'grok_quota' | 'grok_hot_config_capable' | 'grok_hot_model_capable' | 'grok_model_switch' | 'grok_reasoning_effort_switch' | 'grok_models' | 'grok_model_efforts' | 'grok_model_contexts' | 'config_snapshot'> | null;
   }>({ scopeKey: '', alias: '', nodeId: null, node: null });
   const grokReqGenRef = useRef(0);
   const [forkOpenScope, setForkOpenScope] = useState<object | null>(null);
@@ -5535,6 +5535,8 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
                     grok_quota: matched.grok_quota,
                     grok_hot_config_capable: matched.grok_hot_config_capable,
                     grok_hot_model_capable: matched.grok_hot_model_capable,
+                    grok_model_switch: matched.grok_model_switch,
+                    grok_reasoning_effort_switch: matched.grok_reasoning_effort_switch,
                     grok_models: matched.grok_models,
                     grok_model_efforts: matched.grok_model_efforts,
                     grok_model_contexts: matched.grok_model_contexts,
@@ -6487,6 +6489,8 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
               grok_quota: matched.grok_quota,
               grok_hot_config_capable: matched.grok_hot_config_capable,
               grok_hot_model_capable: matched.grok_hot_model_capable,
+              grok_model_switch: matched.grok_model_switch,
+              grok_reasoning_effort_switch: matched.grok_reasoning_effort_switch,
               grok_models: matched.grok_models,
               grok_model_efforts: matched.grok_model_efforts,
               grok_model_contexts: matched.grok_model_contexts,
@@ -9089,6 +9093,8 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
                     grok_quota: n.grok_quota,
                     grok_hot_config_capable: n.grok_hot_config_capable,
                     grok_hot_model_capable: n.grok_hot_model_capable,
+                    grok_model_switch: n.grok_model_switch,
+                    grok_reasoning_effort_switch: n.grok_reasoning_effort_switch,
                     grok_models: n.grok_models,
                     grok_model_efforts: n.grok_model_efforts,
                     grok_model_contexts: n.grok_model_contexts,
