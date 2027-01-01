@@ -12,10 +12,11 @@ import DialogFrame from './DialogFrame';
 import { Text } from './ui-text';
 import { Ionicons } from './icons';
 import { useTranslation } from './i18n-react';
+import './i18n-project-doc';
 import { colors } from './theme';
 
 export default function StudioOrgGoals({ cfg, network, wide, tint }: { cfg: HubConfig; network: string; wide: boolean; tint: string }) {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const [snapshot, setSnapshot] = useState<OrgGoalsSnapshot | null>(null);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [admin, setAdmin] = useState(false);
@@ -45,10 +46,15 @@ export default function StudioOrgGoals({ cfg, network, wide, tint }: { cfg: HubC
   const first = scopes.find(id => (id === ROOT ? snapshot?.root : snapshot?.departments[id])?.goal);
   const summary = first === ROOT ? snapshot?.root.goal : first && snapshot?.departments[first]?.goal;
   const label = t('projDoc.orgGoals');
-  const note = failed ? t('projDoc.retryGoals') : summary || (scopes.some(id => (id === ROOT ? snapshot?.root : snapshot?.departments[id])?.has_doc) ? label : t('orgGoal.write'));
+  // Goals are user content. Keep the Chinese preview and show the original in
+  // the dialog in either language, without using it as English UI copy.
+  const hasContent = summary || scopes.some(id => (id === ROOT ? snapshot?.root : snapshot?.departments[id])?.has_doc);
+  const note = failed ? t('projDoc.retryGoals')
+    : !hasContent ? t('orgGoal.write')
+    : language === 'zh' && summary ? summary : label;
   const name = (id: string) => id === ROOT ? t('orgGoal.rootTitle') : departments.find(d => d.id === id)?.name || id;
   return <>
-    <Pressable testID="studio-org-goals" accessibilityRole="button" accessibilityLabel={`${label}: ${note}`}
+    <Pressable testID="studio-org-goals" accessibilityRole="button" accessibilityLabel={note === label ? label : `${label}: ${note}`}
       onPress={() => failed ? setAttempt(n => n + 1) : setScope(first || scopes[0])}
       style={{ minWidth: 44, minHeight: 44, maxWidth: wide ? 156 : 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
       <Ionicons name="flag-outline" size={16} color={tint} />

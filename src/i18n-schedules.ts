@@ -182,7 +182,7 @@ registerTranslations({
   'schedules.empty.narrowedTitle': ['没有匹配的计划', 'No matching schedules'],
   'schedules.empty.narrowedBody': ['试试别的关键词，或换一个节点。', 'Try different keywords or pick another node.'],
   'schedules.empty.allTitle': ['还没有定时任务', 'No schedules yet'],
-  'schedules.empty.allBody': ['新建一个，由 Hub 按时发给节点；节点离线时自动排队。', 'Create one and the Hub will dispatch it on time, queuing automatically if the node is offline.'],
+  'schedules.empty.allBody': ['新建一个，由 Hub 按时发给节点；节点离线时自动排队。', 'The Hub sends tasks at the scheduled time. If the agent is offline, the Hub queues them until it reconnects.'],
   'schedules.empty.activeTitle': ['没有进行中的计划', 'No active schedules'],
   'schedules.empty.activeBody': ['暂停的计划可以在「已暂停」里恢复，或者新建一个。', 'Resume a paused schedule under Paused, or create a new one.'],
   'schedules.empty.pausedTitle': ['没有暂停的计划', 'No paused schedules'],
@@ -204,7 +204,7 @@ registerTranslations({
   'schedules.screen.title': ['定时任务', 'Schedules'],
   'schedules.tab.hub': ['ANet 定时', 'ANet schedules'],
   'schedules.tab.node': ['机器上的定时', 'Host schedules'],
-  'schedules.tab.hint': ['「ANet 定时」由 ANet 按时派发；「机器上的定时」是节点所在电脑自带的计划（例如 crontab）。', 'ANet schedules are dispatched by ANet on time; host schedules are native tasks on the node machine (such as crontab).'],
+  'schedules.tab.hint': ['「ANet 定时」由 ANet 按时派发；「机器上的定时」是节点所在电脑自带的计划（例如 crontab）。', 'ANet sends tasks to agents on schedule. Host schedules run on the agent’s computer using tools such as cron.'],
   'schedules.action.create': ['新建', 'New'],
   'schedules.action.createFull': ['新建定时任务', 'New schedule'],
   'schedules.action.runNow': ['立即执行', 'Run now'],
@@ -313,6 +313,7 @@ registerTranslations({
   'schedules.delete.confirmMessageRunning': ['「{name}」会先停止,再连同执行记录一起删除,删除后无法恢复。已经派出去的任务不受影响。', '"{name}" will be stopped and permanently deleted along with its run history. Already dispatched tasks are not affected.'],
 
   // ── 节点页「定时任务」分区（NodeSchedulesSection.tsx / node-schedules.ts） ──
+  'schedules.node.hint': ['这个节点要执行的计划:ANet 定时由 ANet 按时派发,机器上的定时是节点所在电脑自带的计划(例如 crontab)。点一行 ANet 定时就地编辑、看最近执行。', 'ANet sends tasks to this node on schedule. Host schedules run locally using tools such as cron. Select an ANet schedule to edit it or view recent runs.'],
   'schedules.node.noId': ['这个会话还没在服务器上登记，暂时不能挂定时任务。', 'This session is not registered on the server yet and cannot attach schedules.'],
   'schedules.node.loading': ['正在读取这个节点的定时任务…', 'Loading schedules for this node…'],
   'schedules.node.readFailed': ['读取失败:{message}{stale}', 'Failed to load: {message}{stale}'],
