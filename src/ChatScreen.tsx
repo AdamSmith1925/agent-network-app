@@ -117,7 +117,7 @@ import AuthedWebThumb from './AuthedWebThumb';
 import { isDefiniteSendRejection, isRetryableSendFailure, sendFailureReason, type SendFailureReason } from './send-failure-reason';
 import { runWithSendAutoRetry } from './send-auto-retry';
 import { ackAgentMessages, ackUserMessages, bumpTaskToFront, createDashboardRequestId, dashboardRequestIdForLocalId, fetchHubHealthCapabilities, fetchHubNode, fetchNodeConfig, fetchNodeStatus, friendlyNetworkErrorText, peekCachedHubNode, pollOpenCodeCatalog, queueOpenCodeCatalog, updateNodeConfig, waitForRulesFileResult, listNodeSkills, fetchHubNodes, fetchStatus, fetchScopedStatus, fetchChatUserMessages, fetchTasks, sendTask, interruptTurn, recallTask, steerInFlight, HubConfig, HubTask, Session, TaskAttachment, TaskPriority, type HostSupervisorDaemon, type NodeConfigRead } from './api';
-import { canReeditMessage, isRecalledTask, markTaskRecalled, recallEligibility, reeditContentOf } from './message-recall';
+import { applyLocalRecalledOverlay, canReeditMessage, executeRecallWithPriority, isRecalledTask, isTerminalTaskForRecall, localRecallScopeKey, markTaskRecalled, readLocalRecalledTasksSync, recallEligibility, reeditContentOf, shouldInterruptTaskOnRecall } from './message-recall';
 import { proactiveItemsForAgent } from './proactive-messages';
 import { replyQuoteFor } from './reply-quote';
 import { FOCUS_MAX_LIMIT, nextFocusStep } from './message-focus';
@@ -391,7 +391,7 @@ import { ChatStarterEmptyState } from './ChatStarterEmptyState';
 import { isValidFirstReplyMessage, shouldShowFirstChatStarter, starterActions, starterTaskForLanguage, type StarterAccess } from './first-chat-starter';
 import { detectClientOs, hasPendingFirstReply, markFirstMessageSent, recordFirstReplyReceived } from './onboarding-funnel';
 import { filterOnlyMeMessages, onlyMeAccountScope, readOnlyMeSync } from './chat-only-me-filter';
-import { loadChatOnlyMe, saveChatOnlyMe } from './storage';
+import { loadChatLocalRecalled, loadChatOnlyMe, removeChatLocalRecalled, saveChatLocalRecalled, saveChatOnlyMe } from './storage';
 import './i18n-chat-only-me';
 import { retryUnreadPersistFromPoll } from './conversation-unread-persist';
 import { conversationOpened } from './conversation-flags';
@@ -795,6 +795,18 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   const cfg = useMemo(() => cfgForAgent(accountCfg, alias, networkId), [accountCfg, alias, networkId]);
   const plugin = useDecisionPlugin(cfg);
   const localChatScope = useMemo(() => localNodeLogsScope(cfg), [cfg.profileId, cfg.username, cfg.serverUrl, cfg.token, cfg.networkId]);
+  const localRecallScope = useMemo(
+    () => localRecallScopeKey(cfg, alias),
+    [cfg.profileId, cfg.serverUrl, cfg.username, cfg.networkId, alias],
+  );
+  useEffect(() => {
+    let active = true;
+    void loadChatLocalRecalled(localRecallScope).then(recalled => {
+      if (!active || recalled.size === 0) return;
+      setMessages(prev => applyLocalRecalledOverlay(prev, recalled));
+    });
+    return () => { active = false; };
+  }, [localRecallScope]);
   const [liveStreamEnabled, setLiveStreamEnabled] = useState<boolean>(() => readLiveStreamPref());
   useEffect(() => subscribeLiveStreamPref(setLiveStreamEnabled), []);
   const [remoteStepsVer, setRemoteStepsVer] = useState(0);
@@ -1336,9 +1348,12 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
         setMessages(prev => {
           if (!isCurrent()) return prev;
           const kept = prev.filter(t => !t._localId || (!confirmed.has(t._localId) && !echoSupersededByFetched(t, fetched)));
-          const merged = applyStageOverlaysToMessages(
-            settleEchoes<ChatItem>(mergeChatSource(kept, rows, source), outboxEntry),
-            stageOverlayRef.current,
+          const merged = applyLocalRecalledOverlay(
+            applyStageOverlaysToMessages(
+              settleEchoes<ChatItem>(mergeChatSource(kept, rows, source), outboxEntry),
+              stageOverlayRef.current,
+            ),
+            readLocalRecalledTasksSync(localRecallScope),
           );
           conversations.put(token.key, merged);
           // Only server rows enter the bounded disk cache; never echoes or local attachments.
@@ -1397,7 +1412,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       primarySettled?.();
       await outgoing;
     },
-    [cfg, alias, conversationKeyFor, beginExecution],
+    [cfg, alias, conversationKeyFor, beginExecution, localRecallScope],
   );
   const load = useCallback((limit: number) => rounds.run(() => readRound(limit), false), [rounds, readRound]);
   const tick = useCallback((first = false, primarySettled?: () => void) => rounds.tick(Math.max(limitRef.current, hubRowsRef.current.length),
@@ -1440,7 +1455,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     if (snapshot && snapshot.messages.length > 0) {
       // Cached: show it in the same frame as the title change, then refresh in
       // the background. A spinner over content we already have is a downgrade.
-      setMessages(mergeMessagesNewestFirst(restoredNewestFirst, snapshot.messages));
+      setMessages(applyLocalRecalledOverlay(mergeMessagesNewestFirst(restoredNewestFirst, snapshot.messages), readLocalRecalledTasksSync(localRecallScope)));
       setLoaded(true);
       setConversationReady(true);
     } else {
@@ -1454,7 +1469,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       // unread acks and focus-jumps wait for live data, a disk copy can be days old.
       void recallConversation<ChatItem>(cfg.profileId, conversationKeyFor).then(cached => {
         if (!cached || !requestGate.isCurrent(token) || !mountedRef.current || conversations.peek(conversationKeyFor)) return;
-        setMessages(prev => mergeMessagesNewestFirst(prev, cached));
+        setMessages(prev => applyLocalRecalledOverlay(mergeMessagesNewestFirst(prev, cached), readLocalRecalledTasksSync(localRecallScope)));
         setLoaded(true);
       });
     }
@@ -1573,7 +1588,10 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       if (!olderPageHasMore(page.length, added)) setHasOlder(false);
       setMessages(prev => {
         const shown = new Set(prev.map(msgKey));
-        const merged = mergeMessagesNewestFirst<ChatItem>([], [...prev, ...rows.slice(rows.length - added).filter(r => !shown.has(msgKey(r)))]);
+        const merged = applyLocalRecalledOverlay(
+          mergeMessagesNewestFirst<ChatItem>([], [...prev, ...rows.slice(rows.length - added).filter(r => !shown.has(msgKey(r)))]),
+          readLocalRecalledTasksSync(localRecallScope),
+        );
         conversations.put(token.key, merged);
         return merged;
       });
@@ -2544,25 +2562,88 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       anchorPreview: preview || undefined,
     }));
   };
+  const recallInterruptCtxRef = useRef<{
+    activeExecutingTaskId: string | null;
+    latestWaitingTaskId: string | null;
+    interruptForTask: (taskId: string) => Promise<void>;
+    clearLiveProcess: (taskId: string) => void;
+  }>({
+    activeExecutingTaskId: null,
+    latestWaitingTaskId: null,
+    interruptForTask: async () => { await interruptTurn(cfg, alias).catch(() => null); },
+    clearLiveProcess: () => {},
+  });
+  const performTaskRecall = async (
+    item: ChatItem,
+    opts: { force: boolean; allowUnsupportedFallback: boolean; allowFailedFallback: boolean },
+  ) => {
+    const targetId = item.task_id;
+    if (!targetId) return;
+    const startedConvKey = conversationKeyFor;
+    const optimisticAt = new Date().toISOString();
+    const ctx = recallInterruptCtxRef.current;
+    const needsInterrupt = shouldInterruptTaskOnRecall({
+      item,
+      activeExecutingTaskId: ctx.activeExecutingTaskId,
+      latestWaitingTaskId: ctx.latestWaitingTaskId,
+    });
+    const snapshotRow = item;
+    // 用户优先：先在本地乐观撤回原消息与回复、清掉思考过程面板并持久化本地撤回态，再并行撤回与中断。
+    void saveChatLocalRecalled(localRecallScope, targetId, optimisticAt);
+    ctx.clearLiveProcess(targetId);
+    setMessages(prev => prev.map(row => (row.task_id === targetId ? markTaskRecalled(row, optimisticAt) : row)));
+    const outcome = await executeRecallWithPriority({
+      needsInterrupt,
+      allowTerminalFallback: true,
+      allowUnsupportedFallback: opts.allowUnsupportedFallback,
+      allowFailedFallback: opts.allowFailedFallback,
+      recall: () => recallTask(cfg, targetId, opts.force ? { force: true } : undefined),
+      interrupt: () => ctx.interruptForTask(targetId),
+    });
+    if (outcome.ok) {
+      if (outcome.recalledAt) {
+        void saveChatLocalRecalled(localRecallScope, targetId, outcome.recalledAt);
+        if (mountedRef.current && visibleConversationKeyRef.current === startedConvKey) {
+          setMessages(prev => prev.map(row => (row.task_id === targetId ? markTaskRecalled(row, outcome.recalledAt) : row)));
+        }
+      }
+      return;
+    }
+    if (outcome.rollback) {
+      void removeChatLocalRecalled(localRecallScope, targetId);
+      if (mountedRef.current && visibleConversationKeyRef.current === startedConvKey) {
+        setMessages(prev => prev.map(row => (row.task_id === targetId ? snapshotRow : row)));
+      }
+    }
+    if (mountedRef.current && visibleConversationKeyRef.current === startedConvKey) {
+      setComposerNotice(
+        outcome.reason === 'unsupported'
+          ? t('chat.recall.unsupported')
+          : t('chat.recall.failed'),
+      );
+    }
+  };
   const recallMessage = async (selection: MessageSelection) => {
     const check = recallCheckFor(selection);
     if (!check.allowed || !selection.item.task_id) return;
-    if (check.needsInterrupt) {
-      await interruptTurn(cfg, alias).catch(() => null);
-    }
-    const res = await recallTask(cfg, selection.item.task_id);
-    if (res.ok) {
-      const targetId = selection.item.task_id;
-      setMessages(prev => prev.map(row => (row.task_id === targetId ? markTaskRecalled(row, res.recalledAt) : row)));
+    await performTaskRecall(selection.item, {
+      force: true,
+      allowUnsupportedFallback: false,
+      allowFailedFallback: false,
+    });
+  };
+  const recallAndReeditMessage = async (selection: MessageSelection) => {
+    fillComposerForReedit(selection.text);
+    if (!selection.item.task_id) {
+      if (selection.item._localId) outboxRemove(selection.item._localId);
+      setMessages(prev => removeMessage(prev, selection.item));
       return;
     }
-    setComposerNotice(
-      res.reason === 'already_terminal'
-        ? t('chat.recall.alreadyTerminal')
-        : res.reason === 'unsupported'
-          ? t('chat.recall.unsupported')
-          : t('chat.recall.failed'),
-    );
+    await performTaskRecall(selection.item, {
+      force: true,
+      allowUnsupportedFallback: true,
+      allowFailedFallback: isTerminalTaskForRecall(selection.item),
+    });
   };
   const menuGroups = useMemo(
     () => messageMenuGroups({ hasText: !!menuFor?.text, selectionMode, canForward: true, touch: !pointer, selectedText: menuFor?.selectedText, canReedit: canReeditFor(menuFor), canSideThread: !!sideThreadScopeFor(menuFor), canRecall: recallCheckFor(menuFor).allowed }),
@@ -2579,7 +2660,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       mainComposerRef.current?.focus?.();
       return;
     }
-    if (key === 'reedit') { setMenuFor(null); fillComposerForReedit(selection.text); return; }
+    if (key === 'reedit') { setMenuFor(null); void recallAndReeditMessage(selection); return; }
     if (key === 'recall') { setMenuFor(null); void recallMessage(selection); return; }
     if (key === 'forward') { void openForwardPicker(selection); return; }
     if (key === 'sideThread') { setMenuFor(null); launchSideThreadFromSelection(selection); return; }
@@ -2608,7 +2689,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       mainComposerRef.current?.focus?.();
       return;
     }
-    if (key === 'reedit') { fillComposerForReedit(selection.text); return; }
+    if (key === 'reedit') { void recallAndReeditMessage(selection); return; }
     if (key === 'sideThread') { launchSideThreadFromSelection(selection); return; }
     if (key === 'recall') { void recallMessage(selection); return; }
     if (key === 'multiSelect') { setSelectionMode(true); setSelectedKeys([msgKey(selection.item)]); return; }
@@ -5719,6 +5800,30 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     : null;
   latestWaitingTaskIdRef.current = activeExecutingMsg?.task_id ?? latestWaitingMsg?.task_id ?? null;
   targetRuntimeRef.current = targetRuntime;
+  recallInterruptCtxRef.current = {
+    activeExecutingTaskId: activeExecutingMsg?.task_id ?? null,
+    latestWaitingTaskId: latestWaitingMsg?.task_id ?? null,
+    interruptForTask: async (taskId: string) => {
+      const calls: Promise<unknown>[] = [interruptTurn(cfg, alias).catch(() => null)];
+      if (localIpcConnected && localProcessNodeId) {
+        calls.push(
+          (localIpcCaps.interrupt || !localIpcCaps.stop
+            ? interruptLocalIpc(cfg, localProcessNodeId, taskId)
+            : stopLocalIpc(cfg, localProcessNodeId, taskId)
+          ).catch(() => null),
+        );
+      }
+      await Promise.all(calls);
+    },
+    clearLiveProcess: (taskId: string) => {
+      clearRemoteTaskStageSteps(localChatScope, taskId);
+      if (liveLocalProcessRef.current && (!liveLocalProcessRef.current.taskId || liveLocalProcessRef.current.taskId === taskId)) {
+        liveLocalProcessRef.current = null;
+        setLiveLocalProcess(null);
+      }
+      setRemoteLiveMirror(prev => (prev && (!prev.data.taskId || prev.data.taskId === taskId) ? null : prev));
+    },
+  };
   // #6242 — 首条消息发出后监测首个有效回复到达并记录脱敏首回耗时（零消息正文，单次去重，静默降级）。
   useEffect(() => {
     if (!hasPendingFirstReply(conversationKeyFor)) return;
@@ -7641,7 +7746,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
                 ) : null}
                 </>
                 )}
-                {!folded && (item.result || item.reply) ? (
+                {!isRecalledTask(item) && !folded && (item.result || item.reply) ? (
                   <View style={[styles.messageRow, styles.replyRow]}>
                     <Pressable accessibilityRole="button" accessibilityLabel={replyOutgoing ? outgoingReplyAuthor(item, alias) : alias} testID="chat-sender-avatar-reply" onPress={e => openSenderProfile(e, replyOutgoing ? outgoingReplyAuthor(item, alias) : alias, messageAvatarAuthor({ part: 'reply', outgoing: replyOutgoing, currentAlias: alias, currentUserId, row: item }))}>
                       <AliasAvatar alias={replyOutgoing ? outgoingReplyAuthor(item, alias) : alias} size={36} />

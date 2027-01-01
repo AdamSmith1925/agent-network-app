@@ -3611,14 +3611,21 @@ export async function bumpTaskToFront(
   }
 }
 
-/** #5502 —— 撤回一条自己发出的未回复任务（POST /api/tasks/:id/recall）。 */
-export const recallTask = async (cfg: HubConfig, taskId: string): Promise<RecallTaskResult> => {
+/** #5502 —— 撤回一条自己发出的任务（POST /api/tasks/:id/recall；force=true 用于撤回并编辑时向支持的新版 Hub 持久化已回复撤回）。 */
+export const recallTask = async (
+  cfg: HubConfig,
+  taskId: string,
+  opts?: { force?: boolean },
+): Promise<RecallTaskResult> => {
   const url = `${cfg.serverUrl.replace(/\/$/, '')}/api/tasks/${encodeURIComponent(taskId)}/recall`;
   try {
-    const res = await appFetch(url, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${cfg.token}` },
-    });
+    const headers: Record<string, string> = { Authorization: `Bearer ${cfg.token}` };
+    const init: RequestInit = { method: 'POST', headers };
+    if (opts?.force) {
+      headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify({ force: true });
+    }
+    const res = await appFetch(url, init);
     const body = await res.json().catch(() => null);
     if (res.ok && body?.ok) {
       return {

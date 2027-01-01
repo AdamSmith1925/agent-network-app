@@ -8,6 +8,7 @@ export { onDesktopThemeStorageChange, onDesktopThemeStyleStorageChange, onDeskto
 import { parseStoredWhitePoint, serializeWhitePoint, type WhitePointRgb } from './theme-white-point';
 import { UI_SCALE_STORAGE_KEY, parseStoredUiScale, serializeUiScale, type UiScalePrefs } from './ui-scale';
 import { hydrateOnlyMe, persistOnlyMe } from './chat-only-me-filter';
+import { hydrateLocalRecalledTasks, recordLocalRecalledTask, unrecordLocalRecalledTask, type LocalRecallKvStore } from './message-recall';
 import { acceptProfileCredential, serializeCredentialWrite, profileAuthRevision } from './profile-auth-state';
 import { harmonyKv, isHarmonyShell } from './harmony-bridge';
 
@@ -392,6 +393,39 @@ export const saveChatOnlyMe = async (scope: string, enabled: boolean): Promise<v
 export const loadChatOnlyMe = async (scope: string): Promise<boolean> => {
   return hydrateOnlyMe(scope, nativeOnlyMeStore);
 };
+
+// 本地撤回态持久化：桌面/Web 走 localStorage（首帧同步零闪烁），原生移动端落盘 documentDirectory（无 SecureStore 2KB 上限）。
+const LOCAL_RECALL_DIR = `${FileSystem.documentDirectory}local_recall_v1_`;
+const nativeLocalRecallStore: LocalRecallKvStore | undefined = Platform.OS === 'web'
+  ? undefined
+  : {
+      getItem: async (key: string) => {
+        try {
+          const path = `${LOCAL_RECALL_DIR}${key}.json`;
+          const info = await FileSystem.getInfoAsync(path);
+          if (!info.exists) return null;
+          return await FileSystem.readAsStringAsync(path);
+        } catch {
+          return null;
+        }
+      },
+      setItem: async (key: string, value: string) => {
+        try {
+          await FileSystem.writeAsStringAsync(`${LOCAL_RECALL_DIR}${key}.json`, value);
+        } catch {
+          /* best-effort */
+        }
+      },
+    };
+
+export const loadChatLocalRecalled = (scope: string) =>
+  hydrateLocalRecalledTasks(scope, nativeLocalRecallStore);
+
+export const saveChatLocalRecalled = (scope: string, taskId: string, recalledAt?: string | null) =>
+  recordLocalRecalledTask(scope, taskId, recalledAt, nativeLocalRecallStore);
+
+export const removeChatLocalRecalled = (scope: string, taskId: string) =>
+  unrecordLocalRecalledTask(scope, taskId, nativeLocalRecallStore);
 
 // 字体大小 / 界面密度 — per device, next to the theme (localStorage on desktop, SecureStore on mobile).
 // Nothing stored (every install before this setting) parses to "never chosen" → defaults.
