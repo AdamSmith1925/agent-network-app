@@ -16,18 +16,20 @@ import {
   addGrant, capabilityOffered, draftComplete, grantErrorText, grantLevelsForCapability, grantLine,
   isEditOnlyCapability, isHighRiskCapability, removeGrant, visibleGrantCapabilities, type GrantDraft,
 } from './node-grants-model';
-import { colors, radius, spacing, type as typeScale, weight } from './theme';
+import { nodePermissionColors } from './node-permission-colors';
+import { radius, spacing, type as typeScale, weight } from './theme';
 
 function Chip({ testID, text, on, disabled, danger, note, onPress }: {
   testID: string; text: string; on: boolean; disabled?: boolean; danger?: boolean; note?: string; onPress: () => void;
 }) {
+  const colors = nodePermissionColors();
   const activeColor = danger ? colors.failed : colors.accent;
-  const activeBg = danger ? colors.failed + '16' : colors.tonalBg;
+  const activeBg = danger ? colors.riskBg : colors.tonalBg;
   return (
     <Pressable accessibilityRole="radio" accessibilityState={{ selected: on, disabled: !!disabled }} disabled={disabled} testID={testID} onPress={onPress}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill, borderWidth: 1,
-        borderColor: on ? activeColor : colors.border, backgroundColor: on ? activeBg : 'transparent', opacity: disabled ? 0.5 : 1 }}>
-      <Text style={{ color: on ? activeColor : colors.text, fontSize: typeScale.small, fontWeight: on ? weight.strong : weight.regular }}>{text}</Text>
+        borderColor: on ? activeColor : colors.border, backgroundColor: on ? activeBg : 'transparent' }}>
+      <Text style={{ color: on ? activeColor : disabled ? colors.textMuted : colors.text, fontSize: typeScale.small, fontWeight: on ? weight.strong : weight.regular }}>{text}</Text>
       {note ? <Text style={{ color: colors.textMuted, fontSize: typeScale.caption }}>{note}</Text> : null}
     </Pressable>
   );
@@ -44,6 +46,7 @@ export default function NodeGrantsCard({ cfg, nodeId, depts, nodes, compact, lif
   /** 保存成功后回调，供同页简易权限卡刷新状态。 */
   onSaved?: () => void;
 }) {
+  const colors = nodePermissionColors();
   useTranslation();
   const [grants, setGrants] = useState<GrantDraft[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -84,11 +87,13 @@ export default function NodeGrantsCard({ cfg, nodeId, depts, nodes, compact, lif
   const label = (text: string) => <Text style={{ color: colors.textMuted, fontSize: typeScale.small }}>{text}</Text>;
   const row = (children: React.ReactNode, testID: string) => <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }} testID={testID}>{children}</View>;
   const draftLevels = grantLevelsForCapability(draft.capability);
+  const saveDisabled = busy || !draftComplete(draft) || grants === null;
+  const saveBg = saveDisabled ? colors.subtleFill : isHighRiskCapability(draft.capability) ? colors.failed : colors.accent;
 
   return (
     <View style={{ backgroundColor: colors.card, borderRadius: radius.surface, padding: spacing.lg, gap: spacing.md }} testID="node-grants-card">
       <View style={{ flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-start' }}>
-        <Ionicons name="key-outline" size={20} color={colors.accent} />
+        <Ionicons name="key-outline" size={20} color={colors.textSecondary} />
         <View style={{ flex: 1, gap: 2 }}>
           <Text style={{ color: colors.text, fontSize: typeScale.body, fontWeight: weight.strong }}>{t('nodeGrants.title')}</Text>
           <Text style={{ color: colors.textMuted, fontSize: typeScale.small, lineHeight: 18 }}>{t('nodeGrants.hint')}</Text>
@@ -105,14 +110,14 @@ export default function NodeGrantsCard({ cfg, nodeId, depts, nodes, compact, lif
             return (
               <View key={key} testID={`node-grant-${key}`} style={{
                 flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: 6, paddingHorizontal: spacing.sm,
-                borderRadius: radius.item, backgroundColor: highRisk ? colors.failed + '10' : colors.subtleFill,
+                borderRadius: radius.item, backgroundColor: highRisk ? colors.riskBg : colors.subtleFill,
                 ...(highRisk ? { borderWidth: 1, borderColor: colors.failed + '44' } : {}),
               }}>
                 {highRisk ? <Ionicons name="warning-outline" size={15} color={colors.failed} /> : null}
                 <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
                   <Text style={{ color: colors.text, fontSize: typeScale.small }}>{grantLine(g, depts, nodes)}</Text>
                   {highRisk ? (
-                    <View testID={`node-grant-high-risk-${key}`} style={{ paddingHorizontal: 6, paddingVertical: 1, borderRadius: radius.pill, backgroundColor: colors.failed + '22' }}>
+                    <View testID={`node-grant-high-risk-${key}`} style={{ paddingHorizontal: 6, paddingVertical: 1, borderRadius: radius.pill, backgroundColor: colors.riskBg }}>
                       <Text style={{ color: colors.failed, fontSize: typeScale.caption, fontWeight: weight.strong }}>{t('nodeGrants.highRiskBadge')}</Text>
                     </View>
                   ) : null}
@@ -141,7 +146,7 @@ export default function NodeGrantsCard({ cfg, nodeId, depts, nodes, compact, lif
           {isHighRiskCapability(draft.capability) ? (
             <View testID="node-grants-delete-warning" style={{
               flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, padding: spacing.sm,
-              borderRadius: radius.control, borderWidth: 1, borderColor: colors.failed + '55', backgroundColor: colors.failed + '12',
+              borderRadius: radius.control, borderWidth: 1, borderColor: colors.failed + '55', backgroundColor: colors.riskBg,
             }}>
               <Ionicons name="warning-outline" size={16} color={colors.failed} style={{ marginTop: 1 }} />
               <Text style={{ flex: 1, color: colors.text, fontSize: typeScale.small, lineHeight: 18 }}>{t('nodeGrants.deleteWarning')}</Text>
@@ -178,7 +183,7 @@ export default function NodeGrantsCard({ cfg, nodeId, depts, nodes, compact, lif
                 borderRadius: radius.control,
                 borderWidth: 1,
                 borderColor: colors.failed + '66',
-                backgroundColor: colors.failed + '14',
+                backgroundColor: colors.riskBg,
                 gap: spacing.xs,
               }}
             >
@@ -193,10 +198,10 @@ export default function NodeGrantsCard({ cfg, nodeId, depts, nodes, compact, lif
                   style={{ minHeight: 32, paddingHorizontal: spacing.md, borderRadius: radius.control, borderWidth: 1, borderColor: colors.border, justifyContent: 'center' }}>
                   <Text style={{ color: colors.textSecondary, fontSize: typeScale.small }}>{t('nodeGrants.cancel')}</Text>
                 </Pressable>
-                <Pressable accessibilityRole="button" testID="node-grants-delete-confirm-ok" disabled={busy || !draftComplete(draft) || grants === null}
+                <Pressable accessibilityRole="button" testID="node-grants-delete-confirm-ok" disabled={saveDisabled}
                   onPress={async () => { if (grants && await save(addGrant(grants, draft))) { setConfirmDeleteSave(false); setAdding(false); } }}
-                  style={{ minHeight: 32, paddingHorizontal: spacing.md, borderRadius: radius.control, backgroundColor: colors.failed, justifyContent: 'center', opacity: busy || !draftComplete(draft) ? 0.4 : 1 }}>
-                  <Text style={{ color: '#ffffff', fontSize: typeScale.small, fontWeight: weight.strong }}>{t('nodeGrants.deleteConfirmOk')}</Text>
+                  style={{ minHeight: 32, paddingHorizontal: spacing.md, borderRadius: radius.control, backgroundColor: saveBg, justifyContent: 'center' }}>
+                  <Text style={{ color: saveDisabled ? colors.textMuted : colors.onAccent, fontSize: typeScale.small, fontWeight: weight.strong }}>{t('nodeGrants.deleteConfirmOk')}</Text>
                 </Pressable>
               </View>
             </View>
@@ -206,14 +211,14 @@ export default function NodeGrantsCard({ cfg, nodeId, depts, nodes, compact, lif
                 style={{ minHeight: 36, paddingHorizontal: spacing.lg, borderRadius: radius.control, borderWidth: 1, borderColor: colors.border, justifyContent: 'center' }}>
                 <Text style={{ color: colors.textSecondary, fontSize: typeScale.small }}>{t('nodeGrants.cancel')}</Text>
               </Pressable>
-              <Pressable accessibilityRole="button" testID="node-grants-save" disabled={busy || !draftComplete(draft) || grants === null}
+              <Pressable accessibilityRole="button" testID="node-grants-save" disabled={saveDisabled}
                 onPress={async () => {
                   if (!grants) return;
                   if (isHighRiskCapability(draft.capability)) { setConfirmDeleteSave(true); return; }
                   if (await save(addGrant(grants, draft))) setAdding(false);
                 }}
-                style={{ minHeight: 36, paddingHorizontal: spacing.lg, borderRadius: radius.control, backgroundColor: isHighRiskCapability(draft.capability) ? colors.failed : colors.accent, justifyContent: 'center', opacity: busy || !draftComplete(draft) ? 0.4 : 1 }}>
-                <Text style={{ color: colors.onAccent, fontSize: typeScale.small, fontWeight: weight.strong }}>{t('nodeGrants.save')}</Text>
+                style={{ minHeight: 36, paddingHorizontal: spacing.lg, borderRadius: radius.control, backgroundColor: saveBg, justifyContent: 'center' }}>
+                <Text style={{ color: saveDisabled ? colors.textMuted : colors.onAccent, fontSize: typeScale.small, fontWeight: weight.strong }}>{t('nodeGrants.save')}</Text>
               </Pressable>
             </View>
           )}
