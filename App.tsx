@@ -95,7 +95,7 @@ import SettingsScreen from './src/SettingsScreen';
 import { rememberSettingsCategory, requestSettingsDetail, settingsDetailFromQuery } from './src/settings-model';
 import AgentsScreen from './src/AgentsScreen';
 import TasksScreen from './src/TasksScreen';
-import TaskFilterSidebar from './src/TaskFilterSidebar';
+import DesktopTaskSidebar from './src/DesktopTaskSidebar';
 import TaskDetailScreen from './src/TaskDetailScreen';
 import NodeDetailScreen from './src/NodeDetailScreen';
 import LogsScreen from './src/LogsScreen';
@@ -2446,12 +2446,11 @@ function DesktopWorkspace({ mainWindow, newUser, cfg, screen, setScreen, onSelec
         {/* 连接状态(App战线①):不再是顶部全宽横幅,是版本号左边一个小圆点,悬停/点按看全文(ConnectivityIndicator)。 */}
         <ConnectivityIndicator placement="rail" label={`v${APP_VERSION}`} labelStyle={studioWorkspace ? { ...desktopStyles.railVersionText, color: studioPalette.textSecondary } : desktopStyles.railVersionText} style={desktopStyles.railVersion} />
       </View>
-      {studioWorkspace ? null : (
-      <>{!daemonWorkspace && !orgWorkspace && !scheduledWorkspace ? <View testID="desktop-workspace-sidebar" style={[desktopStyles.conversations, taskWorkspace && desktopStyles.taskSidebar]}>
-        {taskWorkspace ? (
-          // 任务页的左栏是筛选(全部 / 我负责的 / 按节点 / 派发记录),不是会话列表。
-          <TaskFilterSidebar onNavigate={() => { if (screen.name !== 'tasks') setScreen({ name: 'tasks' }); }} />
-        ) : serverWorkspace ? (
+      {studioWorkspace ? null : taskWorkspace ? (
+        <DesktopTaskSidebar railWidth={desktopStyles.rail.width} onNavigate={() => { if (screen.name !== 'tasks') setScreen({ name: 'tasks' }); }} />
+      ) : (
+      <>{!daemonWorkspace && !orgWorkspace && !scheduledWorkspace ? <View testID="desktop-workspace-sidebar" style={desktopStyles.conversations}>
+        {serverWorkspace ? (
           <ServerSidebar cfg={cfg} active={serverSectionForScreen(screen)} onSelect={section => {
             if (section === 'overview') setScreen({ name: 'server' });
             else if (section === 'nodes') setScreen({ name: 'serverNodes' });
@@ -2609,8 +2608,6 @@ const makeDesktopStyles = () => StyleSheet.create({
   railAccountInitial: { fontSize: 13, fontWeight: '600', lineHeight: 16 },
   railVersion: { marginTop: 8 },
   railVersionText: { color: colors.textMuted, fontSize: 10, textAlign: 'center' },
-  // 任务页左栏只是筛选,不需要会话列表那么宽:窄一些,看板三列拿到更多宽度。
-  taskSidebar: { width: ds(220) },
   conversations: { width: ds(310), borderRightWidth: 1, borderRightColor: colors.border, backgroundColor: 'transparent' },
   content: { flex: 1, minWidth: 0, backgroundColor: 'transparent' },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.sm },

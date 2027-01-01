@@ -29,10 +29,10 @@ import { readTagsCollapsed, writeTagsCollapsed } from './task-sidebar-prefs';
 import { CONTROL_H, a11yState } from './TaskBoardParts';
 
 /** onNavigate:在「任务详情」(派发记录的一条)上点左栏时回到任务页。 */
-export default function TaskFilterSidebar({ onNavigate }: { onNavigate?: () => void }) {
+export default function TaskFilterSidebar({ onNavigate, compact = false }: { onNavigate?: () => void; compact?: boolean }) {
   useTranslation();
   const glass = useGlassChrome();
-  const styles = makeSidebarStyles();
+  const styles = makeSidebarStyles(compact);
   const items = useTaskBoard(s => s.items);
   const people = useTaskBoard(s => s.people);
   const meId = useTaskBoard(s => s.meId);
@@ -279,7 +279,7 @@ export default function TaskFilterSidebar({ onNavigate }: { onNavigate?: () => v
             {manageTags ? (
               <Pressable accessibilityRole="button" onPress={() => setManagingTags(true)} style={state => [styles.item, ((state as { hovered?: boolean }).hovered || state.pressed) && { backgroundColor: colors.rowHover }]} testID="task-side-manage-tags">
                 <View style={styles.icon}>{icon('settings-outline')}</View>
-                <Text style={[styles.itemText, { color: colors.accent }]}>{tr('tags.manage')}</Text>
+                <Text style={[styles.itemText, { color: colors.accent }]} numberOfLines={1}>{tr('tags.manage')}</Text>
               </Pressable>
             ) : null}
           </>
@@ -351,7 +351,7 @@ export default function TaskFilterSidebar({ onNavigate }: { onNavigate?: () => v
             {(pCounts.get(NO_PROJECT) ?? 0) > 0 && activeProjects(projects).length ? projectRow(NO_PROJECT, tr('tasks.copy.31'), icon('remove-circle-outline'), pCounts.get(NO_PROJECT) ?? 0) : null}
             <Pressable accessibilityRole="button" onPress={() => setManagingProjects(true)} style={state => [styles.item, ((state as { hovered?: boolean }).hovered || state.pressed) && { backgroundColor: colors.rowHover }]} testID="task-side-manage-projects">
               <View style={styles.icon}>{icon('settings-outline')}</View>
-              <Text style={[styles.itemText, { color: colors.accent }]}>{tr('tasks.copy.64')}</Text>
+              <Text style={[styles.itemText, { color: colors.accent }]} numberOfLines={1}>{tr('tasks.copy.64')}</Text>
             </Pressable>
           </>
         ) : null}
@@ -366,7 +366,7 @@ export default function TaskFilterSidebar({ onNavigate }: { onNavigate?: () => v
         {moreTotal ? (
           <Pressable accessibilityRole="button" {...a11yState({ expanded: moreOpen })} onPress={() => setMoreOpen(o => !o)} style={state => [styles.item, ((state as { hovered?: boolean }).hovered || state.pressed) && { backgroundColor: colors.rowHover }]} testID="task-side-more-nodes">
             <View style={styles.icon}>{icon(moreOpen ? 'chevron-down' : 'chevron-forward')}</View>
-            <Text style={[styles.itemText, { color: colors.textSecondary }]}>{twoRoles ? tr('tasks.copy.196') : tr('tasks.copy.197')}</Text>
+            <Text style={[styles.itemText, { color: colors.textSecondary }]} numberOfLines={1}>{twoRoles ? tr('tasks.copy.196') : tr('tasks.copy.197')}</Text>
             <Text style={[styles.count, { color: colors.textMuted }]}>{moreTotal}</Text>
           </Pressable>
         ) : null}
@@ -404,19 +404,19 @@ function SectionHeader({ label, first, collapsed, onToggle, action, testID }: { 
   );
 }
 
-const makeSidebarStyles = () => StyleSheet.create({
+const makeSidebarStyles = (compact = false) => StyleSheet.create({
   root: { flex: 1 },
   // 与右侧任务页头部同高(控件 32 + 上下 12):两边标题落在同一条中线上。
   head: { height: CONTROL_H + 24, justifyContent: 'center', paddingHorizontal: spacing.lg },
   title: { fontSize: typeScale.title, fontWeight: weight.strong },
   body: { paddingHorizontal: spacing.sm, paddingBottom: spacing.lg, gap: 2 },
-  item: { height: 38, borderRadius: radius.item, paddingHorizontal: spacing.sm + 2, flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 2 },
+  item: { height: 38, borderRadius: radius.item, paddingHorizontal: compact ? 4 : spacing.sm + 2, flexDirection: 'row', alignItems: 'center', gap: compact ? 4 : spacing.sm + 2 },
   icon: { width: 22, alignItems: 'center' },
   itemText: { flex: 1, fontSize: 13 },
   // 改名框:去掉内边距 / 行高差,文字左缘、基线与原来的标签文字重合(drive 量 ±1)。
   rename: { minWidth: 0, height: 26, paddingHorizontal: 0, paddingVertical: 0, borderWidth: 0, borderBottomWidth: 1 },
   // 数字用等宽字形 + 固定右对齐列:原来每行数字宽度不同,扫一眼对不齐(admin 2026-10-23「不可读」)。
-  count: { fontSize: typeScale.caption, fontVariant: ['tabular-nums'], minWidth: 26, textAlign: 'right' },
+  count: { fontSize: typeScale.caption, fontVariant: ['tabular-nums'], minWidth: compact ? 16 : 26, textAlign: 'right' },
   section: { fontSize: typeScale.caption, paddingHorizontal: spacing.sm + 2, paddingTop: spacing.lg, paddingBottom: spacing.xs },
   // 组头:标签 / 项目同一个高度与内边距;第一组上边距更小(紧贴「视图」标题下)。
   sectionHead: { minHeight: 28, paddingTop: spacing.md, paddingBottom: spacing.xs, paddingHorizontal: spacing.sm + 2, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
