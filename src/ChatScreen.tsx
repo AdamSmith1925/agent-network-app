@@ -697,7 +697,9 @@ interface Props {
   desktop?: boolean;
   /** Studio already has a rail and a network-scoped recipient. */
   studioDocked?: boolean;
-  onOpenNodeSettings?: () => void;
+  onOpenNodeSettings?: (from?: 'chatInfo') => void;
+  /** Desktop Back from an info row restores the drawer, unlike a direct link. */
+  initialInfoOpen?: boolean;
   /** app#168(手机端):会话置顶开关;桌面端用窗口置顶 + 列表长按,不传。 */
   pinned?: boolean;
   onTogglePin?: () => void;
@@ -787,7 +789,7 @@ export const trimChatConversationCache = (keepConversations = 6): void => {
   }
 };
 
-export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, desktop = false, studioDocked = false, onOpenNodeSettings, pinned = false, onTogglePin, muted = false, onToggleMute, hideBack = false, listPaneCollapsed = false, onToggleListPane, estimatedPaneWidth, onOpenVoiceSettings, focusTaskId, focusSilent = false, windowChrome = null, onOpenTask, onCreateNode, onOpenManagedChat, onOpenSenderChat, daemonMgmt = false, onOpenHubProviders }: Props) {
+export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, desktop = false, studioDocked = false, onOpenNodeSettings, initialInfoOpen = false, pinned = false, onTogglePin, muted = false, onToggleMute, hideBack = false, listPaneCollapsed = false, onToggleListPane, estimatedPaneWidth, onOpenVoiceSettings, focusTaskId, focusSilent = false, windowChrome = null, onOpenTask, onCreateNode, onOpenManagedChat, onOpenSenderChat, daemonMgmt = false, onOpenHubProviders }: Props) {
   const { colors, mode: chatMode } = useChatTheme();
   const styles = useStyles(appStyles);
   const { language } = useTranslation();
@@ -1170,7 +1172,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   }, [alias, localChatScope, desktop]);
   const { height: plusWindowHeight, width: windowWidth } = useWindowDimensions();
   // 聊天信息(chat-info-model.ts):搜索 / 置顶 / 免打扰 / 窗口置顶 / 节点设置都在「⋯」里。
-  const [infoOpen, setInfoOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(initialInfoOpen);
   const [contextPopoverOpen, setContextPopoverOpen] = useState(false);
   const [contextPopoverAnchor, setContextPopoverAnchor] = useState<PopoverAnchorRect | null>(null);
   useEffect(() => { setContextPopoverOpen(false); }, [alias, localChatScope]);
@@ -1242,7 +1244,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   const [headerHeight, setHeaderHeight] = useState(0);
   const windowPin = useDesktopWindowPin();
   // Switching conversation (two-pane sidebar) never carries the panel over.
-  useEffect(() => { setInfoOpen(false); }, [alias]);
+  useEffect(() => { setInfoOpen(initialInfoOpen); }, [alias, initialInfoOpen]);
   const [parallelBarHeight, setParallelBarHeight] = useState(0);
   // Leave the existing message-list reserve intact when the desktop composer
   // was dragged to maximum height and the parallel task list opens above it.
@@ -6961,7 +6963,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
         // 头像行(概览)和各分区行:打开节点信息页的那个分区。
         setInfoOpen(false);
         if (row.section) requestNodeSection(nodeInfoSectionKey(cfg.profileId ?? cfg.serverUrl, alias), row.section);
-        onOpenNodeSettings?.();
+        onOpenNodeSettings?.('chatInfo');
     }
   };
 
