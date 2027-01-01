@@ -302,6 +302,10 @@
       "kind": "stub",
       "secs": 9
     },
+    "test-desktop-english/drive.mjs": {
+      "kind": "stub",
+      "secs": 5
+    },
     "test-desktop-image-window/drive.mjs": {
       "kind": "stub",
       "secs": 10
