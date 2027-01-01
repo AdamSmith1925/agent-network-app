@@ -351,6 +351,15 @@ import ListPaneToggleButton from './ListPaneToggleButton';
 import { echoSupersededByFetched } from './chat-echo';
 import { DecisionAction, useDecisionPlugin } from './DecisionEntries';
 import { messageMenuGroups, selectionBarActions, type MessageMenuKey } from './message-menu-model';
+import {
+  collectSelectedMessages,
+  deleteSelectedMessageParts,
+  initialSelectionKey,
+  selectionKey,
+  shouldExitSelectionOnEscape,
+  toggleSelectionKey,
+  type MessageSelectionPart,
+} from './chat-multiselect';
 import { agentStatusLabel, buildQuote, compactQuoteText, confirmedOutboxIds, copyTextOf, copiedToastVisible, COPIED_TOAST_MS, parseQuoted, quoteLabel, type QuoteRef, mergeMessagesNewestFirst, msgKey, removeMessage, shouldShowJumpPill, nextUnread, jumpPillLabel, canSend, shouldSendOnEnter, composerShortcutHint } from './chat-actions';
 import { isMacKeyboard, sendKeyPref, shortcutBindings, shortcutCaptureActive, subscribeShortcuts } from './shortcuts-store';
 import { comboChips, comboFromEvent, shortcutForCombo } from './shortcuts-model';
@@ -489,6 +498,7 @@ type ChatItem = HubTask & {
   _localId?: string;
   _pending?: boolean;
   _failed?: boolean;
+  _hideSent?: boolean;
   /** #552:Hub 回了明确错误码时的原因(i18n key 后缀,chat.failReason.<key>);超时 / 断网没有。 */
   _failReason?: SendFailureReason;
   /** 超时后正在后台自动重发：气泡写「网络慢，正在重试…」而不是干等的「发送中…」。 */
@@ -522,7 +532,9 @@ type ChatItem = HubTask & {
 // selectedText:桌面端右键时气泡里已有的鼠标选区(只在这个气泡内才算),菜单据此给「复制选中内容」。
 type MessageSelection = { item: ChatItem; text: string; author?: string; selectedText?: string;
   /** 这条内容来自「我自己发的」还是「agent 的回复」—— 转发策略不同（回复不能回灌同一会话）。 */
-  kind?: 'sent' | 'reply' };
+  kind?: 'sent' | 'reply';
+  /** 多选精确气泡半边（用于区分他方请求行 `sent` 与 Agent 回复行 `reply`）。 */
+  part?: MessageSelectionPart };
 
 // Received tasks carry attachments inside meta_json (#221). Images get
 // tappable thumbnails (Vincent tg 748), other files a 📎 line.
@@ -2177,8 +2189,12 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     }
     return fn;
   };
-  // 换了会话(双栏里点了别人)选区层不能挂着别人的气泡位置。
-  useEffect(() => setSelectFor(null), [conversationKeyFor]);
+  // 换了会话(双栏里点了别人)选区层与多选模式不能挂着上一个会话的状态。
+  useEffect(() => {
+    setSelectFor(null);
+    setSelectionMode(false);
+    setSelectedKeys([]);
+  }, [conversationKeyFor]);
   const openSelect = (bubbleKey: string, selection: MessageSelection, tone: MessageSelectTarget['tone']) => {
     const el = bubbleViews.current.get(bubbleKey) as unknown as { measureInWindow?: (cb: (x: number, y: number, w: number, h: number) => void) => void } | undefined;
     // 量不到(极少:气泡刚被回收)就退回原来的底部菜单,长按至少有反应。
@@ -2382,9 +2398,19 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     return registerHarmonyBackHandler(() => { closeSearch(); return true; });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchOpen]);
-  // #5969 iOS 左边缘右滑返回：上层打开搜索/加号面板/聊天信息/图片预览/弹窗时避让，不穿透误退会话。
+  // Android / Harmony 返回键:多选模式下先退出多选,不退出会话。
+  useEffect(() => {
+    if (!selectionMode || searchOpen || Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { exitSelectionMode(); return true; });
+    return () => sub.remove();
+  }, [selectionMode, searchOpen]);
+  useEffect(() => {
+    if (!selectionMode || searchOpen || Platform.OS !== 'web' || !isHarmonyShell()) return;
+    return registerHarmonyBackHandler(() => { exitSelectionMode(); return true; });
+  }, [selectionMode, searchOpen]);
+  // #5969 iOS 左边缘右滑返回：上层打开搜索/多选/加号面板/聊天信息/图片预览/弹窗时避让，不穿透误退会话。
   useEdgeSwipeBackBlock(
-    searchOpen || plusMenuOpen || callOpen || infoOpen || contextPopoverOpen || !!viewer || !!menuFor || !!expandFor || !!forwardFor || deptPickerOpen || ownerPickerOpen || fedModalOpen || !!forkOpenScope,
+    selectionMode || searchOpen || plusMenuOpen || callOpen || infoOpen || contextPopoverOpen || !!viewer || !!menuFor || !!expandFor || !!forwardFor || deptPickerOpen || ownerPickerOpen || fedModalOpen || !!forkOpenScope,
   );
   // 桌面 Ctrl/⌘+F:直接打开「查找聊天内容」(已开就把光标放回搜索框)。登记在 设置 → 快捷键
   // (shortcuts-model.ts FIXED_SHORTCUTS 'chatFind')。只在会话页挂着时生效(节点页的规则文件有自己的 Ctrl/⌘+F)。
@@ -2472,6 +2498,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     const doc = (globalThis as any).document;
     if (!pointer || !doc?.addEventListener) return;
     const handleMessageContextMenu = (event: any) => {
+      if (selectionMode) return;
       const bubble = event.target?.closest?.('[data-message-key]');
       const key = bubble?.getAttribute?.('data-message-key');
       const part = bubble?.getAttribute?.('data-message-part');
@@ -2494,7 +2521,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     };
     doc.addEventListener('contextmenu', handleMessageContextMenu, true);
     return () => doc.removeEventListener('contextmenu', handleMessageContextMenu, true);
-  }, [pointer, messages]);
+  }, [pointer, messages, selectionMode]);
 
   // 菜单/放大阅读:Esc 关闭(桌面端)。微信桌面端也没有「取消」那一行。
   useEffect(() => {
@@ -2511,6 +2538,31 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     return () => doc.removeEventListener('keydown', onKeyDown);
   }, [pointer, menuFor, expandFor]);
 
+  // 多选模式:按 Esc 退出多选（若有上层弹窗/转发选择器/菜单/搜索等，让上层优先处理）。
+  useEffect(() => {
+    const doc = (globalThis as any).document;
+    if (!selectionMode || !doc?.addEventListener) return;
+    const hasBlockingOverlay = Boolean(
+      menuFor || expandFor || forwardFor || viewer || searchOpen || infoOpen || contextPopoverOpen
+      || callOpen || deptPickerOpen || ownerPickerOpen || fedModalOpen || forkOpenScope
+      || selectFor || senderProfile || fullEditorOpen,
+    );
+    const onKeyDown = (event: any) => {
+      if (!shouldExitSelectionOnEscape({
+        selectionMode,
+        key: event.key,
+        defaultPrevented: event.defaultPrevented,
+        isComposing: event.isComposing,
+        hasBlockingOverlay,
+      })) return;
+      event.preventDefault?.();
+      event.stopPropagation?.();
+      exitSelectionMode();
+    };
+    doc.addEventListener('keydown', onKeyDown);
+    return () => doc.removeEventListener('keydown', onKeyDown);
+  }, [selectionMode, menuFor, expandFor, forwardFor, viewer, searchOpen, infoOpen, contextPopoverOpen, callOpen, deptPickerOpen, ownerPickerOpen, fedModalOpen, forkOpenScope, selectFor, senderProfile, fullEditorOpen]);
+
   const openForwardPicker = async (selection: MessageSelection, batch?: MessageSelection[]) => {
     setMenuFor(null);
     setForwardFor(selection);
@@ -2521,7 +2573,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     setForwardAmbiguous(false);
     // 转发 agent 的回复时，不允许把它原样回灌到**同一个会话**：
     // 那会变成「用户自己发了一段 agent 的话」，观感上是假消息，Hub 里也查不清是谁说的。
-    const forwardingReply = (forwardBatch ?? [selection]).some(sel => sel.kind === 'reply');
+    const forwardingReply = (batch ?? [selection]).some(sel => sel.kind === 'reply');
     try {
       const data = await fetchStatus(cfg);
       setForwardTargets((data.sessions ?? [])
@@ -2747,8 +2799,9 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     if (key === 'sideThread') { setMenuFor(null); launchSideThreadFromSelection(selection); return; }
     if (key === 'multiSelect') {
       setMenuFor(null);
+      const initialKey = initialSelectionKey(selection.item, selection.part ?? selection.kind);
       setSelectionMode(true);
-      setSelectedKeys([msgKey(selection.item)]);
+      setSelectedKeys(initialKey ? [initialKey] : []);
       return;
     }
     if (key === 'expand') { setMenuFor(null); setExpandFor(selection); return; }
@@ -2773,36 +2826,43 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     if (key === 'reedit') { void recallAndReeditMessage(selection); return; }
     if (key === 'sideThread') { launchSideThreadFromSelection(selection); return; }
     if (key === 'recall') { void recallMessage(selection); return; }
-    if (key === 'multiSelect') { setSelectionMode(true); setSelectedKeys([msgKey(selection.item)]); return; }
+    if (key === 'multiSelect') {
+      const initialKey = initialSelectionKey(selection.item, selection.part ?? selection.kind);
+      setSelectionMode(true);
+      setSelectedKeys(initialKey ? [initialKey] : []);
+      return;
+    }
     // 'selectText' 由浮层自己就地切到划选(#650),不会传到这里;不再开全屏「选择文本」页。
     if (key === 'expand') { setExpandFor(selection); return; }
     if (key === 'delete') setMessages(prev => removeMessage(prev, selection.item));
   };
 
-  // ── 多选(0.2.78) ────────────────────────────────────────────────────────
+  // ── 多选(0.2.78；逐条消息独立选择 + Esc 退出) ───────────────────────────
   const exitSelectionMode = () => { setSelectionMode(false); setSelectedKeys([]); };
   const toggleSelected = (key: string) =>
-    setSelectedKeys(prev => (prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]));
-  /** 选中的消息按会话顺序(旧→新)排,转发时才不会把上下文发颠倒。 */
-  const selectedSelections = (): MessageSelection[] => {
-    const chosen = new Set(selectedKeys);
-    return messages
-      .filter(item => chosen.has(msgKey(item)))
-      .slice()
-      .reverse() // messages 是 newest-first(inverted 列表)
-      .map(item => {
+    setSelectedKeys(prev => toggleSelectionKey(prev, key));
+  /** 选中的消息按会话顺序(旧→新)排，逐条保留发送/回复各自的正文、作者与 kind。 */
+  const selectedSelections = (): MessageSelection[] =>
+    collectSelectedMessages(messages, selectedKeys, {
+      isRecalled: isRecalledTask,
+      sentMeta: item => {
         const sender = resolveSender(item, currentUsername);
-        const text = item.content ?? '';
-        return { item, author: sender.alias,
-          text: capacity && sender.isCurrentUser && !isOutgoingRow(item, alias) ? primaryBody(text) : text };
-      })
-      .filter(selection => selection.text);
-  };
+        const raw = item.content ?? '';
+        const text = capacity && sender.isCurrentUser && !isOutgoingRow(item, alias) ? primaryBody(raw) : raw;
+        return { author: sender.alias, text };
+      },
+      replyMeta: item => {
+        const replyOut = isOutgoingRow(item, alias) && !item._proactive;
+        return {
+          author: replyOut ? outgoingReplyAuthor(item, alias) : alias,
+          text: item.result ?? item.reply ?? '',
+        };
+      },
+    });
   const onSelectionAction = (key: MessageMenuKey) => {
     const chosen = selectedSelections();
     if (key === 'delete') {
-      const keys = new Set(selectedKeys);
-      setMessages(prev => prev.filter(item => !keys.has(msgKey(item))));
+      setMessages(prev => deleteSelectedMessageParts(prev, selectedKeys, isRecalledTask));
       exitSelectionMode();
       return;
     }
@@ -7803,21 +7863,44 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
               && canFoldPeerExchange(item, !!(sentEnriched.length || replyViews.length));
             const key = msgKey(item);
             const folded = exchange && !openExchanges.has(key) && highlight?.key !== key;
+            const wrapSelectableRow = (part: MessageSelectionPart, node: ReactNode) => {
+              if (!selectionMode) return node;
+              const selKey = selectionKey(key, part);
+              const checked = selectedKeys.includes(selKey);
+              return (
+                <Pressable
+                  accessibilityRole="checkbox"
+                  accessibilityLabel={t('chat.select')}
+                  accessibilityState={{ checked }}
+                  aria-checked={checked}
+                  testID={`chat-select-row-${selKey}`}
+                  onPress={() => toggleSelected(selKey)}
+                  style={({ pressed, hovered }: any) => [
+                    styles.selectRow,
+                    styles.selectRowInteractive,
+                    checked && styles.selectRowChecked,
+                    !checked && hovered && styles.selectRowHover,
+                    pressed && { opacity: 0.85 },
+                  ]}
+                >
+                  <View style={styles.selectBoxWrap} testID={`chat-select-circle-${selKey}`}>
+                    <View style={[styles.selectBox, checked && styles.selectBoxOn]}>
+                      {checked ? <Ionicons name="checkmark" size={12} color={colors.onAccent} /> : null}
+                    </View>
+                  </View>
+                  <View style={styles.selectBody} pointerEvents="none">
+                    {node}
+                  </View>
+                </Pressable>
+              );
+            };
             return (
               <View ref={replyKey === msgKey(item) ? onReplyMount : undefined}
                 style={[styles.bubbleWrap, isHighlighted(msgKey(item), highlight, Date.now()) && styles.bubbleHighlight]} testID={`chat-item-${msgKey(item)}`}>
                 {showHeader && item.created_at ? (
                   <ChatTimePill time={formatChatHeader(item.created_at)} boxStyle={styles.timePill} textStyle={styles.timePillText} testID="chat-time-pill" />
                 ) : null}
-                <View style={selectionMode ? styles.selectRow : undefined}>
-                {selectionMode ? (
-                  <Pressable accessibilityLabel={t('chat.select')} hitSlop={8} onPress={() => toggleSelected(msgKey(item))} style={styles.selectBoxWrap}>
-                    <View style={[styles.selectBox, selectedKeys.includes(msgKey(item)) && styles.selectBoxOn]}>
-                      {selectedKeys.includes(msgKey(item)) ? <Ionicons name="checkmark" size={12} color={colors.onAccent} /> : null}
-                    </View>
-                  </Pressable>
-                ) : null}
-                <View style={[styles.messagePair, selectionMode && styles.selectBody]} pointerEvents={selectionMode ? 'none' : 'auto'}>
+                <View style={[styles.messagePair, selectionMode && styles.selectBody]}>
                 {isRecalledTask(item) ? (
                 <View style={styles.recalledRow} testID="chat-recalled-row">
                   <Text style={styles.recalledText}>{t('chat.recalled')}</Text>
@@ -7838,6 +7921,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
                 ) : (
                 <>
                 {!folded && !item._proactive ? (sender.isCurrentUser || outgoing) ? (
+                item._hideSent ? null : wrapSelectableRow('sent', (
                 <View style={[styles.messageRow, styles.sentRow]}>
                   <View style={[styles.messageContent, styles.sentContent, bubbleCap]}>
                     <ChatMetaLine name={sentAuthor} time={item.created_at ? formatChatHeader(item.created_at) : ''} label={taskPhase} textStyle={styles.messageAuthor} style={styles.authorRow} testID="chat-author-sent" />
@@ -7875,9 +7959,11 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
                     <AliasAvatar alias={sender.alias} size={36} />
                   </Pressable>
                 </View>
+                ))
                 ) : (
                 // 0.2.72 Vincent:别的节点派给这个 agent 的任务不是「我」说的 ——
                 // 放在收到侧,头像用发送方,作者行写「发送方 → 本 agent」。
+                item._hideSent ? null : wrapSelectableRow('sent', (
                 <View style={[styles.messageRow, styles.foreignRow]}>
                   <Pressable accessibilityRole="button" accessibilityLabel={sender.alias} testID="chat-sender-avatar-foreign" onPress={e => openSenderProfile(e, sender.alias, messageAvatarAuthor({ part: 'sent', outgoing, currentAlias: alias, currentUserId, row: item }))}>
                     <AliasAvatar alias={sender.alias} size={36} />
@@ -7887,7 +7973,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
                     {federatedOrigin ? <FederatedOriginBadge origin={federatedOrigin} testID="chat-federated-badge-foreign" /> : null}
                     <Pressable
                       {...(pointer ? ({ dataSet: { messageKey: msgKey(item), messagePart: 'sent' }, onMouseEnter: () => setHoverKey(`${msgKey(item)}:sent`), onMouseLeave: () => setHoverKey(null) } as any) : {})}
-                      onLongPress={pointer ? undefined : () => openSelect(`${msgKey(item)}:sent`, { item, text: item.content ?? '', author: sender.alias }, 'reply')}
+                      onLongPress={pointer ? undefined : () => openSelect(`${msgKey(item)}:sent`, { item, text: item.content ?? '', part: 'sent', author: sender.alias }, 'reply')}
                       delayLongPress={300}
                       style={styles.replyPressable}
                     >
@@ -7896,7 +7982,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
                         (desktop || (Platform.OS !== 'web' && sentEnriched.some(a => a.needsAuth && a.isAudio))) && styles.replyBubbleDesktop,
                       ]} ref={bubbleRef(`${msgKey(item)}:sent`)}>
                         {pointer && hoverKey === `${msgKey(item)}:sent` && item.content ? (
-                          <MessageHoverActions side="reply" styles={styles} onCopy={() => void copyMessage(item.content ?? '')} onMore={at => openMenuAt(at, { item, text: item.content ?? '', author: sender.alias })} />
+                          <MessageHoverActions side="reply" styles={styles} onCopy={() => void copyMessage(item.content ?? '')} onMore={at => openMenuAt(at, { item, text: item.content ?? '', kind: 'reply', part: 'sent', author: sender.alias })} />
                         ) : null}
                         {foreignBody ? <MarkdownMessage foldLong>{foreignBody}</MarkdownMessage> : null}
                         {(() => { const att = renderAttachments(sentAttachmentViews(item, cfg.serverUrl), item); return !foreignBody && sentRenderedNames.length > 0 ? <View style={styles.attachOnlyTop}>{att}</View> : att; })()}
@@ -7910,6 +7996,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
                     </Pressable>
                   </View>
                 </View>
+                ))
                 ) : null}
                 {peer ? (
                   <PeerTaskActivity
@@ -7924,6 +8011,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
                 </>
                 )}
                 {!isRecalledTask(item) && !folded && (item.result || item.reply) ? (
+                  wrapSelectableRow('reply', (
                   <View style={[styles.messageRow, styles.replyRow]}>
                     <Pressable accessibilityRole="button" accessibilityLabel={replyOutgoing ? outgoingReplyAuthor(item, alias) : alias} testID="chat-sender-avatar-reply" onPress={e => openSenderProfile(e, replyOutgoing ? outgoingReplyAuthor(item, alias) : alias, messageAvatarAuthor({ part: 'reply', outgoing: replyOutgoing, currentAlias: alias, currentUserId, row: item }))}>
                       <AliasAvatar alias={replyOutgoing ? outgoingReplyAuthor(item, alias) : alias} size={36} />
@@ -7942,14 +8030,14 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
                       })()}
                       <Pressable
                         {...(pointer ? ({ dataSet: { messageKey: msgKey(item), messagePart: 'reply' }, onMouseEnter: () => setHoverKey(`${msgKey(item)}:reply`), onMouseLeave: () => setHoverKey(null) } as any) : {})}
-                        onLongPress={pointer ? undefined : () => openSelect(`${msgKey(item)}:reply`, { item, text: replyText, author: alias }, 'reply')}
+                        onLongPress={pointer ? undefined : () => openSelect(`${msgKey(item)}:reply`, { item, text: replyText, kind: 'reply', author: alias }, 'reply')}
                         delayLongPress={300}
                         accessible={providerDiag ? false : undefined}
                         style={styles.replyPressable}
                       >
                         <View style={[styles.bubble, styles.replyBubble, styles.replyBubbleDesktop, failure && !failure.partial && !replyViews.length && styles.providerReply]} ref={bubbleRef(`${msgKey(item)}:reply`)}>
                           {pointer && hoverKey === `${msgKey(item)}:reply` ? (
-                            <MessageHoverActions side="reply" styles={styles} onCopy={() => void copyMessage(replyText)} onMore={at => openMenuAt(at, { item, text: replyText, author: alias })} />
+                            <MessageHoverActions side="reply" styles={styles} onCopy={() => void copyMessage(replyText)} onMore={at => openMenuAt(at, { item, text: replyText, kind: 'reply', author: alias })} />
                           ) : null}
                           {(() => {
                             const replyBody = failure?.partial ?? cleanedReply;
@@ -8031,6 +8119,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
                       ) : null}
                     </View>
                   </View>
+                  ))
                 ) : null}
                 {exchange && (
                   <PeerExchangeToggle from={item.from_name!} to={item.to_name!}
@@ -8044,7 +8133,6 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
                       });
                     }} />
                 )}
-                </View>
                 </View>
                 {item._restoredNoImage ? (
                   <Text style={styles.restoredNote}>{t('chat.restoredTextOnly')}</Text>
@@ -9716,8 +9804,11 @@ const makeStyles = (colors = appColors, mode = themeMode(), B = bubbleLayout()) 
   expandCopy: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, paddingVertical: spacing.md, borderTopWidth: 1, borderTopColor: colors.border },
   expandCopyText: { color: colors.textSecondary, fontSize: 13 },
   // 多选
-  selectRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  selectBoxWrap: { paddingLeft: spacing.xs },
+  selectRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+  selectRowInteractive: { borderRadius: radius.control, paddingVertical: 4, paddingHorizontal: 4, marginHorizontal: -4 },
+  selectRowHover: { backgroundColor: colors.rowHover },
+  selectRowChecked: { backgroundColor: mixHex(colors.bg, colors.accent, 0.08) },
+  selectBoxWrap: { paddingLeft: spacing.xs, paddingTop: 10 },
   selectBox: { width: 20, height: 20, borderRadius: radius.pill, borderWidth: 1.5, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
   selectBoxOn: { backgroundColor: colors.accent, borderColor: colors.accent },
   selectBody: { flex: 1, minWidth: 0 },
