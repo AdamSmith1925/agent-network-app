@@ -5,6 +5,10 @@
 export const BUNDLED_RELEASE_BODY: string = [
   "ANet 桌面版有 macOS（Apple Silicon）与 Windows（x64）安装包；Ubuntu 24.04 在提供安装包的版本里才会出现。",
   "",
+  "What's new in 0.2.851:",
+  "- **跨 Hub 联邦消息展示解包（#2661）**：在客户端聊天展示层解包 Hub 跨 Hub 联邦消息的 `externalText` 防注入外壳，自动还原真实换行、Markdown 排版与转义字符并剥离危险 bidi/行分隔控制符；覆盖聊天消息气泡、复制、转发、展开预览、会话搜索、Agent 列表摘要与收件箱预览，同时保留「外部 Hub」来源徽标且对非标准格式严格原样返回。",
+  "- **Cross-Hub federated message display unwrapping (#2661)**: Unwraps the Hub `externalText` safety envelope in the client display layer to restore real newlines, Markdown formatting, and escaped characters while stripping dangerous bidi and line-separator controls across chat bubbles, copy, forward, expanded previews, in-chat search, Agent list previews, and inbox previews; preserves the \"External Hub\" origin badge and fails closed on non-matching text.",
+  "",
   "What's new in 0.2.850:",
   "- **聊天逐条消息多选与 Esc 退出（#2658）**：修复聊天页多选只能选整对任务且无法独立选自己消息的问题，现在每条可见消息（自己的发送消息、他方消息与 Agent 回复/主动消息）左侧均独立显示选择圈，单击选择圈或整条消息行即可选中或取消选择；转发按会话时间顺序保留每条作者与正文，删除支持只删选中部分；新增按 `Esc` 退出多选（有上层弹窗时先关上层）。",
   "- **Per-message chat multi-select & Escape exit (#2658)**: Fixed chat multi-select grouping sent and reply bubbles together—every visible message (your sent messages, peer messages, and Agent replies/proactive messages) now shows its own left selection circle with single-click row toggle, preserves per-message author/text on forward and per-part delete, and exits multi-select on `Esc` (respecting open overlays).",
@@ -3741,6 +3745,7 @@ export const BUNDLED_RELEASE_BODY: string = [
 
 /** Release date (published_at) per version, as far as it was known when this file was generated. */
 export const BUNDLED_RELEASE_DATES: Record<string, string> = {
+  "0.2.850": "2027-01-01T14:33:36Z",
   "0.2.849": "2027-01-01T12:46:15Z",
   "0.2.848": "2027-01-01T08:56:00Z",
   "0.2.847": "2027-01-01T06:36:05Z",
