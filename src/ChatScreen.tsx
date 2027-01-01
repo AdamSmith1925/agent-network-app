@@ -97,12 +97,15 @@ import { openCodeWaitNotice } from './chat-opencode-timeout';
 import { chatSecretRequestFromMeta, secretSavedAfter } from './chat-secret-request';
 import {
   canManageFederation,
+  displayFederatedText,
   federatedOriginFromMeta,
   federationDirectoryScopeKey,
   fetchFederationPeers,
   isFederatedAlias,
   resolveFederatedChatPolicy,
+  resolveFederatedDisplayOrigin,
   summarizeNodeFederation,
+  unwrapExternalFederatedText,
   type FederationPeer,
 } from './hub-federation';
 import { FederatedOriginBadge } from './FederatedOriginBadge';
@@ -2267,7 +2270,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   // app#166 —— 搜索:先在已加载历史里找;没命中就向 hub 要更早的页(有上限),结果只认当前会话。
   const searchable = visibleMessages.map(m => ({
     key: msgKey(m),
-    text: [m.content, m.result ?? m.reply].filter(Boolean).join('\n'),
+    text: [displayFederatedText(m.content), displayFederatedText(m.result ?? m.reply)].filter(Boolean).join('\n'),
     sender: resolveSender(m, currentUsername).alias,
     createdAt: m.created_at,
   }));
@@ -2332,8 +2335,8 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       const replyOutgoing = isOutgoingRow(m, alias) && !m._proactive;
       return {
         key: msgKey(m),
-        sentText: m.content,
-        replyText: m.result ?? m.reply,
+        sentText: displayFederatedText(m.content),
+        replyText: displayFederatedText(m.result ?? m.reply),
         metaJson: (m as any).meta_json,
         sentAttachments: enrichAttachments(sentAttachmentViews(m, cfg.serverUrl)),
         replyAttachments: enrichAttachments(replyAttachmentViews(m, cfg.serverUrl)),
@@ -2504,8 +2507,9 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       const part = bubble?.getAttribute?.('data-message-part');
       if (!key || !part) return;
       const item = messages.find(message => msgKey(message) === key);
-      const text = part === 'reply' ? (item?.result ?? item?.reply ?? '')
+      const rawText = part === 'reply' ? (item?.result ?? item?.reply ?? '')
         : bubble.getAttribute('data-primary-requested') ? primaryBody(item?.content ?? '') : (item?.content ?? '');
+      const text = displayFederatedText(rawText);
       if (!item || !text) return;
       event.preventDefault?.();
       event.stopPropagation?.();
@@ -2848,14 +2852,14 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       sentMeta: item => {
         const sender = resolveSender(item, currentUsername);
         const raw = item.content ?? '';
-        const text = capacity && sender.isCurrentUser && !isOutgoingRow(item, alias) ? primaryBody(raw) : raw;
+        const text = displayFederatedText(capacity && sender.isCurrentUser && !isOutgoingRow(item, alias) ? primaryBody(raw) : raw);
         return { author: sender.alias, text };
       },
       replyMeta: item => {
         const replyOut = isOutgoingRow(item, alias) && !item._proactive;
         return {
           author: replyOut ? outgoingReplyAuthor(item, alias) : alias,
-          text: item.result ?? item.reply ?? '',
+          text: displayFederatedText(item.result ?? item.reply ?? ''),
         };
       },
     });
@@ -7833,20 +7837,29 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
             ) : null;
             // 微信式引用条:开头的「@作者: 文本」不进气泡,渲染成气泡下方的灰条
             const slot = item.task_id && slots.find(s => s.row?.taskId === item.task_id);
-            const sentText = capacity && sender.isCurrentUser && !outgoing && item.content ? primaryBody(item.content) : item.content;
+            const rawSentText = capacity && sender.isCurrentUser && !outgoing && item.content ? primaryBody(item.content) : item.content;
+            const sentUnwrapped = unwrapExternalFederatedText(rawSentText ?? '');
+            const sentText = rawSentText ? sentUnwrapped.text : rawSentText;
             const sentQuoted = parseQuoted(sentText);
             const taskPhase = slot ? t('parallel.' + slot.phase)
-              : sentText !== item.content ? t('parallel.command') : null;
+              : rawSentText !== item.content ? t('parallel.command') : null;
             const sentEnriched = enrichAttachments(sentAttachmentViews(item, cfg.serverUrl));
             const sentGridNames = sentEnriched.filter(gridRenderable).map(a => a.name);
             const sentRenderedNames = sentEnriched.map(a => a.name);
-            const replyQuoted = parseQuoted(item.result ?? item.reply ?? '');
+            const replyUnwrapped = unwrapExternalFederatedText(item.result ?? item.reply ?? '');
+            const replyQuoted = parseQuoted(replyUnwrapped.text);
             // #296 —— 主动消息的附件画在回复侧;先算出来,正文占位才有东西可压。
             const replyViews = replyAttachmentViews(item, cfg.serverUrl);
             const replyRenderedNames = enrichAttachments(replyViews).map(a => a.name);
             // admin 2026-11-24 —— AI 调 request_secret 回的那条：画成密钥卡，代替兜底文字。
             const secretCard = chatSecretRequestFromMeta((item as any).meta_json);
-            const federatedOrigin = federatedOriginFromMeta((item as any).meta_json, item.from_name ?? (item as any).from_session);
+            const metaFederatedOrigin = federatedOriginFromMeta((item as any).meta_json, item.from_name ?? (item as any).from_session);
+            const federatedOrigin = metaFederatedOrigin ?? resolveFederatedDisplayOrigin(null, item.from_name ?? (item as any).from_session, sentUnwrapped.unwrapped);
+            const replyFederatedOrigin = metaFederatedOrigin ?? resolveFederatedDisplayOrigin(
+              null,
+              replyOutgoing ? outgoingReplyAuthor(item, alias) : (item.from_name ?? (item as any).from_session),
+              replyUnwrapped.unwrapped,
+            );
             const providerDiag = !replyOutgoing && !secretCard && (item.result || item.reply)
               ? detectChatItemProviderError(item) : null;
             const cleanedReply = stripRenderedAttachmentBoilerplate(stripAttachmentPlaceholder(cleanAttachmentDebugText(replyQuoted.body), replyViews.length > 0), replyRenderedNames);
@@ -7854,7 +7867,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
             // Only redact a recognized runtime error header, never a user's words or partial output.
             const replyText = !showModelInfo && providerDiag && failure
               ? failure.partial || t(providerDiag.titleKey)
-              : item.result ?? item.reply ?? '';
+              : replyUnwrapped.text;
             // 2026-09-17 Vincent:「Agent 节点回复人类也要这个引用啊」—— 回复没自带引用行时,
             // 挂一条指向它所回的那条请求的引用条,点击定位原文。
             const replyQuote = replyQuoted.quote ? null : replyQuoteFor(item, currentUsername, byTaskId);
@@ -7925,8 +7938,9 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
                 <View style={[styles.messageRow, styles.sentRow]}>
                   <View style={[styles.messageContent, styles.sentContent, bubbleCap]}>
                     <ChatMetaLine name={sentAuthor} time={item.created_at ? formatChatHeader(item.created_at) : ''} label={taskPhase} textStyle={styles.messageAuthor} style={styles.authorRow} testID="chat-author-sent" />
+                    {sentUnwrapped.unwrapped && federatedOrigin ? <FederatedOriginBadge origin={federatedOrigin} testID="chat-federated-badge-sent" /> : null}
                     <Pressable
-                      {...(pointer ? ({ dataSet: { messageKey: msgKey(item), messagePart: 'sent', primaryRequested: sentText !== item.content ? '1' : undefined }, onMouseEnter: () => setHoverKey(`${msgKey(item)}:sent`), onMouseLeave: () => setHoverKey(null) } as any) : {})}
+                      {...(pointer ? ({ dataSet: { messageKey: msgKey(item), messagePart: 'sent', primaryRequested: rawSentText !== item.content ? '1' : undefined }, onMouseEnter: () => setHoverKey(`${msgKey(item)}:sent`), onMouseLeave: () => setHoverKey(null) } as any) : {})}
                       onLongPress={pointer ? undefined : () => openSelect(`${msgKey(item)}:sent`, { item, text: sentText ?? '', author: sentAuthor }, 'sent')}
                       delayLongPress={300}
                       style={({ pressed }) => [styles.bubblePressable, pressed && { opacity: 0.7 }]}
@@ -7973,7 +7987,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
                     {federatedOrigin ? <FederatedOriginBadge origin={federatedOrigin} testID="chat-federated-badge-foreign" /> : null}
                     <Pressable
                       {...(pointer ? ({ dataSet: { messageKey: msgKey(item), messagePart: 'sent' }, onMouseEnter: () => setHoverKey(`${msgKey(item)}:sent`), onMouseLeave: () => setHoverKey(null) } as any) : {})}
-                      onLongPress={pointer ? undefined : () => openSelect(`${msgKey(item)}:sent`, { item, text: item.content ?? '', part: 'sent', author: sender.alias }, 'reply')}
+                      onLongPress={pointer ? undefined : () => openSelect(`${msgKey(item)}:sent`, { item, text: sentText ?? '', part: 'sent', author: sender.alias }, 'reply')}
                       delayLongPress={300}
                       style={styles.replyPressable}
                     >
@@ -7982,7 +7996,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
                         (desktop || (Platform.OS !== 'web' && sentEnriched.some(a => a.needsAuth && a.isAudio))) && styles.replyBubbleDesktop,
                       ]} ref={bubbleRef(`${msgKey(item)}:sent`)}>
                         {pointer && hoverKey === `${msgKey(item)}:sent` && item.content ? (
-                          <MessageHoverActions side="reply" styles={styles} onCopy={() => void copyMessage(item.content ?? '')} onMore={at => openMenuAt(at, { item, text: item.content ?? '', kind: 'reply', part: 'sent', author: sender.alias })} />
+                          <MessageHoverActions side="reply" styles={styles} onCopy={() => void copyMessage(sentText ?? '')} onMore={at => openMenuAt(at, { item, text: sentText ?? '', kind: 'reply', part: 'sent', author: sender.alias })} />
                         ) : null}
                         {foreignBody ? <MarkdownMessage foldLong>{foreignBody}</MarkdownMessage> : null}
                         {(() => { const att = renderAttachments(sentAttachmentViews(item, cfg.serverUrl), item); return !foreignBody && sentRenderedNames.length > 0 ? <View style={styles.attachOnlyTop}>{att}</View> : att; })()}
@@ -8019,7 +8033,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
                     <View style={[styles.messageContent, replyCap, item.late ? { borderLeftWidth: 3, borderLeftColor: colors.textMuted, paddingLeft: spacing.sm } : null]}>
                       {/* 2026-09-16 Vincent:「每条消息都展示下时间吧」—— 回复用完成时刻,没有就用创建时刻 */}
                       <ChatMetaLine name={`${replyOutgoing ? outgoingReplyAuthor(item, alias) : alias}${item._proactive ? t('chat.proactive') : ''}${item.late ? t('chat.lateReply') : ''}`} time={(item.completed_at ?? item.created_at) ? formatChatHeader(item.completed_at ?? item.created_at) : ''} textStyle={styles.messageAuthor} style={styles.authorRow} testID="chat-author-reply" />
-                      {federatedOrigin && (item._proactive || replyOutgoing) ? <FederatedOriginBadge origin={federatedOrigin} testID="chat-federated-badge-reply" /> : null}
+                      {replyFederatedOrigin && (replyUnwrapped.unwrapped || item._proactive || replyOutgoing) ? <FederatedOriginBadge origin={replyFederatedOrigin} testID="chat-federated-badge-reply" /> : null}
                       {/* #5996 PR-B: 完成后自动收起的一行灰字「已思考 N 秒 · M 个步骤 ›」（重启缺失时显示「过程记录未保留」） */}
                       {(() => {
                         void processHistoryVer;

@@ -19,7 +19,7 @@ import { t } from './i18n';
 import { useTranslation } from './i18n-react';
 import { formatTime } from './time';
 import './i18n-node-inbox';
-import { federatedOriginFromMeta } from './hub-federation';
+import { federatedOriginFromMeta, resolveFederatedDisplayOrigin, unwrapExternalFederatedText } from './hub-federation';
 import { FederatedOriginBadge } from './FederatedOriginBadge';
 import {
   canRetryInboxResult,
@@ -45,7 +45,9 @@ function InboxMessageRow({
   const sender = item.from || t('nodeInbox.unknownSender');
   const shortId = shortInboxMessageId(item.id);
   const typeLabel = item.is_task ? t('nodeInbox.type.task') : t('nodeInbox.type.notice');
-  const fedOrigin = federatedOriginFromMeta(item.meta_json ?? item.meta, item.from);
+  const previewUnwrapped = unwrapExternalFederatedText(item.preview ?? '');
+  const fedOrigin = federatedOriginFromMeta(item.meta_json ?? item.meta, item.from)
+    ?? resolveFederatedDisplayOrigin(null, item.from, previewUnwrapped.unwrapped);
 
   return (
     <View
@@ -94,7 +96,7 @@ function InboxMessageRow({
         ) : null}
       </View>
       <Text style={s.preview} selectable>
-        {item.preview || t('nodeInbox.emptyPreview')}
+        {previewUnwrapped.text || t('nodeInbox.emptyPreview')}
       </Text>
     </View>
   );
