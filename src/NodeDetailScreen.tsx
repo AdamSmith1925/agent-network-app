@@ -177,6 +177,7 @@ import {
 } from './local-node-logs';
 import { logSourceBadgeLabel } from './local-node-direct';
 import NodePermissionSection from './NodePermissionSection';
+import { nodePermissionColors } from './node-permission-colors';
 import { canShowPermissionSection } from './node-permission-model';
 import { pointerUi } from './pointer-ui';
 import type { ScheduleOpenRequest } from './node-schedules';
@@ -192,7 +193,7 @@ import {
   type OrgLike,
 } from './node-department-edit';
 import { resolveNodeDetailScope } from './node-detail-scope';
-import { NODE_PAGE_COMPACT_WIDTH, NODE_SECTIONS, desktopHeaderShowsInlineQuota, factText, formatNodeStatusLabel, leaveNeedsConfirm, modelSectionFacts, nodePageChrome, nodePageContentWidth, nodePageScrolls, overviewFactColumns, resolveActiveSection, resolveNodeDetailSurfaceColors, resolveNodeRailItemColors, splitOverviewFacts, visibleNodeSections, type NodeSectionKey } from './node-page-model';
+import { NODE_PAGE_COMPACT_WIDTH, NODE_SECTIONS, desktopHeaderShowsInlineQuota, factText, formatNodeStatusLabel, leaveNeedsConfirm, modelSectionFacts, nodePageChrome, nodePageContentWidth, nodePageScrolls, overviewFactColumns, resolveActiveSection, resolveNodeDetailSurfaceColors, resolveNodeRailItemColors, splitOverviewFacts, visibleNodeSections, type NodeSection, type NodeSectionKey } from './node-page-model';
 import { formatNodeIdentitySubline } from './runtime-brand';
 import { NodeDetailMoreSheet, NodeSectionPickerSheet } from './NodeDetailMobileSheets';
 import { useModalSafePadding } from './safe-area-runtime';
@@ -486,6 +487,19 @@ export default function NodeDetailScreen({
   // board #585 —— 提交启动后等节点上线(只看页面本来就在轮询的节点 / 会话状态,不另起轮询)。
   const [startWatch, setStartWatch] = useState<{ deadline: number; sawStarting: boolean } | null>(null);
   const [activeSection, setActiveSection] = useState<NodeSectionKey>(initialSection);
+  const pageScroll = useRef<ScrollView>(null);
+  const pageColumn = useRef<View>(null);
+  const revealPermission = useCallback((target: View, block: 'nearest' | 'start') => {
+    if (typeof HTMLElement !== 'undefined' && target instanceof HTMLElement) {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block, inline: 'nearest' });
+    } else if (pageColumn.current) {
+      const column = pageColumn.current;
+      target.measureLayout(column, (_, y) => {
+        if (pageColumn.current === column) pageScroll.current?.scrollTo({ y: Math.max(0, y - (block === 'nearest' ? 56 : 0)), animated: false });
+      });
+    }
+  }, []);
   // 「定时任务」分区标题上的「＋ 新建」:每按一次加一,NodeSchedulesSection 就地打开预填了这个节点的编辑器。
   const [scheduleCreateSeq, setScheduleCreateSeq] = useState(0);
   // Fold/unfold remounts this screen; keep the selected tab (概览/规则文件/技能/…)
@@ -959,8 +973,14 @@ export default function NodeDetailScreen({
   const skillsCapable = (s as Session & { skills_capable?: boolean }).skills_capable === true;
   const visibleSections = visibleNodeSections({ readOnly, hasRulesTarget: !!rulesTarget, skillsCapable, permissionsAllowed: canShowPermissionSection(node) });
   const section = resolveActiveSection(activeSection, visibleSections);
+  const pane = section === 'permissions' ? nodePermissionColors() : colors;
+  const sectionLabel = (item: NodeSection) => {
+    if (item.key === 'schedules') return t('schedules.screen.title');
+    if (item.key === 'permissions') return t('nodePerm.title');
+    return item.label;
+  };
   const sectionMeta = NODE_SECTIONS.filter(item => visibleSections.includes(item.key))
-    .map(item => item.key === 'schedules' ? { ...item, label: t('schedules.screen.title') } : item);
+    .map(item => ({ ...item, label: sectionLabel(item) }));
   const needConfirm = leaveNeedsConfirm({ section, rulesDirty });
   confirmLeaveRef.current = needConfirm;
   // 要离开规则分区 / 这一页:有没保存的草稿就先弹确认,确认了才真的走。
@@ -1114,11 +1134,11 @@ export default function NodeDetailScreen({
   const rawModelForHeader = node?.model ?? s.model ?? (facts.find(f => f.label === '模型')?.value ?? null);
   const identitySubline = formatNodeIdentitySubline({ runtime: rawRuntimeForHeader, model: showModelInfo ? rawModelForHeader : null });
   const statusLabel = formatNodeStatusLabel(s.status, online);
-  const statusTextColor = pickAccessibleColor(colors.textSecondary, colors.bg, 4.5, colors.text);
-  const statusDotColor = pickAccessibleColor(chipColor, colors.bg, 3, colors.text);
-  const sublineColor = pickAccessibleColor(colors.textSecondary, colors.bg, 4.5, colors.text);
-  const focusRingOnBg = pickAccessibleColor(colors.accent, colors.bg, 3, colors.text);
-  const accentOnBg = pickAccessibleColor(colors.accent, colors.bg, 4.5, colors.text);
+  const statusTextColor = pickAccessibleColor(pane.textSecondary, pane.bg, 4.5, pane.text);
+  const statusDotColor = pickAccessibleColor(chipColor, pane.bg, 3, pane.text);
+  const sublineColor = pickAccessibleColor(pane.textSecondary, pane.bg, 4.5, pane.text);
+  const focusRingOnBg = pickAccessibleColor(pane.accent, pane.bg, 3, pane.text);
+  const accentOnBg = pickAccessibleColor(pane.accent, pane.bg, 4.5, pane.text);
   const webFocusReset = Platform.OS === 'web'
     ? ({ outlineStyle: 'none', WebkitTapHighlightColor: 'transparent' } as any)
     : null;
@@ -1132,7 +1152,7 @@ export default function NodeDetailScreen({
   const currentSectionMeta = sectionMeta.find(item => item.key === section) ?? sectionMeta[0] ?? NODE_SECTIONS[0];
   const creatorBadge = nodeCreatorBadge(node);
   const headerLabels = workspace && paneWidth >= (showDesktopInlineQuota || canOpenChat ? 750 : 520);
-  const statusSurface = mixHex(colors.card, statusDotColor, 0.09);
+  const statusSurface = mixHex(pane.card, statusDotColor, 0.09);
 
   const renderIdentitySubline = () => {
     if (!identitySubline.text) return null;
@@ -1175,7 +1195,7 @@ export default function NodeDetailScreen({
             style={({ pressed }) => [
               localStyles.avatarHitCompact,
               webFocusReset,
-              pressed && { backgroundColor: colors.groupedRowPressed },
+              pressed && { backgroundColor: pane.groupedRowPressed },
               headerFocusStyle('avatar'),
             ]}
           >
@@ -1188,7 +1208,7 @@ export default function NodeDetailScreen({
           <View style={localStyles.identityLine1}>
             <Text
               testID="node-header-alias"
-              style={{ color: colors.text, fontSize: 17, lineHeight: 22, fontWeight: '600', flexShrink: 1, minWidth: 0 }}
+              style={{ color: pane.text, fontSize: 17, lineHeight: 22, fontWeight: '600', flexShrink: 1, minWidth: 0 }}
               selectable
               numberOfLines={1}
               ellipsizeMode="tail"
@@ -1214,7 +1234,7 @@ export default function NodeDetailScreen({
           onBlur={() => setFocusedHeaderKey(prev => (prev === 'more' ? null : prev))}
           style={({ pressed, hovered }: any) => {
             const st = pressed ? 'pressed' : hovered ? 'hovered' : 'default';
-            const tone = resolveNodeDetailSurfaceColors(colors, currentMode, { kind: 'iconOnBg', state: st });
+            const tone = resolveNodeDetailSurfaceColors(pane, currentMode, { kind: 'iconOnBg', state: st });
             return [
               localStyles.iconHit44,
               webFocusReset,
@@ -1225,7 +1245,7 @@ export default function NodeDetailScreen({
         >
           {({ pressed, hovered }: any) => {
             const st = pressed ? 'pressed' : hovered ? 'hovered' : 'default';
-            const tone = resolveNodeDetailSurfaceColors(colors, currentMode, { kind: 'iconOnBg', state: st });
+            const tone = resolveNodeDetailSurfaceColors(pane, currentMode, { kind: 'iconOnBg', state: st });
             return <Ionicons name="ellipsis-horizontal" size={20} color={tone.fg} />;
           }}
         </Pressable>
@@ -1237,8 +1257,8 @@ export default function NodeDetailScreen({
       ) : null}
     </View>
   ) : (
-    <View testID="node-detail-header-card" style={[localStyles.headerCard, { borderBottomColor: colors.border },
-      workspace && { backgroundColor: colors.card, paddingVertical: 14 }]}>
+    <View testID="node-detail-header-card" style={[localStyles.headerCard, { borderBottomColor: pane.border },
+      workspace && { backgroundColor: pane.card, paddingVertical: 14 }]}>
       <View style={localStyles.desktopHeaderLeft}>
         {canOpenChat ? (
           <Pressable
@@ -1251,7 +1271,7 @@ export default function NodeDetailScreen({
             style={({ pressed }) => [
               localStyles.avatarHitDesktop,
               webFocusReset,
-              pressed && { backgroundColor: colors.groupedRowPressed },
+              pressed && { backgroundColor: pane.groupedRowPressed },
               headerFocusStyle('avatar'),
             ]}
           >
@@ -1264,7 +1284,7 @@ export default function NodeDetailScreen({
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap', minWidth: 0 }}>
             <Text
               testID="node-header-alias"
-              style={{ color: colors.text, fontSize: typeScale.heading, fontWeight: weight.strong, flexShrink: 1, minWidth: 0 }}
+              style={{ color: pane.text, fontSize: typeScale.heading, fontWeight: weight.strong, flexShrink: 1, minWidth: 0 }}
               selectable
               numberOfLines={1}
               ellipsizeMode="tail"
@@ -1274,7 +1294,7 @@ export default function NodeDetailScreen({
             <View testID="node-header-status" style={[localStyles.statusInline,
               workspace && { paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: statusSurface }]}>
               <View testID="node-header-status-dot" style={{ width: 7, height: 7, borderRadius: radius.pill, backgroundColor: statusDotColor }} />
-              <Text testID="node-header-status-text" style={{ color: workspace ? pickAccessibleColor(statusDotColor, statusSurface, 4.5, colors.text) : statusTextColor, fontSize: workspace ? 12 : 13, lineHeight: 18, fontWeight: weight.medium }} numberOfLines={1}>
+              <Text testID="node-header-status-text" style={{ color: workspace ? pickAccessibleColor(statusDotColor, statusSurface, 4.5, pane.text) : statusTextColor, fontSize: workspace ? 12 : 13, lineHeight: 18, fontWeight: weight.medium }} numberOfLines={1}>
                 {statusLabel}
               </Text>
             </View>
@@ -1306,7 +1326,7 @@ export default function NodeDetailScreen({
             onBlur={() => setFocusedHeaderKey(prev => (prev === 'copy-alias' ? null : prev))}
             style={({ pressed, hovered }: any) => {
               const st = pressed ? 'pressed' : hovered ? 'hovered' : 'default';
-              const tone = resolveNodeDetailSurfaceColors(colors, currentMode, { kind: 'iconOnBg', state: st });
+              const tone = resolveNodeDetailSurfaceColors(pane, currentMode, { kind: 'iconOnBg', state: st });
               return [
                 localStyles.iconHit44,
                 headerLabels && { width: 'auto', flexDirection: 'row', gap: 6, paddingHorizontal: spacing.md },
@@ -1318,7 +1338,7 @@ export default function NodeDetailScreen({
           >
             {({ pressed, hovered }: any) => {
               const st = pressed ? 'pressed' : hovered ? 'hovered' : 'default';
-              const tone = resolveNodeDetailSurfaceColors(colors, currentMode, { kind: 'iconOnBg', state: st });
+              const tone = resolveNodeDetailSurfaceColors(pane, currentMode, { kind: 'iconOnBg', state: st });
               return <>
                 <Ionicons name={workspace && copiedHint === 'alias' ? 'checkmark' : 'copy-outline'} size={headerLabels ? 16 : 18} color={tone.fg} />
                 {headerLabels ? <Text style={{ fontSize: typeScale.body, color: tone.fg }}>
@@ -1336,7 +1356,7 @@ export default function NodeDetailScreen({
             onBlur={() => setFocusedHeaderKey(prev => (prev === 'copy-diag' ? null : prev))}
             style={({ pressed, hovered }: any) => {
               const st = pressed ? 'pressed' : hovered ? 'hovered' : 'default';
-              const tone = resolveNodeDetailSurfaceColors(colors, currentMode, { kind: 'iconOnBg', state: st });
+              const tone = resolveNodeDetailSurfaceColors(pane, currentMode, { kind: 'iconOnBg', state: st });
               return [
                 localStyles.iconHit44,
                 headerLabels && { width: 'auto', flexDirection: 'row', gap: 6, paddingHorizontal: spacing.md },
@@ -1348,7 +1368,7 @@ export default function NodeDetailScreen({
           >
             {({ pressed, hovered }: any) => {
               const st = pressed ? 'pressed' : hovered ? 'hovered' : 'default';
-              const tone = resolveNodeDetailSurfaceColors(colors, currentMode, { kind: 'iconOnBg', state: st });
+              const tone = resolveNodeDetailSurfaceColors(pane, currentMode, { kind: 'iconOnBg', state: st });
               return <>
                 <Ionicons name={workspace && copiedHint === 'diag' ? 'checkmark' : 'information-circle-outline'} size={headerLabels ? 16 : 18} color={tone.fg} />
                 {headerLabels ? <Text style={{ fontSize: typeScale.body, color: tone.fg }}>
@@ -1367,7 +1387,7 @@ export default function NodeDetailScreen({
               onBlur={() => setFocusedHeaderKey(prev => (prev === 'open-chat' ? null : prev))}
               style={({ pressed, hovered }: any) => {
                 const st = pressed ? 'pressed' : hovered ? 'hovered' : 'default';
-                const tone = resolveNodeDetailSurfaceColors(colors, currentMode, { kind: 'primary', state: st });
+                const tone = resolveNodeDetailSurfaceColors(pane, currentMode, { kind: 'primary', state: st });
                 return [
                   localStyles.openChatBtn,
                   webFocusReset,
@@ -1378,7 +1398,7 @@ export default function NodeDetailScreen({
             >
               {({ pressed, hovered }: any) => {
                 const st = pressed ? 'pressed' : hovered ? 'hovered' : 'default';
-                const tone = resolveNodeDetailSurfaceColors(colors, currentMode, { kind: 'primary', state: st });
+                const tone = resolveNodeDetailSurfaceColors(pane, currentMode, { kind: 'primary', state: st });
                 return (
                   <>
                     <Ionicons name="chatbubble-ellipses-outline" size={15} color={tone.fg} />
@@ -1409,14 +1429,14 @@ export default function NodeDetailScreen({
           onBlur={() => setFocusedHeaderKey(prev => (prev === 'section-picker' ? null : prev))}
           style={({ pressed, hovered }: any) => {
             const st = pressed ? 'pressed' : hovered ? 'hovered' : 'default';
-            const tone = resolveNodeDetailSurfaceColors(colors, currentMode, {
+            const tone = resolveNodeDetailSurfaceColors(pane, currentMode, {
               kind: currentSectionMeta.key === 'danger' ? 'dangerRow' : 'cardRow',
               state: st,
             });
             return [
               localStyles.pickerTrigger,
               webFocusReset,
-              { backgroundColor: tone.bg, borderColor: colors.border },
+              { backgroundColor: tone.bg, borderColor: pane.border },
               headerFocusStyle('section-picker', tone.focusRing),
             ];
           }}
@@ -1424,14 +1444,14 @@ export default function NodeDetailScreen({
           {({ pressed, hovered }: any) => {
             const st = pressed ? 'pressed' : hovered ? 'hovered' : 'default';
             const isDanger = currentSectionMeta.key === 'danger';
-            const tone = resolveNodeDetailSurfaceColors(colors, currentMode, {
+            const tone = resolveNodeDetailSurfaceColors(pane, currentMode, {
               kind: isDanger ? 'dangerRow' : 'cardRow',
               state: st,
             });
-            const subTone = resolveNodeDetailSurfaceColors(colors, currentMode, { kind: 'cardRow', state: st });
+            const subTone = resolveNodeDetailSurfaceColors(pane, currentMode, { kind: 'cardRow', state: st });
             const iconColor = isDanger
               ? tone.fg
-              : pickAccessibleColor(colors.textMuted, tone.bg, 3, tone.subFg);
+              : pickAccessibleColor(pane.textMuted, tone.bg, 3, tone.subFg);
             return (
               <>
                 <View style={localStyles.pickerLeft}>
@@ -1455,7 +1475,7 @@ export default function NodeDetailScreen({
       </View>
     ) : null
   ) : (
-    <View style={[localStyles.rail, { borderRightColor: colors.border }, workspace && { backgroundColor: colors.card, width: Math.max(184, ds(188)) }]} testID="node-section-nav">
+    <View style={[localStyles.rail, { borderRightColor: pane.border }, workspace && { backgroundColor: pane.card, width: Math.max(184, ds(188)) }]} testID="node-section-nav">
       <ScrollView showsHorizontalScrollIndicator={false} contentContainerStyle={localStyles.railList}>
         {sectionMeta.map(item => {
           const isActive = item.key === section;
@@ -1479,27 +1499,27 @@ export default function NodeDetailScreen({
               onBlur={() => setFocusedHeaderKey(prev => (prev === railFocusKey ? null : prev))}
               style={({ pressed, hovered }: any) => {
                 const st = pressed ? 'pressed' : hovered ? 'hovered' : 'default';
-                const tone = resolveNodeRailItemColors(colors, currentMode, { danger, active: isActive, state: st });
+                const tone = resolveNodeRailItemColors(pane, currentMode, { danger, active: isActive, state: st });
                 return [
                   localStyles.railItem,
                   workspace && (item.key === 'tasks' || item.key === 'permissions') && { marginTop: spacing.md },
                   touch && localStyles.railItemTouch,
                   webFocusReset,
                   (isActive || hovered || pressed) && { backgroundColor: tone.bg },
-                  workspace && isActive && !danger && !hovered && !pressed && { backgroundColor: colors.tonalBg },
+                  workspace && isActive && !danger && !hovered && !pressed && { backgroundColor: pane.tonalBg },
                   headerFocusStyle(railFocusKey, tone.focusRing),
                 ];
               }}
             >
               {({ pressed, hovered }: any) => {
                 const st = pressed ? 'pressed' : hovered ? 'hovered' : 'default';
-                const tone = resolveNodeRailItemColors(colors, currentMode, { danger, active: isActive, state: st });
+                const tone = resolveNodeRailItemColors(pane, currentMode, { danger, active: isActive, state: st });
                 return (
                   <>
-                    <Ionicons name={item.icon as any} size={workspace ? 17 : 16} color={workspace && isActive && !danger ? colors.accent : tone.iconFg} />
+                    <Ionicons name={item.icon as any} size={workspace ? 17 : 16} color={workspace && isActive && !danger ? pane.accent : tone.iconFg} />
                     <Text
                       testID={`node-section-rail-${item.key}-label`}
-                      style={{ color: workspace && isActive && !danger ? colors.accent : tone.fg, fontSize: typeScale.body, fontWeight: isActive ? weight.strong : weight.regular }}
+                      style={{ color: workspace && isActive && !danger ? pane.accent : tone.fg, fontSize: typeScale.body, fontWeight: isActive ? weight.strong : weight.regular }}
                       numberOfLines={1}
                     >
                       {item.label}
@@ -2086,8 +2106,8 @@ export default function NodeDetailScreen({
     );
     if (section === 'permissions' && node) return (
       <View>
-        <SectionTitle title="权限" />
-        <NodePermissionSection cfg={effectiveCfg} node={node} compact={compact}
+        {!compact ? <SectionTitle title={t('nodePerm.title')} /> : null}
+        <NodePermissionSection cfg={effectiveCfg} node={node} compact={compact} onReveal={revealPermission}
           onChanged={mode => setNode(prev => prev ? { ...prev, permission_mode: mode } : prev)}
           onOwnerChanged={ownerUserId => setNode(prev => prev ? { ...prev, owner_user_id: ownerUserId } : prev)} />
       </View>
@@ -2151,7 +2171,7 @@ export default function NodeDetailScreen({
     // 日志区自己的 ScrollView 永远不滚、打开时也停不到最新一行。
     <View style={{ flexGrow: 1, width: '100%', maxWidth: nodePageColumnMaxWidth(section, filesTree),
       alignSelf: compact || section === 'files' || section === 'logs' ? 'flex-start' : 'center',
-      ...(section === 'logs' ? { flexBasis: 0, minHeight: 0 } : null) }} testID="node-page-content">
+      ...(section === 'logs' ? { flexBasis: 0, minHeight: 0 } : null) }} testID="node-page-content" ref={pageColumn}>
       {content}
     </View>
   );
@@ -2159,7 +2179,8 @@ export default function NodeDetailScreen({
     // 规则分区在原生端打字时:键盘把页面底部顶上来(Android edge-to-edge 下 adjustResize 不生效,同 ChatScreen 的做法),
     // 编辑框底边和光标所在行不被键盘盖住;别的分区不启用,行为不变。
     <KeyboardAvoidingView
-      style={[styles.root, Platform.OS !== 'web' && section === 'rules' ? iosKeyboard.style : null]}
+      style={[styles.root, section === 'permissions' && { backgroundColor: pane.bg },
+        Platform.OS !== 'web' && section === 'rules' ? iosKeyboard.style : null]}
       // Android: 只在键盘真弹着时启用 —— RN 的 KAV 收起键盘时不归零 padding,会留一条键盘高的空白(见 keyboard-visibility.ts)。
       enabled={keyboardAvoidEnabled(Platform.OS, keyboardVisible, Platform.OS !== 'web' && section === 'rules')}
       behavior={iosKeyboard.handled ? undefined : 'padding'}
@@ -2170,14 +2191,14 @@ export default function NodeDetailScreen({
         <View testID="screen-header" accessibilityLabel={readOnly ? '节点信息' : '节点详情'}>{headerCard}</View>
       ) : <>{header}{chrome.headerCard ? headerCard : null}</>}
       <View style={{ flex: 1, flexDirection: compact ? 'column' : 'row', minHeight: 0,
-        backgroundColor: workspace ? colors.bg : undefined }}>
+        backgroundColor: workspace ? pane.bg : undefined }}>
         {nav}
         {/* 内容列随窗口变宽、到 NODE_PAGE_CONTENT_MAX_WIDTH 封顶并居中(Vincent 09-24「空了」:
             原来 maxWidth 880 贴左,2000px 宽窗右边空一大片)。
             规则文件分区整页不滚(nodePageScrolls):工具条钉在上面,阅读区 / 编辑框自己滚 ——
             包在 ScrollView 里时手机上一滑就把「阅读/编辑」「保存」滚出屏幕(2026-09-26 小米折叠屏)。 */}
         {pageScrolls ? (
-          <ScrollView style={{ flex: 1 }} onLayout={e => setPaneWidth(e.nativeEvent.layout.width)}
+          <ScrollView ref={pageScroll} style={{ flex: 1 }} onLayout={e => setPaneWidth(e.nativeEvent.layout.width)}
             contentContainerStyle={compact
               ? { flexGrow: 1, paddingHorizontal: 16, paddingTop: 12, paddingBottom: spacing.xl * 2 }
               : { flexGrow: 1, padding: contentPadding, paddingBottom: spacing.xl * 2 }}>
@@ -2346,6 +2367,7 @@ export default function NodeDetailScreen({
       <NodeSectionPickerSheet
         open={compact && sectionSheetOpen}
         visibleSections={visibleSections}
+        sectionLabel={sectionLabel}
         activeSection={section}
         onSelect={next => {
           setSectionSheetOpen(false);

@@ -11,7 +11,7 @@
 // 名单里的节点从网络的节点列表里勾,手填只是补充。报表只有网络 owner / admin 读得到(别人 403 ⇒ 不显示那一行)。
 //
 // 样式约定同 NodeModelSection:colors 用 live binding、不解构;卡片 colors.card / radius.surface / spacing.lg。
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 import { Text, TextInput } from './ui-text';
 
@@ -53,18 +53,21 @@ import {
 } from './node-permission-model';
 import { useTranslation } from './i18n-react';
 import './i18n-node-permissions';
-import { colors, radius, spacing, type as typeScale, weight } from './theme';
+import { nodePermissionColors } from './node-permission-colors';
+import { radius, spacing, type as typeScale, weight } from './theme';
 
 type ListKind = 'peer' | 'inbox' | 'tool';
 type ListStatus = { error?: string; note?: string };
 
-export default function NodePermissionSection({ cfg, node, compact, onChanged, onOwnerChanged }: {
+export default function NodePermissionSection({ cfg, node, compact, onChanged, onOwnerChanged, onReveal }: {
   cfg: HubConfig;
   node: HubNode;
   compact: boolean;
   onChanged?: (mode: NodePermissionMode) => void;
   onOwnerChanged?: (ownerUserId: string | null) => void;
+  onReveal: (target: View, block: 'nearest' | 'start') => void;
 }) {
+  const colors = nodePermissionColors();
   const { t } = useTranslation();
   const [mode, setMode] = useState<NodePermissionMode>(normalizeMode(node.permission_mode));
   const [busy, setBusy] = useState(false);
@@ -213,39 +216,63 @@ export default function NodePermissionSection({ cfg, node, compact, onChanged, o
   const label = (e: string) => entryLabel(e, choices, humans, depts);
   const showInbox = inboxSupported === true;
   const modePicker = useRef<View>(null);
+  const inboxCard = useRef<View>(null);
+  const jumpToInbox = useRef(false);
+  const revealPrompt = useCallback((target: View | null) => {
+    if (target) onReveal(target, 'nearest');
+  }, [onReveal]);
+  const editInbox = () => {
+    if (inboxCard.current) { onReveal(inboxCard.current, 'start'); return; }
+    jumpToInbox.current = true;
+    setAdvancedOpen(true);
+  };
   // The advanced toggle can sit on the last visible line. Reveal the newly
   // opened desktop options and their summary without moving keyboard focus.
   useEffect(() => {
-    if (!advancedOpen || !showInbox || layout !== 'segmented') return;
+    if (!advancedOpen || !showInbox) return;
+    if (jumpToInbox.current && inboxCard.current) {
+      jumpToInbox.current = false;
+      onReveal(inboxCard.current, 'start');
+      return;
+    }
+    if (layout !== 'segmented') return;
     const el = modePicker.current;
     if (typeof HTMLElement !== 'undefined' && el instanceof HTMLElement) {
       el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
-  }, [advancedOpen, layout, showInbox]);
+  }, [advancedOpen, layout, showInbox, onReveal]);
   const strict = isStrict(inbox);
+  const strictDisabled = busy || !senderEntries(inbox).length;
   const nodeWithOwner = ownerUserId === (node.owner_user_id ?? null) ? node : { ...node, owner_user_id: ownerUserId };
   const card = { backgroundColor: colors.card, borderRadius: radius.surface, padding: spacing.lg, gap: spacing.md } as const;
 
+  // 窄屏先完整展示角色和收件范围，负责人紧跟两组选择。宽屏和旧 Hub 保持负责人在上方。
+  const ownerBelow = compact && showInbox;
+  const ownerCard = (
+    <NodeOwnerPickerCard
+      key="owner"
+      cfg={cfg}
+      nodeId={node.node_id}
+      ownerUserId={ownerUserId}
+      humans={humans}
+      members={members}
+      membersLoading={membersLoading}
+      membersFailed={membersFailed}
+      onRetryMembers={() => setMembersRetryTick(v => v + 1)}
+      canEdit={canEditOwner}
+      compact={compact}
+      onOwnerChanged={nextOwner => {
+        setOwnerUserId(nextOwner);
+        onOwnerChanged?.(nextOwner);
+      }}
+    />
+  );
+
   return (
-    <View style={{ paddingTop: spacing.xl, gap: spacing.md }} testID="node-perm-section">
+    <View style={{ gap: spacing.md }} testID="node-perm-section">
       <Text style={{ color: colors.textMuted, fontSize: typeScale.small, lineHeight: 18 }}>{t('nodePerm.intro')}</Text>
 
-      <NodeOwnerPickerCard
-        cfg={cfg}
-        nodeId={node.node_id}
-        ownerUserId={ownerUserId}
-        humans={humans}
-        members={members}
-        membersLoading={membersLoading}
-        membersFailed={membersFailed}
-        onRetryMembers={() => setMembersRetryTick(v => v + 1)}
-        canEdit={canEditOwner}
-        compact={compact}
-        onOwnerChanged={nextOwner => {
-          setOwnerUserId(nextOwner);
-          onOwnerChanged?.(nextOwner);
-        }}
-      />
+      {ownerBelow ? null : ownerCard}
 
       {/* 一行摘要:模式 + 名单,不用展开就知道当前限制到什么程度。 */}
       {/* 有「两个问题」时它已经说清了现状,概要行只在旧 Hub(没有收件名单)上出现。 */}
@@ -257,10 +284,13 @@ export default function NodePermissionSection({ cfg, node, compact, onChanged, o
 
       {showInbox ? (
         <NodePermissionSimple cfg={cfg} node={nodeWithOwner} mode={mode} inbox={inbox} humans={humans} depts={depts} grantsSupported={grantsSupported} grantsRefreshKey={simpleGrantsVersion}
+          onEditInbox={editInbox} editingList={busy} revealPrompt={revealPrompt}
           onModeSaved={m => { setMode(m); onChanged?.(m); }}
           onInboxSaved={list => setInbox(list)}
           onGrantsSaved={() => { setGrantsVersion(v => v + 1); setLifecycleGrantsVersion(v => v + 1); }} />
       ) : null}
+
+      {ownerBelow ? ownerCard : null}
 
       {/* #5975 代理管理子节点（两个独立开关 + 删除高风险确认）+ 下方只读操作审计；旧 Hub 无能力位或 404 时自动隐藏。 */}
       {grantsSupported && lifecycleGrantsSupported ? (
@@ -271,6 +301,7 @@ export default function NodePermissionSection({ cfg, node, compact, onChanged, o
           nodes={choices}
           healthSupported={lifecycleGrantsSupported}
           refreshKey={lifecycleGrantsVersion}
+          revealPrompt={revealPrompt}
           onSaved={() => { setSimpleGrantsVersion(v => v + 1); setGrantsVersion(v => v + 1); }}
         />
       ) : null}
@@ -279,9 +310,13 @@ export default function NodePermissionSection({ cfg, node, compact, onChanged, o
       ) : null}
       {showInbox ? (
         <Pressable accessibilityRole="button" accessibilityState={{ expanded: advancedOpen }} testID="node-perm-advanced-toggle" onPress={() => setAdvancedOpen(v => !v)}
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: spacing.xs, alignSelf: 'flex-start' }}>
-          <Ionicons name={advancedOpen ? 'chevron-down' : 'chevron-forward'} size={14} color={colors.textMuted} />
-          <Text style={{ color: colors.textSecondary, fontSize: typeScale.small }}>{t('nodePerm.simple.advanced')}</Text>
+          style={({ pressed }) => [card, { flexDirection: 'row', alignItems: 'center', minHeight: 48 }, pressed && { backgroundColor: colors.rowHover }]}>
+          <Ionicons name="options-outline" size={19} color={colors.textSecondary} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ color: colors.text, fontSize: typeScale.body, fontWeight: weight.strong }}>{t('nodePerm.simple.advanced')}</Text>
+            <Text style={{ color: colors.textSecondary, fontSize: typeScale.small, lineHeight: 18 }}>{t('nodePerm.simple.advancedHint')}</Text>
+          </View>
+          <Ionicons name={advancedOpen ? 'chevron-up' : 'chevron-down'} size={17} color={colors.textMuted} />
         </Pressable>
       ) : null}
       {!showInbox || advancedOpen ? <>
@@ -376,7 +411,7 @@ export default function NodePermissionSection({ cfg, node, compact, onChanged, o
 
       {/* ── 收 ── 旧 Hub 没有收件白名单 ⇒ 整张卡不出现(不画一个存不进去的表单)。 */}
       {showInbox ? (
-        <View style={card} testID="node-perm-receive">
+        <View style={card} testID="node-perm-receive" ref={inboxCard} accessibilityLabel={t('nodePerm.inbox.title')} tabIndex={-1} collapsable={false}>
           <CardHeader icon="arrow-down-circle-outline" title={t('nodePerm.receive.title')} hint={t('nodePerm.receive.hint')} />
           <AllowlistEditor kind="inbox" title={t('nodePerm.inbox.title')} hint={t('nodePerm.inbox.hint')} placeholder={t('nodePerm.inbox.placeholder')}
             list={inbox} label={label} busy={busy} status={status.inbox} onSave={next => saveList('inbox', next)}
@@ -420,12 +455,12 @@ export default function NodePermissionSection({ cfg, node, compact, onChanged, o
                 <Text style={{ color: colors.textMuted, fontSize: typeScale.small, lineHeight: 18 }} testID="node-inbox-allowlist-bypass">
                   {strict ? t('nodePerm.inbox.strictOn') : t('nodePerm.inbox.bypass')}
                 </Text>
-                <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: strict, disabled: busy || !senderEntries(inbox).length }} aria-checked={strict}
-                  testID="node-inbox-allowlist-strict" disabled={busy || !senderEntries(inbox).length}
+                <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: strict, disabled: strictDisabled }} aria-checked={strict}
+                  testID="node-inbox-allowlist-strict" disabled={strictDisabled}
                   onPress={() => void saveList('inbox', setStrict(inbox, !strict))}
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: compact ? 44 : 28, opacity: senderEntries(inbox).length ? 1 : 0.5 }}>
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: compact ? 44 : 28 }}>
                   <Ionicons name={strict ? 'checkbox' : 'square-outline'} size={18} color={strict ? colors.accent : colors.textMuted} />
-                  <Text style={{ flex: 1, color: colors.text, fontSize: typeScale.small }}>{t('nodePerm.inbox.strict')}</Text>
+                  <Text style={{ flex: 1, color: strictDisabled ? colors.textMuted : colors.text, fontSize: typeScale.small }}>{t('nodePerm.inbox.strict')}</Text>
                 </Pressable>
                 {!senderEntries(inbox).length ? <Text style={{ color: colors.textMuted, fontSize: typeScale.small }}>{t('nodePerm.inbox.strictNeedsList')}</Text> : null}
               </View>
@@ -515,13 +550,15 @@ export default function NodePermissionSection({ cfg, node, compact, onChanged, o
 }
 
 function Divider() {
+  const colors = nodePermissionColors();
   return <View style={{ height: 1, backgroundColor: colors.border }} />;
 }
 
 function CardHeader({ icon, title, hint }: { icon: 'arrow-up-circle-outline' | 'arrow-down-circle-outline'; title: string; hint: string }) {
+  const colors = nodePermissionColors();
   return (
     <View style={{ flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-start' }}>
-      <Ionicons name={icon} size={20} color={colors.accent} />
+      <Ionicons name={icon} size={20} color={colors.textSecondary} />
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <Text style={{ color: colors.text, fontSize: typeScale.body, fontWeight: weight.strong }}>{title}</Text>
         <Text style={{ color: colors.textSecondary, fontSize: typeScale.small, lineHeight: 18 }}>{hint}</Text>
@@ -531,24 +568,26 @@ function CardHeader({ icon, title, hint }: { icon: 'arrow-up-circle-outline' | '
 }
 
 function PickChip({ testID, text, on, busy, onPress }: { testID: string; text: string; on: boolean; busy: boolean; onPress: () => void }) {
+  const colors = nodePermissionColors();
   return (
     <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: on, disabled: busy }} aria-checked={on} disabled={busy} testID={testID} onPress={onPress}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill, borderWidth: 1, borderColor: on ? colors.accent : colors.border }}>
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, maxWidth: '100%', paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.control, borderWidth: 1, borderColor: on ? colors.accent : colors.border, backgroundColor: on ? colors.tonalBg : 'transparent' }}>
       <Ionicons name={on ? 'checkmark' : 'add'} size={12} color={on ? colors.accent : colors.textMuted} />
-      <Text style={{ color: colors.text, fontSize: typeScale.small }}>{text}</Text>
+      <Text style={{ color: colors.text, fontSize: typeScale.small, flexShrink: 1, minWidth: 0 }}>{text}</Text>
     </Pressable>
   );
 }
 
 /** 从网络的节点列表里勾选(展开 / 收起)。 */
 function NodePicks({ testPrefix, choices, list, busy, onToggle }: { testPrefix: string; choices: readonly NodeChoice[]; list: string[] | null; busy: boolean; onToggle: (c: NodeChoice) => void }) {
+  const colors = nodePermissionColors();
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return (
     <View style={{ gap: 6 }}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} testID={`${testPrefix}-toggle`}
-        onPress={() => setOpen(v => !v)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' }}>
-        <Text style={{ color: colors.accent, fontSize: typeScale.small }}>{open ? t('nodePerm.list.pickClose') : t('nodePerm.list.pickOpen')}</Text>
+        onPress={() => setOpen(v => !v)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', minHeight: 44, maxWidth: '100%' }}>
+        <Text style={{ minWidth: 0, flexShrink: 1, color: colors.accent, fontSize: typeScale.small }}>{open ? t('nodePerm.list.pickClose') : t('nodePerm.list.pickOpen')}</Text>
         <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={13} color={colors.accent} />
       </Pressable>
       {open ? (
@@ -579,9 +618,11 @@ function AllowlistEditor({ kind, title, hint, placeholder, list, label, busy, st
   agentPicks?: ReactNode;
   isGroupedEntry?: (entry: string) => boolean;
 }) {
+  const colors = nodePermissionColors();
   const { t } = useTranslation();
   const [draft, setDraft] = useState('');
   const blocked = blockDraft?.(draft) ?? '';
+  const addDisabled = busy || !!blocked || !parseAllowlistInput(draft);
   const entries = senderEntries(list);
   const id = `node-${kind}-allowlist`;
   const add = async () => { if (await onSave(mergeDraft(list, draft))) setDraft(''); };
@@ -601,8 +642,8 @@ function AllowlistEditor({ kind, title, hint, placeholder, list, label, busy, st
             {entries.map(e => (
               <Pressable key={e} accessibilityRole="button" accessibilityLabel={t('nodePerm.list.remove', { item: label(e) })} disabled={busy}
                 testID={`${id}-remove-${e}`} onPress={() => void onSave(withoutItem(list ?? [], e))}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: colors.subtleFill }}>
-                <Text style={{ color: colors.text, fontSize: typeScale.small }}>{label(e)}</Text>
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, maxWidth: '100%', paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.control, backgroundColor: colors.subtleFill }}>
+                <Text style={{ color: colors.text, fontSize: typeScale.small, flexShrink: 1, minWidth: 0 }}>{label(e)}</Text>
                 <Ionicons name="close" size={12} color={colors.textMuted} />
               </Pressable>
             ))}
@@ -617,8 +658,8 @@ function AllowlistEditor({ kind, title, hint, placeholder, list, label, busy, st
             {entries.filter(e => !isGroupedEntry(e)).map(e => (
               <Pressable key={e} accessibilityRole="button" accessibilityLabel={t('nodePerm.list.remove', { item: label(e) })} disabled={busy}
                 testID={`${id}-remove-${e}`} onPress={() => void onSave(withoutItem(list ?? [], e))}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.accent }}>
-                <Text style={{ color: colors.text, fontSize: typeScale.small }}>{label(e)}</Text>
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, maxWidth: '100%', paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.control, borderWidth: 1, borderColor: colors.accent }}>
+                <Text style={{ color: colors.text, fontSize: typeScale.small, flexShrink: 1, minWidth: 0 }}>{label(e)}</Text>
                 <Ionicons name="close" size={12} color={colors.textMuted} />
               </Pressable>
             ))}
@@ -629,18 +670,18 @@ function AllowlistEditor({ kind, title, hint, placeholder, list, label, busy, st
       ) : null}
       <TextInput value={draft} onChangeText={setDraft} placeholder={placeholder}
         placeholderTextColor={colors.textMuted} autoCapitalize="none" testID={`${id}-input`} onSubmitEditing={() => { if (!blocked && parseAllowlistInput(draft)) void add(); }}
-        style={{ color: colors.text, fontSize: typeScale.small, borderWidth: 1, borderColor: colors.border, borderRadius: radius.control, paddingHorizontal: spacing.sm, paddingVertical: 6 }} />
+        style={{ minHeight: 44, color: colors.text, fontSize: typeScale.small, borderWidth: 1, borderColor: colors.border, borderRadius: radius.control, paddingHorizontal: spacing.sm, paddingVertical: 6 }} />
       {blocked ? <Text style={{ color: colors.failed, fontSize: typeScale.small }} testID={`${id}-always-error`}>{blocked}</Text> : null}
-      <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-        <Pressable accessibilityRole="button" testID={`${id}-save`} disabled={busy || !!blocked || !parseAllowlistInput(draft)}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
+        <Pressable accessibilityRole="button" testID={`${id}-save`} disabled={addDisabled}
           onPress={() => void add()}
-          style={{ minHeight: 36, justifyContent: 'center', paddingHorizontal: spacing.md, borderRadius: radius.control, backgroundColor: colors.accent, opacity: blocked || !parseAllowlistInput(draft) ? 0.5 : 1 }}>
-          <Text style={{ color: colors.onAccent, fontSize: typeScale.small, fontWeight: weight.strong }}>{t('nodePerm.list.add')}</Text>
+          style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.md, borderRadius: radius.control, backgroundColor: addDisabled ? colors.subtleFill : colors.accent }}>
+          <Text style={{ color: addDisabled ? colors.textMuted : colors.onAccent, fontSize: typeScale.small, fontWeight: weight.strong }}>{t('nodePerm.list.add')}</Text>
         </Pressable>
         {list?.length ? (
           <Pressable accessibilityRole="button" testID={`${id}-clear`} disabled={busy}
             onPress={() => { setDraft(''); void onSave(null); }}
-            style={{ minHeight: 36, justifyContent: 'center', paddingHorizontal: spacing.md }}>
+            style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.md }}>
             <Text style={{ color: colors.accent, fontSize: typeScale.small }}>{t('nodePerm.list.clear')}</Text>
           </Pressable>
         ) : null}
