@@ -191,7 +191,7 @@ for (const layout of ['desktop', 'phone']) {
       const acc = page.locator('[data-testid="settings-row-account"]').first();
       if (await acc.isVisible().catch(() => false)) { await acc.click(); await page.waitForTimeout(300); }
     }
-    const swSel = phone ? '[data-testid="settings-switch-account-block"]' : '[data-testid="settings-switch-account-row"]';
+    const swSel = phone ? '[data-testid="settings-switch-account-block"]' : '[data-testid="desktop-rail-account"]';
     const hasSwitch = await visible(swSel);
     ck(`${tag}: 找到「切换账号」`, hasSwitch);
     if (hasSwitch) {
