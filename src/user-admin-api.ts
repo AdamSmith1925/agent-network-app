@@ -186,3 +186,119 @@ export const fetchTaskGrants = (cfg: HubConfig, networkId: string, userId: strin
 
 export const saveTaskGrants = (cfg: HubConfig, networkId: string, userId: string, body: { task_access: 'all' | 'scoped'; project_grants: Array<{ project_id: string; can_edit: boolean }> }) =>
   call<TaskGrantsResponse>(cfg.serverUrl, cfg.token, `/api/networks/${net(networkId)}/members/${net(userId)}/task-grants`, { method: 'PUT', body });
+
+// —— #63 (Hub #4768) 管理员认证配置（注册策略 + GitHub/飞书 OAuth）与全站账号治理 ——
+export type RegistrationMode = 'open' | 'approval' | 'closed';
+export type AdminUserStatus = 'active' | 'pending' | 'disabled';
+export type FeishuDomain = 'feishu' | 'lark';
+
+export type AdminAuthSettings = {
+  ok?: true;
+  registration_mode: RegistrationMode;
+  github: { enabled: boolean; client_id: string; callback_url: string; has_client_secret: boolean };
+  feishu: { enabled: boolean; app_id: string; callback_url: string; domain: FeishuDomain; has_app_secret: boolean };
+};
+
+export type AdminAuthSettingsDraft = {
+  registration_mode: RegistrationMode;
+  github: { enabled: boolean; client_id: string; client_secret: string; clear_secret: boolean; callback_url: string };
+  feishu: { enabled: boolean; app_id: string; app_secret: string; clear_secret: boolean; callback_url: string; domain: FeishuDomain };
+};
+
+export type AdminAuthSettingsPatch = {
+  registration_mode: RegistrationMode;
+  github: { enabled: boolean; client_id: string; callback_url: string; client_secret?: string; clear_secret?: true };
+  feishu: { enabled: boolean; app_id: string; callback_url: string; domain: FeishuDomain; app_secret?: string; clear_secret?: true };
+};
+
+export type AdminUserRecord = {
+  user_id: string;
+  username: string;
+  display_name?: string | null;
+  role: string;
+  status?: AdminUserStatus;
+  identities?: Array<{ provider: string }>;
+  active_sessions?: number;
+};
+
+/** 构造 PUT /api/admin/auth-settings 载荷：留空不传 secret 保留原密文；clear_secret 与 secret 严格互斥。 */
+export function buildAdminAuthSettingsPatch(d: AdminAuthSettingsDraft): AdminAuthSettingsPatch {
+  const ghSecret = d.github.clear_secret ? '' : d.github.client_secret.trim();
+  const fsSecret = d.feishu.clear_secret ? '' : d.feishu.app_secret.trim();
+  return {
+    registration_mode: d.registration_mode,
+    github: {
+      enabled: d.github.enabled,
+      client_id: d.github.client_id.trim(),
+      callback_url: d.github.callback_url.trim(),
+      ...(d.github.clear_secret ? { clear_secret: true as const } : ghSecret ? { client_secret: d.github.client_secret } : {}),
+    },
+    feishu: {
+      enabled: d.feishu.enabled,
+      app_id: d.feishu.app_id.trim(),
+      callback_url: d.feishu.callback_url.trim(),
+      domain: d.feishu.domain === 'lark' ? 'lark' : 'feishu',
+      ...(d.feishu.clear_secret ? { clear_secret: true as const } : fsSecret ? { app_secret: d.feishu.app_secret } : {}),
+    },
+  };
+}
+
+export function normalizeAdminUserStatus(status?: string | null): AdminUserStatus {
+  return status === 'pending' || status === 'disabled' ? status : 'active';
+}
+
+export function filterAdminUsers(users: readonly AdminUserRecord[], status: 'all' | AdminUserStatus, query: string): AdminUserRecord[] {
+  const q = query.trim().toLowerCase();
+  return users.filter(u => {
+    if (status !== 'all' && normalizeAdminUserStatus(u.status) !== status) return false;
+    if (!q) return true;
+    return u.username.toLowerCase().includes(q) || (u.display_name ?? '').toLowerCase().includes(q);
+  });
+}
+
+export function canDisableAdminUser(user: Pick<AdminUserRecord, 'user_id'>, myUserId?: string | null): boolean {
+  return !myUserId || user.user_id !== myUserId;
+}
+
+export type AdminAuthErrorCode =
+  | 'unsupported' | 'vault_unavailable' | 'last_active_admin' | 'cannot_disable_self'
+  | 'invalid_password' | 'invalid_github' | 'invalid_feishu' | 'forbidden' | 'error';
+
+export function classifyAdminAuthError(err: unknown): AdminAuthErrorCode {
+  if (err instanceof HubRequestError) {
+    const code = err.message.trim();
+    if (code === 'vault_unavailable' || err.status === 503) return 'vault_unavailable';
+    if (code === 'last_active_admin') return 'last_active_admin';
+    if (code === 'cannot_disable_self') return 'cannot_disable_self';
+    if (code === 'invalid_password') return 'invalid_password';
+    if (code === 'invalid_github') return 'invalid_github';
+    if (code === 'invalid_feishu') return 'invalid_feishu';
+    if ((err.status === 404 || err.status === 405) && code !== 'user_not_found') return 'unsupported';
+    if (err.status === 403 || code === 'admin_required') return 'forbidden';
+  }
+  return 'error';
+}
+
+export const fetchAdminAuthSettings = (cfg: HubConfig): Promise<AdminAuthSettings | null> =>
+  call<AdminAuthSettings>(cfg.serverUrl, cfg.token, '/api/admin/auth-settings')
+    .catch(e => { if (e instanceof HubRequestError && (e.status === 404 || e.status === 405)) return null; throw e; });
+
+export const saveAdminAuthSettings = (cfg: HubConfig, patch: AdminAuthSettingsPatch) =>
+  call<AdminAuthSettings>(cfg.serverUrl, cfg.token, '/api/admin/auth-settings', { method: 'PUT', body: patch });
+
+export const fetchAdminUsers = (cfg: HubConfig): Promise<AdminUserRecord[] | null> =>
+  call<{ users?: AdminUserRecord[] }>(cfg.serverUrl, cfg.token, '/api/admin/users')
+    .then(d => d.users ?? [])
+    .catch(e => { if (e instanceof HubRequestError && (e.status === 404 || e.status === 405)) return null; throw e; });
+
+export const updateAdminUserStatus = (cfg: HubConfig, userId: string, status: 'active' | 'disabled') =>
+  call<{ ok: true; status: 'active' | 'disabled'; revoked?: number }>(
+    cfg.serverUrl, cfg.token, `/api/admin/users/${net(userId)}/status`, { method: 'POST', body: { status } });
+
+export const resetAdminUserPassword = (cfg: HubConfig, userId: string, newPassword: string) =>
+  call<{ ok: true; revoked: number }>(
+    cfg.serverUrl, cfg.token, `/api/admin/users/${net(userId)}/reset-password`, { method: 'POST', body: { new_password: newPassword } });
+
+export const revokeAdminUserSessions = (cfg: HubConfig, userId: string) =>
+  call<{ ok: true; revoked: number }>(
+    cfg.serverUrl, cfg.token, `/api/admin/users/${net(userId)}/revoke-sessions`, { method: 'POST', body: {} });
