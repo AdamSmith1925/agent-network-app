@@ -649,6 +649,10 @@ jobs:
           releaseBody: |-
             ANet 桌面版有 macOS（Apple Silicon）与 Windows（x64）安装包；Ubuntu 24.04 在提供安装包的版本里才会出现。
 
+            What's new in 0.2.848:
+            - **跨 Hub 联邦入口层级提升（#2651）**：将「跨 Hub 联邦」从二级「设置 → 服务器」移出，提升至外层「设置 → 功能」（排在「文件中转」下方）与桌面设置搜索/账号页，仅对具备管理权限的管理员显示；桌面端服务器侧栏仍保留一键直达入口。
+            - **Cross-Hub Federation top-level Settings entry (#2651)**: Promoted Cross-Hub Federation out of the nested Settings → Server subpage into top-level Settings → Features (right below File Relay) and desktop Settings search/Account for admins, while keeping the one-click Server sidebar entry on desktop.
+
             What's new in 0.2.847:
             - **节点详情权限（#7039 / #2583）**：桌面端用双栏展示权限，手机端重新安排首屏内容，并提高浅色和深色模式下的文字对比度。
             - **Node permissions (#7039 / #2583)**: Node details now show permissions in two columns on desktop. On phones, the first screen has been reorganized. Text has higher contrast in both light and dark themes.
@@ -1710,13 +1714,6 @@ jobs:
             - 修复：独立弹出聊天窗不再丢失「本机」，可直接连本机 IPC 实时看到思考与工具输出。
             - 修复：同一台主机上的 http / https 两种来源都能识别为本机（此前会被误判成远程节点）。
             - 改进：本机节点日志读取与弹窗内的会话同步更稳（存储代际加固、聊天同步相互隔离）。
-
-            What's new in 0.2.659:
-            - 修复：聊天里的裸文件引用不再显示成「文件 xxxx…」，自动补齐原文件名、类型/扩展名与大小；图片直接显示缩略图与「下载原图」。
-            - 修复：计划运行结果里的附件也走同一套元数据解析，不再退化成无后缀文件名。
-            - 改进：文件元数据只向当前 Hub 同源地址请求；外站链接零请求、零 token；切账号 / 切网络 / 登出清空缓存。旧 Hub 走同源 HEAD 兜底，不下载文件本体。
-            - 重新设计：手机端 Daemon / 宿主机设置页改为 Inset Grouped 圆角卡片分组，统一行高、分割线与主副文层级；顶栏改为返回 + 单行标题，消除截断与重复“设置”。桌面 split 布局保持不变。
-            - 修复：过程面板的停止按钮与输入栏停止共用同一条远程打断通道。
           releaseDraft: true
           prerelease: false
           updaterJsonPreferNsis: true
