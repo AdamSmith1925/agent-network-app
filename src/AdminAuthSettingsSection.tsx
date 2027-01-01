@@ -209,7 +209,7 @@ export function AdminAuthSettingsSection({ cfg, me, visible, onAvailable }: {
               {domains.map(dom => {
                 const on = draft.feishu.domain === dom;
                 return (
-                  <Pressable key={dom} accessibilityRole="radio" accessibilityState={{ selected: on, checked: on }}
+                  <Pressable key={dom} accessibilityRole="radio" accessibilityState={{ selected: on, checked: on }} aria-checked={on}
                     onPress={() => setDraft({ ...draft, feishu: { ...draft.feishu, domain: dom } })}
                     style={[styles.chip, on && styles.chipOn]} testID={`admin-auth-feishu-domain-${dom}`}>
                     <Text style={[styles.chipText, on && styles.chipTextOn]}>{tr(`users.auth.domain.${dom}`)}</Text>
