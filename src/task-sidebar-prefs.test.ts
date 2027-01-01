@@ -41,3 +41,28 @@ install({ get: () => null, set: () => { throw new Error('denied'); } });
 let threw = false;
 try { writeTagsCollapsed(true); } catch { threw = true; }
 check('写入抛错不冒泡（只是偏好）', threw === false);
+
+const { taskSidebarMax, clampTaskSidebar, readTaskSidebarWidth, writeTaskSidebarWidth } = await import('./task-sidebar-prefs');
+check('desktop reserves board space at the minimum window size', taskSidebarMax(860 - 64) === 236);
+check('wide windows cap sidebar width', taskSidebarMax(1440 - 64) === 420);
+check('dragging past the rail leaves filters usable', clampTaskSidebar(-200, 420) === 144);
+check('dragging right respects the current window', clampTaskSidebar(380, 236) === 236);
+check('pointer positions round to pixels', clampTaskSidebar(180.7, 420) === 181);
+check('denied storage is optional', readTaskSidebarWidth() === null);
+writeTaskSidebarWidth(200);
+const values: Store = new Map();
+(globalThis as any).localStorage = {
+  getItem: (k: string) => values.get(k) ?? null,
+  setItem: (k: string, v: string) => values.set(k, v),
+  removeItem: (k: string) => values.delete(k),
+};
+check('missing width uses the density default', readTaskSidebarWidth() === null);
+writeTagsCollapsed(false);
+writeTaskSidebarWidth(360);
+check('window clamp leaves the saved width intact', clampTaskSidebar(readTaskSidebarWidth()!, 236) === 236 && readTaskSidebarWidth() === 360);
+writeTaskSidebarWidth(null);
+check('reset only clears width', readTaskSidebarWidth() === null && !readTagsCollapsed());
+for (const value of ['NaN', '128', '999', '333.9']) {
+  install({ get: () => value });
+  check('ignore invalid stored width ' + value, readTaskSidebarWidth() === null);
+}

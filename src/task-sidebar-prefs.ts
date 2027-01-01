@@ -31,3 +31,33 @@ export function writeCollapsedColumns(ids: Iterable<string>): void {
     (globalThis as { localStorage?: Storage }).localStorage?.setItem(COLS_KEY, JSON.stringify([...ids]));
   } catch { /* 只是偏好 */ }
 }
+
+// Desktop task filters only. A smaller window clamps the displayed width,
+// without overwriting the preference for the next large window.
+const WIDTH_KEY = 'anet.taskSidebar.width';
+export const MIN_TASK_SIDEBAR = 144;
+const MAX_TASK_SIDEBAR = 420;
+
+export function taskSidebarMax(available: number): number {
+  // Leave the board at least 560 px, even at the desktop breakpoint (860 px).
+  return Math.max(MIN_TASK_SIDEBAR, Math.min(MAX_TASK_SIDEBAR, Math.floor(available) - 560));
+}
+
+export function clampTaskSidebar(width: number, max: number): number {
+  return Math.min(max, Math.max(MIN_TASK_SIDEBAR, Math.round(width)));
+}
+
+export function readTaskSidebarWidth(): number | null {
+  try {
+    const width = Number(globalThis.localStorage?.getItem(WIDTH_KEY));
+    if (Number.isInteger(width) && width >= MIN_TASK_SIDEBAR && width <= MAX_TASK_SIDEBAR) return width;
+  } catch { /* storage may be disabled */ }
+  return null;
+}
+
+export function writeTaskSidebarWidth(width: number | null): void {
+  try {
+    if (width === null) globalThis.localStorage?.removeItem(WIDTH_KEY);
+    else globalThis.localStorage?.setItem(WIDTH_KEY, String(width));
+  } catch { /* keep the in-memory width */ }
+}
