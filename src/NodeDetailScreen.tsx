@@ -69,6 +69,7 @@ import { APP_VERSION } from './version';
 import { t } from './i18n';
 import { useTranslation } from './i18n-react';
 import './i18n-settings';
+import './i18n-schedules';
 import { useShowModelInfo } from './model-display-prefs';
 import './i18n-backend-pending';
 import { adoptionError, isAdopted } from './node-adoption';
@@ -958,7 +959,8 @@ export default function NodeDetailScreen({
   const skillsCapable = (s as Session & { skills_capable?: boolean }).skills_capable === true;
   const visibleSections = visibleNodeSections({ readOnly, hasRulesTarget: !!rulesTarget, skillsCapable, permissionsAllowed: canShowPermissionSection(node) });
   const section = resolveActiveSection(activeSection, visibleSections);
-  const sectionMeta = NODE_SECTIONS.filter(item => visibleSections.includes(item.key));
+  const sectionMeta = NODE_SECTIONS.filter(item => visibleSections.includes(item.key))
+    .map(item => item.key === 'schedules' ? { ...item, label: t('schedules.screen.title') } : item);
   const needConfirm = leaveNeedsConfirm({ section, rulesDirty });
   confirmLeaveRef.current = needConfirm;
   // 要离开规则分区 / 这一页:有没保存的草稿就先弹确认,确认了才真的走。
@@ -2046,12 +2048,12 @@ export default function NodeDetailScreen({
       return (
         <View>
           <SectionTitle
-            title="定时任务"
-            hint="这个节点要执行的计划:ANet 定时由 ANet 按时派发,机器上的定时是节点所在电脑自带的计划(例如 crontab)。点一行 ANet 定时就地编辑、看最近执行。"
+            title={t('schedules.screen.title')}
+            hint={t('schedules.node.hint')}
             action={create ? (
-              <Pressable onPress={create} accessibilityRole="button" accessibilityLabel="新建定时任务" testID="node-schedules-create" hitSlop={6}
+              <Pressable onPress={create} accessibilityRole="button" accessibilityLabel={t('schedules.action.createFull')} testID="node-schedules-create" hitSlop={6}
                 style={({ pressed }) => [localStyles.headerAction, { backgroundColor: colors.accent }, pressed && { opacity: 0.8 }]}>
-                <Text style={{ color: colors.onAccent, fontSize: typeScale.small, lineHeight: 17, fontWeight: weight.strong }}>＋ 新建</Text>
+                <Text style={{ color: colors.onAccent, fontSize: typeScale.small, lineHeight: 17, fontWeight: weight.strong }}>＋ {t('schedules.action.create')}</Text>
               </Pressable>
             ) : undefined}
           />
