@@ -1380,7 +1380,7 @@ function DashDesktop(props: ViewProps & { toolbar: React.ReactNode }) {
         </View>
 
         <View style={[c.card, c.deskCard]}>
-          <TaskNodeUsage cfg={props.cfg} wide={isTwoCol} />
+          <TaskNodeUsage cfg={props.cfg} people={props.people} wide={isTwoCol} />
         </View>
 
         <View style={[c.card, c.deskCard]} testID="dash-heat-card">
@@ -1452,7 +1452,7 @@ function DashPhone(props: ViewProps & { toolbar: React.ReactNode }) {
       </View>
 
       <View style={[c.card, c.phoneCard]}>
-        <TaskNodeUsage cfg={props.cfg} wide={false} />
+        <TaskNodeUsage cfg={props.cfg} people={props.people} wide={false} />
       </View>
 
       <View style={[c.card, c.phoneCard]} testID="dash-heat-card">
