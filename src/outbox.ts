@@ -56,6 +56,7 @@ export interface OutboxAttachment {
   fileSize?: number;
   width?: number;
   height?: number;
+  preserveImageBytes?: boolean;
   /** 能活过重启的本地 uri(blob:/data: 只在本进程有效,不落盘)。 */
   uri?: string;
   /** 这张已经传上 hub:重试直接用它的 file_id,不重传。name/mime 是上传时(压缩后)的那一份。 */
@@ -70,6 +71,7 @@ export interface OutboxLiveImage {
   fileSize?: number;
   width?: number;
   height?: number;
+  preserveImageBytes?: boolean;
 }
 
 /** blob:/data: 是进程内句柄(或巨大的内联字节),不能当「重开后还能读」的地址落盘。 */
@@ -82,6 +84,7 @@ export const describeAttachments = (imgs: readonly OutboxLiveImage[]): OutboxAtt
     if (typeof img.fileSize === 'number') a.fileSize = img.fileSize;
     if (typeof img.width === 'number') a.width = img.width;
     if (typeof img.height === 'number') a.height = img.height;
+    if (img.preserveImageBytes) a.preserveImageBytes = true;
     const uri = persistableUri(img.uri);
     if (uri) a.uri = uri;
     return a;
@@ -236,6 +239,15 @@ export function outboxMarkPending(id: string, createdAt = Date.now()): void {
   const { failReason: _cleared, ...rest } = e;
   entries[id] = { ...rest, state: 'pending', createdAt };
   flush();
+}
+
+/** Cold-start editor cleanup must retain unsent files from every conversation. */
+export function outboxAttachmentUris(): Set<string> {
+  const keep = new Set<string>();
+  for (const entry of Object.values(entries)) {
+    for (const file of entry.attachments ?? []) if (file.uri) keep.add(file.uri);
+  }
+  return keep;
 }
 
 export function outboxForAlias(alias: string): OutboxEntry[] {

@@ -160,11 +160,12 @@ import {
   PickedImage,
 } from './attach';
 import DraftVideoTile from './DraftVideoTile';
+import { releasePhotoAttachment, usePhotoPresend } from './use-photo-presend';
 import ImageAnnotatorModal from './ImageAnnotatorModal';
 import { canAnnotateDraftItem, replaceDraftAttachment } from './image-annotator-ui-model';
 import { getHubStorageSnapshot } from './hub-storage';
 import { checkPickedOversize, effectiveHubUploadMaxBytes, VIDEO_EXT_RE } from './media-picker-model';
-import { attachmentsFromClipboard, isTauriDesktop, releaseClipboardAttachment } from './clipboard-attachment';
+import { attachmentsFromClipboard, isTauriDesktop } from './clipboard-attachment';
 import { composerDrafts, conversationDraftKey, draftTextFor, stashDraftAttachments, takeDraftAttachments, useComposerDraft } from './composer-drafts';
 import { pointerUi } from './pointer-ui';
 import { attachmentsFromFiles, filesFromTransfer, plusPressAction, transferHasFiles } from './desktop-file-intake';
@@ -1929,7 +1930,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   const appendAttachments = useCallback((incoming: PickedImage[]) => {
     if (!incoming.length) return;
     const result = addToDraft(attachedRef.current, incoming);
-    result.rejected.forEach(releaseClipboardAttachment);
+    result.rejected.forEach(releasePhotoAttachment);
     attachedRef.current = result.next;
     setAttached(result.next);
     // 超限的图片在发送前仍可按原图开关压缩，不在此预拦截；视频/文件等不可压缩附件直接前置提示（#6144）。
@@ -1961,15 +1962,17 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   const [annotatingDraft, setAnnotatingDraft] = useState<PickedImage | null>(null);
   const removeAttachment = useCallback((uri: string) => {
     const { next, removed } = removeFromDraft(attachedRef.current, uri);
-    releaseClipboardAttachment(removed);
+    releasePhotoAttachment(removed);
     setAnnotatingDraft(cur => (cur?.uri === uri ? null : cur));
     attachedRef.current = next;
     setAttached(next);
   }, []);
   const replaceAttachment = useCallback((originalUri: string, annotated: PickedImage) => {
-    const { next, replaced } = replaceDraftAttachment(attachedRef.current, originalUri, annotated);
+    const result = Platform.OS === 'web' ? annotated : { ...annotated, preserveImageBytes: true };
+    const { next, replaced } = replaceDraftAttachment(attachedRef.current, originalUri, result);
+    if (!replaced && !next.some(item => item.uri === annotated.uri)) releasePhotoAttachment(annotated);
     if (replaced && replaced.uri !== annotated.uri) {
-      releaseClipboardAttachment(replaced);
+      releasePhotoAttachment(replaced);
     }
     attachedRef.current = next;
     setAttached(next);
@@ -2155,7 +2158,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   const centerHeaderIdentity = popoutHeaderCentersIdentity(windowChrome);
   useEffect(() => {
     if (!fedPolicy.allowAttachments && attachedRef.current.length) {
-      attachedRef.current.forEach(releaseClipboardAttachment);
+      attachedRef.current.forEach(releasePhotoAttachment);
       attachedRef.current = [];
       setAttached([]);
     }
@@ -2773,6 +2776,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     fillComposerForReedit(selection.text);
     if (!selection.item.task_id) {
       if (selection.item._localId) outboxRemove(selection.item._localId);
+      if (selection.item._failed) selection.item._imgs?.forEach(releasePhotoAttachment);
       setMessages(prev => removeMessage(prev, selection.item));
       return;
     }
@@ -3371,8 +3375,8 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
             return { img: prepared, up: await uploadImage(cfg, prepared) };
           },
           memo: {
-            get: img => uploadMemo.get(cfg.serverUrl, img.uri, original),
-            set: (img, done) => uploadMemo.set(cfg.serverUrl, img.uri, original, done),
+            get: img => uploadMemo.get(cfg.serverUrl, img.uri, original || !!img.preserveImageBytes),
+            set: (img, done) => uploadMemo.set(cfg.serverUrl, img.uri, original || !!img.preserveImageBytes, done),
           },
           concurrency: UPLOAD_CONCURRENCY,
           onState: setState,
@@ -3440,7 +3444,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
           },
         },
       );
-      imgs.forEach(releaseClipboardAttachment);
+      imgs.forEach(releasePhotoAttachment);
       // delivered: drop the echo, the server copy arrives with reload.
       // 🔴 outbox 唯一删除路径=此处(sendTask 确认成功)。
       outboxRemove(localId);
@@ -3521,7 +3525,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       try {
         const uploaded = await Promise.all(attached.map(item => uploadImage(cfg, item)));
         const attachments = uploaded.map(item => ({ fileId: item.file_id }));
-        attached.forEach(releaseClipboardAttachment);
+        attached.forEach(releasePhotoAttachment);
         setDraft('');
         setQuote(null);
         setAttached([]);
@@ -3723,6 +3727,10 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     doSend(content, localId, imgs, priority, original);
   };
 
+  const presend = usePhotoPresend({
+    scope: composerDraftKey, desktop, enabled: fedPolicy.allowAttachments,
+    attached, append: appendAttachments, submit,
+  });
   // admin 2026-11-24 —— 聊天密钥卡保存成功后，以用户身份发一句「已在卡片里保存 X」（只含名字，不含值），
   // 走和手打消息完全相同的乐观发送 / 落盘 / 重试路径；AI 收到它才继续。
   const sendPlainText = (content: string) => {
@@ -3769,6 +3777,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
         { text: t('chat.cancel'), style: 'cancel' },
         { text: t('chat.deleteUnsent'), style: 'destructive', onPress: () => {
           outboxRemove(id);
+          item._imgs?.forEach(releasePhotoAttachment);
           setMessages(prev => prev.filter(m => m._localId !== id));
         } },
       ]);
@@ -3787,6 +3796,8 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   // 失败消息里移除一张没传上的附件(微信:「重发」或「删掉这张」)。只在 _failed 时可用。
   const removeFailedAttachment = (item: ChatItem, index: number) => {
     if (!item._localId || !item._failed) return;
+    const removed = (item._imgs ?? (item._img ? [item._img] : []))[index];
+    if (removed) releasePhotoAttachment(removed);
     outboxRemoveAttachment(item._localId, index); // outbox 与气泡同序,否则下次重试下标错位(#527)
     setMessages(prev => prev.map(t => {
       if (t._localId !== item._localId) return t;
@@ -6256,8 +6267,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
             : '');
   const backgroundTarget = sessionControlTarget(cfg, controlSession, alias);
 
-  // One tap = one action (no intermediate 「发送附件」 Alert any more). Picked items go
-  // to the main composer draft, exactly as the old 图片/文件 Alert buttons did.
+  // Single native photos open the send preview. Other picks stay in the composer.
   const runPlusItem = (key: PlusItemKey) => {
     plusEvent('itemPicked');
     const pickInto = (pick: () => Promise<PickedImage | null>) =>
@@ -6271,11 +6281,12 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
         return;
       }
       pickGalleryMedia(slots)
-        .then(appendAttachments)
+        .then(presend.picked)
         .catch(error => Alert.alert(t('chat.cannotOpen'), pickerErrorMessage(error)));
     }
     else if (key === 'file') pickInto(pickDocument);
-    else if (key === 'camera') pickInto(pickCameraPhoto);
+    else if (key === 'camera') pickCameraPhoto().then(presend.picked)
+      .catch(error => Alert.alert(t('chat.cannotOpen'), pickerErrorMessage(error)));
     else if (key === 'call') showAgentCall();
     else if (key === 'videoCall') {
       if (voiceBusy && !callOpen) return;
@@ -8521,8 +8532,11 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
         }}
       />
       <ImageAnnotatorModal
-        image={annotatingDraft}
-        onClose={() => setAnnotatingDraft(null)}
+        image={presend.image ?? annotatingDraft}
+        mode={presend.image ? 'presend' : 'draft'}
+        primaryActionLabel={presend.image ? t(draft.trim() || attached.length || quote ? 'chat.sendWithDraft' : 'chat.send') : undefined}
+        onSend={presend.send}
+        onClose={presend.image ? presend.close : () => setAnnotatingDraft(null)}
         onSave={replaceAttachment}
       />
 

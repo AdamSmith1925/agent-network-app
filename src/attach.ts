@@ -1,7 +1,7 @@
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as ImagePicker from 'expo-image-picker';
-import { Platform } from 'react-native';
+import { Alert, Linking, Platform } from 'react-native';
 import { appFetch } from './app-fetch';
 import { withDeadline } from './deadline';
 import { ImageManipulator, SaveFormat, type ImageRef } from 'expo-image-manipulator';
@@ -24,6 +24,7 @@ import {
 import { isTauriDesktop } from './desktop-download';
 import { isHarmonyShell } from './harmony-bridge';
 import { t } from './i18n';
+import './i18n-chat';
 import { buildTaskAttachment } from './local-node-attachments';
 import type { TaskAttachment } from './api';
 
@@ -49,6 +50,8 @@ export interface PickedImage {
   /** Browser/Tauri clipboard and picker payload. Keeping the original Blob
    * lets FormData upload the bytes instead of serializing a blob: URL. */
   webFile?: Blob;
+  /** Final photo bytes from the pre-send editor. */
+  preserveImageBytes?: boolean;
 }
 
 /** Any file (≤12MB server cap). Same shape as images — the upload and
@@ -97,6 +100,60 @@ export const pickerErrorMessage = (error: unknown): string => {
   return raw;
 };
 
+type MediaSource = 'album' | 'camera';
+
+function showPickerIssue(message: string, settings = false) {
+  if (Platform.OS === 'web') {
+    if (typeof window !== 'undefined') window.alert(message);
+    return;
+  }
+  const title = t('chat.cannotOpen');
+  if (!settings) return Alert.alert(title, message);
+  Alert.alert(title, message, [
+    { text: t('chat.cancel'), style: 'cancel' },
+    { text: t('chat.pickerSettings'), onPress: async () => {
+      try { await Linking.openSettings(); }
+      catch { Alert.alert(title, t('chat.pickerManualSettings')); }
+    } },
+  ]);
+}
+
+// Report here, before callers turn an empty selection into a no-op. Only explicit
+// cancellation is silent. Never pass through native errors containing local URIs.
+async function launchMediaPicker(source: MediaSource, options: ImagePicker.ImagePickerOptions) {
+  const denied = () => showPickerIssue(t(source === 'camera' ? 'chat.cameraPermission' : 'chat.albumPermission'), true);
+  const failed = () => showPickerIssue(t(source === 'camera' ? 'chat.cameraFailed' : 'chat.albumFailed'));
+  try {
+    const access = source === 'camera'
+      ? await ImagePicker.requestCameraPermissionsAsync()
+      : await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!access.granted || ('accessPrivileges' in access && access.accessPrivileges === 'none')) {
+      denied();
+      return null;
+    }
+    const result = source === 'camera'
+      ? await ImagePicker.launchCameraAsync(options)
+      : await ImagePicker.launchImageLibraryAsync(options);
+    if (result.canceled) return null;
+    if (!result.assets?.length || result.assets.some(asset => !asset.uri?.trim())) {
+      failed();
+      return null;
+    }
+    return result;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const code = String((error as { code?: unknown } | null)?.code ?? '');
+    if (Platform.OS === 'android' && UNREGISTERED_LAUNCHER_RE.test(message)) {
+      showPickerIssue(t('chat.pickerNeedsRestart'));
+    } else if (/permission|access.denied|EACCES|not.authorized|not.allowed/i.test(code + ' ' + message)) {
+      denied();
+    } else {
+      failed();
+    }
+    return null;
+  }
+}
+
 /** 「相册」多选(Vincent 2026-09-26「像微信一样支持选择多张图片」)。
  *  - Android:expo-image-picker 56 走 androidx PickMultipleVisualMedia(系统 Photo Picker),
  *    `selectionLimit` 生效;`orderedSelection` 在 Android 版本里同样透传给
@@ -108,9 +165,7 @@ export const pickerErrorMessage = (error: unknown): string => {
  *  原图开关在发送时由 prepareForUpload 决定(见 image-draft.PICKER_QUALITY)。 */
 export const pickImages = async (limit: number): Promise<PickedImage[]> => {
   if (limit <= 0) return [];
-  const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-  if (!perm.granted) return [];
-  const result = await ImagePicker.launchImageLibraryAsync({
+  const result = await launchMediaPicker('album', {
     mediaTypes: ['images'],
     allowsMultipleSelection: true,
     selectionLimit: limit,
@@ -118,7 +173,7 @@ export const pickImages = async (limit: number): Promise<PickedImage[]> => {
     quality: PICKER_QUALITY,
     allowsEditing: false,
   });
-  if (result.canceled || !result.assets?.length) return [];
+  if (!result) return [];
   // 顺序 = 选择顺序;不排序、不去重。不在这里截断:web 不认 selectionLimit,多出来的交给
   // addToDraft 拒收并弹「最多选择 9 张」—— 在这里 slice 会静默丢图,用户不知道少了哪张。
   return result.assets.map((a, index) => ({
@@ -181,6 +236,7 @@ const nativeResizeSerial = createSerialQueue();
  *  原生端走 expo-image-manipulator(native-resize.ts),web/桌面走 canvas 重采样。
  *  压缩失败或压完反而更大:退回原文件(之后的 12MB 检查照常把关)。 */
 export const prepareForUpload = async (img: PickedImage, original: boolean): Promise<PickedImage> => {
+  if (img.preserveImageBytes) return img;
   if (Platform.OS !== 'web') return nativeResizeSerial(() => resizeForUpload(img, original, nativeResizeDeps));
   if (original || !img.webFile || !isDraftImage(img)) return img;
   try {
@@ -225,20 +281,20 @@ export const prepareForUpload = async (img: PickedImage, original: boolean): Pro
  *  as pickImage. CAMERA is already declared by expo-image-picker's own
  *  AndroidManifest (merged at build); iOS text comes from the app.json plugin. */
 export const pickCameraPhoto = async (): Promise<PickedImage | null> => {
-  const perm = await ImagePicker.requestCameraPermissionsAsync();
-  if (!perm.granted) return null;
-  const result = await ImagePicker.launchCameraAsync({
+  const result = await launchMediaPicker('camera', {
     mediaTypes: ['images'],
-    quality: 0.85,
+    quality: PICKER_QUALITY,
     allowsEditing: false,
   });
-  if (result.canceled || !result.assets?.length) return null;
+  if (!result) return null;
   const a = result.assets[0];
   return {
     uri: a.uri,
     fileName: a.fileName ?? `photo-${Date.now()}.jpg`,
     mimeType: a.mimeType ?? 'image/jpeg',
     fileSize: a.fileSize,
+    width: a.width,
+    height: a.height,
     webFile: (a as any).file,
   };
 };
@@ -249,9 +305,7 @@ export const pickCameraPhoto = async (): Promise<PickedImage | null> => {
  *  - 原生端若 picker 未回传 `fileSize`，补查一次本地文件大小以支撑发送前体积拦截。 */
 export const pickGalleryMedia = async (limit: number): Promise<PickedImage[]> => {
   if (limit <= 0) return [];
-  const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-  if (!perm.granted) return [];
-  const result = await ImagePicker.launchImageLibraryAsync({
+  const result = await launchMediaPicker('album', {
     mediaTypes: ['images', 'videos'],
     allowsMultipleSelection: true,
     selectionLimit: limit,
@@ -261,7 +315,7 @@ export const pickGalleryMedia = async (limit: number): Promise<PickedImage[]> =>
     videoExportPreset: ImagePicker.VideoExportPreset.Passthrough,
     shouldDownloadFromNetwork: true,
   });
-  if (result.canceled || !result.assets?.length) return [];
+  if (!result) return [];
   const normalized = result.assets.map((a, index) => normalizePickedGalleryAsset(a, index));
   if (Platform.OS === 'web') return normalized;
   return Promise.all(

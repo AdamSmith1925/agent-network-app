@@ -312,6 +312,8 @@ console.log('\n7. Component & screen wiring invariants');
   const chatSrc = readFileSync(new URL('./ChatScreen.tsx', import.meta.url), 'utf8').replace(/\r\n?/g, '\n');
   const dmSrc = readFileSync(new URL('./DmChatScreen.tsx', import.meta.url), 'utf8').replace(/\r\n?/g, '\n');
 
+  const presend = readFileSync(new URL('./use-photo-presend.ts', import.meta.url), 'utf8');
+  ck('draft release revokes web blobs and cleans managed native exports', presend.includes('releaseClipboardAttachment(item)') && presend.includes('cleanupManagedImageTempUri(item.uri)'));
   const viewerSrc = readFileSync(new URL('./ImageViewer.tsx', import.meta.url), 'utf8').replace(/\r\n?/g, '\n');
 
   ck('ImageAnnotatorModal renders with react-native-svg (incl. Ellipse & crop overlay) and dynamic native export',
@@ -351,9 +353,9 @@ console.log('\n7. Component & screen wiring invariants');
   ck('ImageViewer exposes prominent bottom edit button for editable draft images',
     viewerSrc.includes('testID="image-viewer-edit"') && viewerSrc.includes('current?.editable && onEdit'));
   ck('ChatScreen wires ImageAnnotatorModal, header & thumb edit entry, viewer edit handoff, order-preserving replace, and blob revoke',
-    chatSrc.includes('<ImageAnnotatorModal') && chatSrc.includes('testID="composer-draft-edit"') && chatSrc.includes('testID="composer-draft-edit-btn"') && chatSrc.includes('editable: canAnnotateDraftItem(d)') && chatSrc.includes('canAnnotateDraftItem(item)') && chatSrc.includes('replaceDraftAttachment(') && chatSrc.includes('releaseClipboardAttachment(replaced)'));
+    chatSrc.includes('<ImageAnnotatorModal') && chatSrc.includes('testID="composer-draft-edit"') && chatSrc.includes('testID="composer-draft-edit-btn"') && chatSrc.includes('editable: canAnnotateDraftItem(d)') && chatSrc.includes('canAnnotateDraftItem(item)') && chatSrc.includes('replaceDraftAttachment(') && chatSrc.includes('releasePhotoAttachment(replaced)'));
   ck('DmChatScreen wires ImageAnnotatorModal, header & thumb edit entry, viewer edit handoff, order-preserving replace, and blob revoke',
-    dmSrc.includes('<ImageAnnotatorModal') && dmSrc.includes('testID="dm-draft-edit"') && dmSrc.includes('testID="dm-draft-edit-btn"') && dmSrc.includes('editable: canAnnotateDraftItem(d)') && dmSrc.includes('canAnnotateDraftItem(item)') && dmSrc.includes('replaceDraftAttachment(') && dmSrc.includes('releaseClipboardAttachment(replaced)'));
+    dmSrc.includes('<ImageAnnotatorModal') && dmSrc.includes('testID="dm-draft-edit"') && dmSrc.includes('testID="dm-draft-edit-btn"') && dmSrc.includes('editable: canAnnotateDraftItem(d)') && dmSrc.includes('canAnnotateDraftItem(item)') && dmSrc.includes('replaceDraftAttachment(') && dmSrc.includes('releasePhotoAttachment(replaced)'));
 }
 
 console.log(`\nimage annotator UI: ${passed}/${total} checks passed`);

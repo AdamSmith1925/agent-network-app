@@ -28,12 +28,13 @@ import ImageViewer from './ImageViewer';
 import { ackUserMessages, type HubConfig } from './api';
 import { ATTACH_ENABLED, pickCameraPhoto, pickDocument, pickFiles, pickGalleryMedia, pickerErrorMessage, prepareForUpload, uploadImage, type PickedImage } from './attach';
 import DraftVideoTile from './DraftVideoTile';
+import { releasePhotoAttachment, usePhotoPresend } from './use-photo-presend';
 import ImageAnnotatorModal from './ImageAnnotatorModal';
 import { canAnnotateDraftItem, replaceDraftAttachment } from './image-annotator-ui-model';
 import { getHubStorageSnapshot } from './hub-storage';
 import { checkPickedOversize, effectiveHubUploadMaxBytes } from './media-picker-model';
 import { attachmentCacheScope } from './attach-download';
-import { attachmentsFromClipboard, isTauriDesktop, releaseClipboardAttachment } from './clipboard-attachment';
+import { attachmentsFromClipboard, isTauriDesktop } from './clipboard-attachment';
 import { conversationDraftKey, stashDraftAttachments, takeDraftAttachments, useComposerDraft } from './composer-drafts';
 import { attachmentsFromFiles, filesFromTransfer, plusPressAction, transferHasFiles } from './desktop-file-intake';
 import { addToDraft, draftCountLabel, draftImageCount, isDraftImage, isDraftVideo, MAX_DRAFT_IMAGES, MAX_UPLOAD_BYTES, oversizeMessage, remainingImageSlots, removeFromDraft, sendBlocker, willCompressBeforeUpload } from './image-draft';
@@ -269,7 +270,7 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
   const appendAttachments = useCallback((incoming: PickedImage[]) => {
     if (!incoming.length) return;
     const result = addToDraft(attachedRef.current, incoming);
-    result.rejected.forEach(releaseClipboardAttachment);
+    result.rejected.forEach(releasePhotoAttachment);
     attachedRef.current = result.next;
     setAttached(result.next);
     const maxBytes = effectiveHubUploadMaxBytes(getHubStorageSnapshot());
@@ -297,15 +298,17 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
   const [annotatingDraft, setAnnotatingDraft] = useState<PickedImage | null>(null);
   const removeAttachment = (uri: string) => {
     const { next, removed } = removeFromDraft(attachedRef.current, uri);
-    releaseClipboardAttachment(removed);
+    releasePhotoAttachment(removed);
     setAnnotatingDraft(cur => (cur?.uri === uri ? null : cur));
     attachedRef.current = next;
     setAttached(next);
   };
   const replaceAttachment = useCallback((originalUri: string, annotated: PickedImage) => {
-    const { next, replaced } = replaceDraftAttachment(attachedRef.current, originalUri, annotated);
+    const result = Platform.OS === 'web' ? annotated : { ...annotated, preserveImageBytes: true };
+    const { next, replaced } = replaceDraftAttachment(attachedRef.current, originalUri, result);
+    if (!replaced && !next.some(item => item.uri === annotated.uri)) releasePhotoAttachment(annotated);
     if (replaced && replaced.uri !== annotated.uri) {
-      releaseClipboardAttachment(replaced);
+      releasePhotoAttachment(replaced);
     }
     attachedRef.current = next;
     setAttached(next);
@@ -395,11 +398,11 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
     if (key === 'album') {
       const slots = remainingImageSlots(attachedRef.current);
       if (slots <= 0) { setNotice(t('chat.maxImages', { count: MAX_DRAFT_IMAGES })); return; }
-      pickGalleryMedia(slots).then(appendAttachments).catch(cannotOpen);
+      pickGalleryMedia(slots).then(presend.picked).catch(cannotOpen);
     } else if (key === 'file') {
       pickDocument().then(item => { if (item) appendAttachments([item]); }).catch(cannotOpen);
     } else if (key === 'camera') {
-      pickCameraPhoto().then(item => { if (item) appendAttachments([item]); }).catch(cannotOpen);
+      pickCameraPhoto().then(presend.picked).catch(cannotOpen);
     }
   };
   // 桌面「＋」= 系统文件选择器(多选、任意类型);手机 = 上面的面板。
@@ -414,7 +417,7 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
     patch(clientId, m => ({ ...m, pending: true, failed: false, _uploadError: undefined }));
     try {
       const run = await runUploadQueue(files, async img => {
-        const hit = uploadMemo.get(cfg.serverUrl, img.uri, original);
+        const hit = uploadMemo.get(cfg.serverUrl, img.uri, original || !!img.preserveImageBytes);
         if (hit) return hit;
         const prepared = await prepareForUpload(img, original);
         const hubMaxBytes = effectiveHubUploadMaxBytes(getHubStorageSnapshot());
@@ -422,7 +425,7 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
         if (tooBig) throw new Error(tooBig);
         const up = await uploadImage(cfg, prepared, { networkId, purpose: 'dm' });
         const done: DmAttachment = { type: 'file', file_id: up.file_id, name: prepared.fileName, mime: up.mime, size: up.size };
-        uploadMemo.set(cfg.serverUrl, img.uri, original, done);
+        uploadMemo.set(cfg.serverUrl, img.uri, original || !!img.preserveImageBytes, done);
         return done;
       }, {
         concurrency: UPLOAD_CONCURRENCY,
@@ -441,7 +444,7 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
       setMessages(prev => mergeDm<LocalDm>(prev.filter(m => m.message_id !== clientId), [{ ...res.message, direction: 'out' }]));
       // 群:会话列表的预览 / 排序跟上我刚发的这条(SSE 也会推,这里不等它 —— 推送断了时列表不该停在旧预览上)。
       if (isGroup) emitGroupChat(null);
-      files.forEach(releaseClipboardAttachment);
+      files.forEach(releasePhotoAttachment);
       setError('');
       return true;
     } catch (e) {
@@ -475,6 +478,10 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
       setSending(false);
     }
   };
+  const presend = usePhotoPresend({
+    scope: composerDraftKey, desktop, enabled: !isGroup || canPost,
+    attached, append: appendAttachments, submit,
+  });
   // 同一个 client_request_id 重投:hub 按它定出同一个 message_id,不会多出一条;已传上的附件不重传。
   const retry = (m: LocalDm) => {
     const draftSettled = holdForSend(m.content ?? '');
@@ -953,8 +960,11 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
         }}
       />
       <ImageAnnotatorModal
-        image={annotatingDraft}
-        onClose={() => setAnnotatingDraft(null)}
+        image={presend.image ?? annotatingDraft}
+        mode={presend.image ? 'presend' : 'draft'}
+        primaryActionLabel={presend.image ? t(draft.trim() || attached.length ? 'chat.sendWithDraft' : 'chat.send') : undefined}
+        onSend={presend.send}
+        onClose={presend.image ? presend.close : () => setAnnotatingDraft(null)}
         onSave={replaceAttachment}
       />
     </KeyboardAvoidingView>
