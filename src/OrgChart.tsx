@@ -738,7 +738,7 @@ type DeskDialog =
  * 不画自己的树、标题行和子部门卡(侧栏都有)。
  */
 export type OrgPanelEmbed = { selected: DeptKey; onSelect: (id: DeptKey) => void; phone?: boolean };
-export function OrgDesktopPanel({ cfg, me, networkId, networkName, org, people, onChanged, head, embed }: Common & { embed?: OrgPanelEmbed }) {
+export function OrgDesktopPanel({ cfg, me, networkId, networkName, org, people, onChanged, head, embed, permissionActions }: Common & { embed?: OrgPanelEmbed; permissionActions?: ReadonlyMap<string, () => void> }) {
   const perms = useMemo(() => orgPerms(org, head?.managed ?? null), [org, head?.managed]);
   const groupsOn = useGroupSupport(cfg, networkId);
   const goals = useNetworkMemberGoals(cfg, networkId);
@@ -830,9 +830,11 @@ export function OrgDesktopPanel({ cfg, me, networkId, networkName, org, people, 
     const goalItem = goals.supported ? goals.items[p.user_id] : undefined;
     const canNickname = canEditMemberDisplayName(me, networkId, p.user_id);
     const personContent = <PersonLine person={p} leader={!!dept && dept.leader_user_id === p.user_id} goalItem={goalItem} subtitle={personName(p) === p.username ? undefined : p.username} />;
+    const permissions = permissionActions?.get(p.user_id);
     const actionsNode = (
-      <View style={embed?.phone ? { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, width: '100%' } : { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, flexShrink: 0 }}>
+      <View style={embed?.phone ? { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, width: '100%' } : { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, flexShrink: 0, ...(permissions ? { flexWrap: 'wrap', maxWidth: '70%', justifyContent: 'flex-end' } as const : {}) }}>
         {canNickname ? btn(orgText('users.displayName.edit'), () => { setError(''); setDialog({ kind: 'nickname', person: p }); }, `org-desk-nickname-${p.username}`) : null}
+        {permissions ? btn(orgText('users.permissions'), permissions, `org-desk-permissions-${p.username}`, 'accent', busy) : null}
         {perms.canMoveMember(p.user_id) ? btn('调动…', () => { setError(''); setDialog({ kind: 'moveMember', userId: p.user_id }); }, `org-desk-move-${p.username}`) : null}
         {dept && dept.leader_user_id !== p.user_id && perms.canManage(dept.id) ? btn('设为负责人', () => void run(() => updateDepartment(cfg, networkId, dept.id, { leader_user_id: p.user_id })), `org-desk-lead-${p.username}`) : null}
         {sel && perms.canUnassign ? btn('移出', () => void run(() => setMemberDepartment(cfg, networkId, p.user_id, null)), `org-desk-remove-${p.username}`, 'danger') : null}

@@ -3,6 +3,10 @@ import { registerTranslations } from './i18n';
 // 多用户账号与 Agent 权限(用户管理、受限成员的 Agent 空态、登录页注册)。命名键,不依赖顺序。
 registerTranslations({
   'users.title': ['用户管理', 'User management'],
+  'users.permissions': ['权限', 'Permissions'],
+  'users.permissions.unsupported': ['部分权限暂不支持，请升级 Hub 后重试。', 'Some permissions are unavailable. Please upgrade the Hub and try again.'],
+  'users.permissions.failed': ['部分权限读取失败，请检查管理权限或重新打开。', 'Some permissions could not be loaded. Check your access or reopen the editor.'],
+  'users.permissions.denied': ['没有权限执行此操作。', 'You do not have permission to perform this action.'],
   'users.members': ['成员', 'Members'],
   'users.searchMembers': ['搜索姓名或用户名', 'Search name or username'],
   'users.allRoles': ['全部', 'All'],
