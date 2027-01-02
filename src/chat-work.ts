@@ -14,6 +14,7 @@ export function chatTaskTitle(row: NodeTaskRow, limit?: number) {
 // Keep the original receipt for the timeline. Only the displayed status changes
 // when a deadline passes without confirmation from the node.
 export function taskDisplayState({ state, row }: MyTask, now: Date) {
+  if (state === 'done' && row.status.toLowerCase() === 'replied') return 'replied';
   return state === 'queued' && row.queue && queueDisplay(row.queue, now.getTime()).verify ? 'stale' : state;
 }
 

@@ -7860,7 +7860,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
         <ChatMyTasks key={JSON.stringify([conversationKeyFor, effectiveOnlyMeUsername, currentUserId])}
           cfg={cfg} alias={alias} network={cfg.networkId} nodeId={matchedControlNodeId}
           currentUsername={effectiveOnlyMeUsername} currentUserId={currentUserId}
-          messages={visibleMessages} hasOlder={hasOlder} onLocate={goToMessage} slots={slots}
+          messages={visibleMessages} hasOlder={hasOlder} onLocate={goToMessage} slots={slots} onOpenTask={onOpenTask}
           readConfig={readParallelConfig} open={taskPanel === 'mine'} setOpen={open => setTaskPanel(open ? 'mine' : null)} />
       ) : null}
       {!loaded ? (

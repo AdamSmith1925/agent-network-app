@@ -1,4 +1,5 @@
 import { useChatTheme } from './chat-theme';
+import { ChatBoardTasks } from './ChatBoardTasks';
 import { ParallelSessions } from './ParallelSessions';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
@@ -23,6 +24,7 @@ type Props = MyTaskScope & {
   readConfig: () => Promise<NodeConfigRead | null>;
   open: boolean; setOpen: (open: boolean) => void;
   onLocate: (id: string) => void;
+  onOpenTask?: (id: string, network: string | null) => void;
 };
 
 function tone(state: MyTask['state'], colors: ReturnType<typeof useChatTheme>['colors']) {
@@ -32,7 +34,7 @@ function tone(state: MyTask['state'], colors: ReturnType<typeof useChatTheme>['c
   return colors.textSecondary;
 }
 
-export function ChatMyTasks({ cfg, messages, slots, hasOlder, alias, network, nodeId, currentUsername, currentUserId, onLocate, readConfig, open, setOpen }: Props) {
+export function ChatMyTasks({ cfg, messages, slots, hasOlder, alias, network, nodeId, currentUsername, currentUserId, onLocate, onOpenTask, readConfig, open, setOpen }: Props) {
   const { colors } = useChatTheme();
   const { t, language } = useTranslation();
   const { height } = useWindowDimensions();
@@ -95,6 +97,10 @@ export function ChatMyTasks({ cfg, messages, slots, hasOlder, alias, network, no
       </Pressable>
       {open ? <ScrollView testID="chat-my-tasks-list" keyboardShouldPersistTaps="handled" nestedScrollEnabled
         style={{ maxHeight: Math.min(402, height * 0.42) }} contentContainerStyle={{ paddingHorizontal: spacing.lg }}>
+        {currentUserId && nodeId && network && network === cfg.networkId ? (
+          <ChatBoardTasks key={nodeId} cfg={cfg} userId={currentUserId} nodeId={nodeId} onOpenTask={onOpenTask}
+            recent={tasks.find(item => item.state === 'done')?.row.taskId} />
+        ) : null}
         {tasks.map((item, index) => {
           const { row, state } = item;
           const live = state === 'running' || state === 'waiting' || state === 'stale';
