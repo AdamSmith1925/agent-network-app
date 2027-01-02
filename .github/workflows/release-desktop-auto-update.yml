@@ -649,6 +649,10 @@ jobs:
           releaseBody: |-
             ANet 桌面版有 macOS（Apple Silicon）与 Windows（x64）安装包；Ubuntu 24.04 在提供安装包的版本里才会出现。
 
+            What's new in 0.2.853:
+            - **手机选图预览页与预览进编辑入口（#2667）**：手机端聊天输入区「＋」面板新增独立的「选图预览」入口，选图后进入已选图片预览页，可左右浏览多张图片并切换「编辑」「原图」「发送(n)」，待发附件栏同时保留「预览(n)」与附件总数显示；预览页点「编辑」复用发送前图片编辑器（裁剪、90° 旋转、划线与大图防 OOM，编辑后按 JPEG 0.92、长边 ≤2048 px 导出），点击取消不发送并自动清理受管临时文件；原有「相册」「拍照」及桌面端多文件行为保持不变。
+            - **Mobile photo selection preview & edit entry (#2667)**: Added a dedicated "Photo preview" entry in the mobile chat "+" panel that opens a selected-photos preview view with multi-photo navigation plus Edit, Original, and Send(n) actions, while the composer attachment bar displays both "Preview(n)" and total attachment count; tapping Edit reuses the pre-send editor (crop, 90° rotate, drawing, and OOM guard, exporting edited images at JPEG 0.92 with longest edge ≤2048 px), canceling skips sending and cleans up managed temp files, and existing Gallery, Camera, and desktop attachment flows remain unchanged.
+
             What's new in 0.2.852:
             - **手机选图直达发送前编辑与权限提示（#2665）**：手机端聊天输入区「＋ → 相册 / 拍照」选图后可直接进入发送前编辑页，支持未编辑一键发送原图或裁剪/划线后直接发送，取消不发送且自动清理临时文件；相册、相机与只读权限被拒或读取异常时给出清晰的中英文提示与前往系统设置引导，编辑产物保留字节质量避免二次压缩失真；桌面端保持多文件直入附件栏习惯不变。
             - **Mobile pre-send photo editing flow & bilingual permission prompts (#2665)**: Picking or taking a photo from the mobile chat "+" panel now opens the pre-send editor directly, letting you send the original immediately or send after cropping/drawing while discarding temp files on cancel; denied photo/camera/read-only permissions and picker failures now show clear bilingual prompts with Settings guidance, and edited outputs preserve quality without double-compression while desktop keeps its multi-file attachment bar flow.
@@ -1547,46 +1551,6 @@ jobs:
 
             - 顶栏「需要你」提醒条换了新样式，并可以按服务器类型过滤。
             - 只显示你真正需要处理的那一类提醒，不再把所有类型混在一起。
-
-            What's new in 0.2.702:
-            新建节点「从已有项目或会话创建」体验改进（#6151 / PR #2003）
-
-            - 有可用来源时，点入口直接看到项目和会话，不再先停在「选择来源节点」。
-            - 多个来源时按「上次成功且在线 > 正在运行 > 名称」自动选一个，可随时切换。
-            - 来源全部停止、没有兼容节点、读取失败时，给出明确提示和「返回直接新建」，
-              不再是一排点不了的灰行。
-            - 来源少于 5 个时不显示搜索框。
-
-            What's new in 0.2.701:
-            组织架构窄屏头像接入名片（#6140 / PR #2000）
-
-            - 手机端组织架构里，部门行与展示卡的头像现在也能点开数字员工名片
-              （之前只有桌面端的组织行和矩阵节点接了）。
-            - 点头像只弹名片，点行仍是进节点，两者不互相干扰。
-
-            What's new in 0.2.700:
-            任务派发详情页接入 Markdown 渲染（#6150 / PR #1992）
-
-            - 任务详情里的「内容」和「结果」按 Markdown 渲染：加粗、行内代码、代码块、
-              有序/无序列表、标题、表格、引用与链接都正常显示，不再露出 ** / ` / - 这些符号。
-            - 内容为空时仍显示原来的占位提示。
-            - 顶栏过长的任务编号改为中间省略，不再挤满右侧。
-
-            What's new in 0.2.699:
-            数字员工名片 P0 修复（#6140 / PR #1988）
-
-            - 桌面主窗口与独立聊天窗现在都能打开名片：点头像在会话列表、组织树、组织矩阵均生效
-              （之前只有手机/窄屏分支挂载了名片浮层，桌面端点了没反应）。
-            - 手机端组织树行的头像也可点开名片。
-            - 名片里点直属上级切换名片后，按 Esc 仍能关闭。
-            - 头像的无障碍标签改为多语言文案。
-
-            What's new in 0.2.698:
-            数字员工名片：「查看原始 AGENTS.md」直达规则区（#6140 / PR #1983）
-
-            - 名片里点「查看原始 AGENTS.md」不再只是链接：直接打开该节点的详情并定位到规则区，
-              复用现有的 read_node_rules_file 只读渲染。
-            - 依赖节点上报的规则能力；老 Hub / 未上报时不显示该链接，不产生死链。
           releaseDraft: true
           prerelease: false
           updaterJsonPreferNsis: true
