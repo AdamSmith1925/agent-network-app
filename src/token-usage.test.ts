@@ -223,9 +223,18 @@ const sampleAgyQuota: AgyQuotaSnapshot = {
       context_usage: { context_tokens: 80_000, context_limit: 258_400 },
     })?.context_limit === 258_400);
 
-  ck('hasRenderableTokenUsage respects Agy exclusivity and allows context-only OpenCode cards',
+  const agyUsageSummary: NodeTokenUsageSummary = {
+    node_id: 'n_agy_1',
+    alias: 'agy-node',
+    h24: normalizeTokenWindow({ input_tokens: 900_000, output_tokens: 300_000 }),
+    d7: normalizeTokenWindow({ input_tokens: 5_000_000, output_tokens: 2_300_000 }),
+  };
+
+  ck('hasRenderableTokenUsage allows all models (including AGY with usage/context) and returns false when empty',
     hasRenderableTokenUsage(null, parsed, null) === true
-    && hasRenderableTokenUsage(null, parsed, sampleAgyQuota) === false
+    && hasRenderableTokenUsage(null, parsed, sampleAgyQuota) === true
+    && hasRenderableTokenUsage(agyUsageSummary, null, sampleAgyQuota) === true
+    && hasRenderableTokenUsage(null, null, sampleAgyQuota) === false
     && hasRenderableTokenUsage(null, null, null) === false);
 }
 
@@ -258,12 +267,17 @@ const sampleAgyQuota: AgyQuotaSnapshot = {
   const infoSrc = readFileSync(join(root, 'src/ChatInfoPanel.tsx'), 'utf8');
   const nodeSrc = readFileSync(join(root, 'src/NodeDetailScreen.tsx'), 'utf8');
 
-  ck('TokenUsageCard supports 24h/7d toggle, brick-free hairline stat strip, optional cost & 3px context bar',
+  ck('TokenUsageCard supports 24h/7d toggle, brick-free hairline stat strip, optional cost, showWhenEmpty & 3px context bar',
     cardSrc.includes('`${testID}-window-switch`')
     && cardSrc.includes('`${testID}-context`')
     && cardSrc.includes('height: 3')
     && cardSrc.includes('formatCostUsd')
     && cardSrc.includes('export function TokenUsageBadge')
+    && cardSrc.includes('showWhenEmpty = false')
+    && cardSrc.includes("t('token.usage.emptyShort')")
+    && cardSrc.includes('formatTokenUsageBadge(effectiveUsage, { compact: compactSummary, lang: language })')
+    && infoSrc.includes('showWhenEmpty={Boolean(nodeId)}')
+    && nodeSrc.includes('showWhenEmpty={Boolean(node?.node_id ?? s?.node_id)}')
     && !cardSrc.includes('token.usage.cacheNote')
     && !cardSrc.includes('panelDivider')
     && !cardSrc.includes('panelSwitchRow')

@@ -793,21 +793,24 @@ try {
       `textCR=${r1(warnTextCr)} dotCR=${r1(warnDotCr)}`);
     await closeInfo(page, false);
 
-    // 2E. OpenCode missing token & missing context reading (no empty slot left behind, shows 暂无上下文读数)
+    // 2E. OpenCode missing token & missing context reading (Token card stays visible with 暂无用量 so all models expose the button; Context shows 暂无上下文读数)
     await openChatAndInfo(page, '示例-OC空数据', false);
     const ocEmpty = await page.evaluate(measureGeometry);
-    await shot(page, 'state-token-missing-context-empty.png', 'Token hidden (no empty slot) + Context 暂无上下文读数');
-    const gapGroup0ToContext = await page.evaluate(() => {
+    await shot(page, 'state-token-missing-context-empty.png', 'Token empty state (暂无用量) + Context 暂无上下文读数');
+    const gapGroup0ToToken = await page.evaluate(() => {
       const g0 = document.querySelector('[data-testid="chat-info-group-0"]')?.getBoundingClientRect();
-      const ctxCard = document.querySelector('[data-testid="chat-info-context-card"]')?.getBoundingClientRect();
-      return g0 && ctxCard ? ctxCard.top - g0.bottom : -1;
+      const tokCard = document.querySelector('[data-testid="chat-info-token-usage"]')?.getBoundingClientRect();
+      return g0 && tokCard ? tokCard.top - g0.bottom : -1;
     });
-    ck(tag, 'Missing Token card renders null with zero empty slot (gap=12px) & Context shows 暂无上下文读数',
-      ocEmpty.token.card === null
+    const emptyTokenSummary = await page.locator('[data-testid="chat-info-token-usage-panel-summary"]').textContent();
+    ck(tag, 'Empty Token card stays visible with 暂无用量 (gap=12px, 0 status dot) & Context shows 暂无上下文读数',
+      ocEmpty.token.card !== null
+      && ocEmpty.token.dot === null
+      && (emptyTokenSummary ?? '').trim() === '暂无用量'
       && ocEmpty.agy.card === null
       && ocEmpty.context.statusText === '暂无上下文读数'
-      && Math.abs(gapGroup0ToContext - 12) <= 1.5,
-      `gap=${r1(gapGroup0ToContext)} status=${ocEmpty.context.statusText}`);
+      && Math.abs(gapGroup0ToToken - 12) <= 1.5,
+      `gap=${r1(gapGroup0ToToken)} tokenSummary=${emptyTokenSummary} status=${ocEmpty.context.statusText}`);
     await closeInfo(page, false);
 
     // 2F. Keyboard Tab focus ring + Enter/Space toggle aria-expanded + Context details Esc return focus + Session unknown anti-resend

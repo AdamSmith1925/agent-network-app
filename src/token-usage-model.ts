@@ -636,13 +636,13 @@ export function formatOpencodeContext(
   };
 }
 
-/** Whether TokenUsageCard has any meaningful data to display (respecting Agy exclusivity). */
+/** Whether TokenUsageCard has any meaningful data to display (all runtimes/models, including AGY). */
 export function hasRenderableTokenUsage(
   usage: NodeTokenUsageSummary | null | undefined,
   opencodeUsage: OpencodeUsageSnapshot | null | undefined,
-  agyQuota: AgyQuotaSnapshot | null | undefined,
+  agyQuota?: AgyQuotaSnapshot | null,
 ): boolean {
-  if (hasActiveAgyQuota(agyQuota)) return false;
+  void agyQuota;
   if (usage && (usage.h24 !== null || usage.d7 !== null)) return true;
   if (formatOpencodeContext(opencodeUsage) !== null) return true;
   return false;
