@@ -263,6 +263,18 @@ function fnv1aHex(input: string, length: number): string {
   return (h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0')).slice(0, length);
 }
 
+/** Local label key, independent of address masking. Never store URL credentials or query strings. */
+export function hubNicknameKey(serverUrl: string): string {
+  const raw = serverUrl.trim();
+  if (!raw) return '';
+  try {
+    const url = new URL(/^https?:\/\//i.test(raw) ? raw : 'https://' + raw);
+    if (!url.hostname || !/^https?:$/.test(url.protocol)) return '';
+    const normalized = url.protocol + '//' + url.host.toLowerCase() + url.pathname.replace(/\/+$/, '');
+    return '\0hub:' + fnv1aHex(normalized, 16);
+  } catch { return ''; }
+}
+
 function uniqueStableTag(targetKey: string, groupKeys: readonly string[]): string {
   for (const len of [4, 6, 8]) {
     const seen = new Set<string>();

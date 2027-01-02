@@ -18,7 +18,7 @@ export function accountCopyText(profile: AccountCopySource): string {
     .join(' · ');
 }
 
-export type AccountRowAction = 'copy' | 'edit' | 'openWindow' | 'remove';
+export type AccountRowAction = 'copy' | 'edit' | 'nickname' | 'openWindow' | 'remove';
 
 /**
  * 一行账号有哪些动作,按显示顺序。本地工作区的地址 / 端口由 app 自己管,只能复制(和开窗口);
@@ -27,7 +27,7 @@ export type AccountRowAction = 'copy' | 'edit' | 'openWindow' | 'remove';
 export function accountRowActions(profile: Pick<HubProfile, 'profileId' | 'requiresReauth'>, opts: { canOpenWindow: boolean }): AccountRowAction[] {
   const local = profile.profileId === LOCAL_HUB_PROFILE_ID;
   const out: AccountRowAction[] = ['copy'];
-  if (!local) out.push('edit');
+  if (!local) out.push('edit', 'nickname');
   if (opts.canOpenWindow && !profile.requiresReauth) out.push('openWindow');
   if (!local) out.push('remove');
   return out;
@@ -35,9 +35,9 @@ export function accountRowActions(profile: Pick<HubProfile, 'profileId' | 'requi
 
 /** ⋯ 菜单里的一项:账号行动作 + 「切换到这个账号」(只给不是当前、也不用重新验证的账号)。 */
 export type AccountMenuItem = AccountRowAction | 'switch';
-/** 菜单的顺序:切换 → 新窗口 → 复制 → 编辑 →(分隔)→ 移除。纯函数,测试用。 */
+/** 菜单的顺序:切换 → 新窗口 → 复制 → 编辑 → 备注 →(分隔)→ 移除。纯函数,测试用。 */
 export function accountMenuItems(actions: readonly AccountRowAction[], opts: { current: boolean; requiresReauth?: boolean }): AccountMenuItem[] {
-  const order: AccountMenuItem[] = ['switch', 'openWindow', 'copy', 'edit', 'remove'];
+  const order: AccountMenuItem[] = ['switch', 'openWindow', 'copy', 'edit', 'nickname', 'remove'];
   const have = new Set<AccountMenuItem>(actions);
   if (!opts.current && !opts.requiresReauth) have.add('switch');
   return order.filter(item => have.has(item));

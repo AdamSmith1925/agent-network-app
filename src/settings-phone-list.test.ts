@@ -91,8 +91,8 @@ const norm = (f: string) => readFileSync(new URL(f, import.meta.url), 'utf-8').r
   ck('goBack:三级页推入的页先退,再退三级页,否则关子页', src.includes("if (target === 'detail' && headerBackRef.current) headerBackRef.current();") && src.includes("else if (target === 'detail') closeDetail();") && /else closePage\(\);\n  \};/.test(src));
   ck('弹窗开着时不抢返回(让给弹窗的 onRequestClose)', /if \(!subPage \|\| dialogOpen\) return;/.test(src)
     // 切换账号面板(2026-09-29)、登录设备的退出确认(2026-09-30)也是弹窗。
-    // 账号行的「编辑」弹窗、手机管理账号的底部动作面板(2026-09-30)也是;账号 ⋯ 菜单(#427)也是;退出账号确认弹窗也是。
-    && /const dialogOpen = !!removeTarget \|\| localDeleteVisible \|\| guideVisible \|\| logoutConfirm \|\| signOutConfirm \|\| switcherOpen \|\| !!sessions\.confirm \|\| !!editTarget \|\| !!sheetTarget \|\| !!menuFor;/.test(src));
+    // 账号行的「编辑」与「备注」弹窗、手机管理账号的底部动作面板(2026-09-30)也是;账号 ⋯ 菜单(#427)也是;退出账号确认弹窗也是。
+    && /const dialogOpen = !!removeTarget \|\| localDeleteVisible \|\| guideVisible \|\| logoutConfirm \|\| signOutConfirm \|\| switcherOpen \|\| !!sessions\.confirm \|\| !!editTarget \|\| !!labels \|\| !!sheetTarget \|\| !!menuFor;/.test(src));
   ck('子页顶栏左上有返回箭头', src.includes('testID="settings-back"') && src.includes('name="chevron-back"'));
   ck('列表行带 › 箭头', src.includes('name="chevron-forward" size={18}'));
   const phonePages = readFileSync(new URL('./SettingsPhonePages.tsx', import.meta.url), 'utf8');

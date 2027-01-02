@@ -4,7 +4,7 @@ import { RAIL_HIDEABLE, setRailVisible, useRailHidden } from './rail-prefs';
 import ModalKeyboardAvoider from './ModalKeyboardAvoider';
 import { diagnosticsLine } from './diagnostics-copy';
 import { maskedHubHost } from './mask-hub-address';
-import { accountRowDetail, groupProfilesByHub } from './account-groups';
+import { accountLabelForSettings, accountRowDetail, groupProfilesByHub, settingsHubCaption } from './account-groups';
 import { t as tr } from './i18n';
 import './i18n-fatal';
 import { fatalSummary } from './fatal-report';
@@ -38,8 +38,7 @@ import { Ionicons } from './icons';
 import { HubConfig } from './api';
 import { DesktopStorageDiagnostics, HubProfile, getDesktopStorageDiagnostics, listHubProfiles, markHubProfileRequiresReauth, removeHubProfile, saveConfig, saveThemeMode, sessionIdOf } from './storage';
 import AccountSwitcher, { accountAvatarTone } from './AccountSwitcher';
-import { fullTextTitleRef } from './full-text-title';
-import { ACCOUNT_TOAST_MS, AccountActionSheet, AccountEditDialog, AccountMoreMenu, AccountToast, accountName, copyAccountLine } from './AccountRowActions';
+import { ACCOUNT_TOAST_MS, AccountActionSheet, AccountEditDialog, AccountMoreMenu, AccountToast, AccountLabelDialog, HubLabel, HubLabelButton, copyAccountLine } from './AccountRowActions';
 import { accountMenuItems, accountRowActions, type AccountMenuItem, type AccountRowAction } from './account-row-actions';
 import { pointerUi } from './pointer-ui';
 import './i18n-accounts';
@@ -59,7 +58,7 @@ import { describeAndroidUpdateRow } from './android-update-core';
 import { backupLocalHubData, deleteLocalHubData, LOCAL_HUB_PROFILE_ID, localHubStatus, openLocalHubLogs, restartLocalHub, stopLocalHub, type LocalHubResult } from './local-hub';
 import LocalTunnelCard from './LocalTunnelCard';
 import { openWorkspaceWindow } from './desktop-chat-menu';
-import { accountNicknameFor, forgetAccountNickname } from './account-nicknames';
+import { accountNicknameFor, accountNicknamesSnapshot, forgetAccountNickname, subscribeAccountNicknames } from './account-nicknames';
 import { loadNotifySettings, mutedAgents, notifyProfileKey, saveNotifySettings, subscribeNotifySettings, toggleAgentMuted, type NotifySettings } from './notify-settings';
 import { permissionOnUserAction, type PermissionStatus } from './mobile-notify-model';
 import { dndAccessGranted, mobileNotificationsSupported, notificationPermission, openAppNotificationSettings, openDndAccessSettings, requestNotificationPermission } from './mobile-notifications';
@@ -313,6 +312,9 @@ export default function SettingsScreen({
   // 切换账号面板(手机底部面板 / 宽屏对话框)。
   const [switcherOpen, setSwitcherOpen] = useState(false);
   // 每行账号的「复制」「编辑」(Vincent 2026-09-30「账号 支持一下复制 编辑」):编辑弹窗、手机的动作面板、「已复制」小条。
+  useSyncExternalStore(subscribeAccountNicknames, accountNicknamesSnapshot, accountNicknamesSnapshot);
+  const [labels, setLabels] = useState<{ profile: HubProfile; hubOnly: boolean } | null>(null);
+  const editHubLabel = (profile: HubProfile) => setLabels({ profile, hubOnly: true });
   const [editTarget, setEditTarget] = useState<HubProfile | null>(null);
   const [sheetTarget, setSheetTarget] = useState<HubProfile | null>(null);
   const [menuFor, setMenuFor] = useState<{ profile: HubProfile; anchor: { x: number; y: number; w: number; h: number } } | null>(null);
@@ -381,7 +383,7 @@ export default function SettingsScreen({
   // 子页的返回:安卓系统返回键/手势走 BackHandler(比 App.tsx 的返回处理晚注册 ⇒ 先被调用,
   // 同 ScheduledTasksScreen 的窄屏详情);网页(验收用的 web 导出)没有返回键,听 Esc。
   // 弹窗开着时让弹窗自己的 onRequestClose 处理(安卓的 Modal 会先吞掉返回键;网页的 Esc 两边都会收到)。
-  const dialogOpen = !!removeTarget || localDeleteVisible || guideVisible || logoutConfirm || signOutConfirm || switcherOpen || !!sessions.confirm || !!editTarget || !!sheetTarget || !!menuFor;
+  const dialogOpen = !!removeTarget || localDeleteVisible || guideVisible || logoutConfirm || signOutConfirm || switcherOpen || !!sessions.confirm || !!editTarget || !!labels || !!sheetTarget || !!menuFor;
   const phoneUnderlayRef = useRef<ReactNode>(null);
   useEdgeSwipeBackBlock(dialogOpen);
   useEdgeSwipeBackOverride(!!subPage && !dialogOpen, () => goBack(), { renderUnderlay: () => phoneUnderlayRef.current });
@@ -576,6 +578,7 @@ export default function SettingsScreen({
   const profileActions = (profile: HubProfile) => accountRowActions(profile, { canOpenWindow: tauriDesktop });
   const runProfileAction = (action: AccountRowAction, profile: HubProfile) => {
     if (action === 'copy') void copyAccountLine(profile).then(() => setToast(tr('accounts.copied')), error => setToast(tr('accounts.copyFailed', { msg: String(error) })));
+    else if (action === 'nickname') setLabels({ profile, hubOnly: false });
     else if (action === 'edit') setEditTarget(profile);
     else if (action === 'openWindow') void openWorkspaceWindow(profile, profiles).catch(reportError);
     else setRemoveTarget(profile);
@@ -596,14 +599,15 @@ export default function SettingsScreen({
     if (profile.profileId === LOCAL_HUB_PROFILE_ID && (!profile.displayName || /^(Local workspace|本地工作区|本机工作区)$/i.test(profile.displayName))) {
       return tr('accounts.localHubGroup');
     }
-    return profile.displayName || profile.username || tr('settings.copy.12');
+    return accountLabelForSettings(profile) || profile.displayName || profile.username || tr('settings.copy.12');
   };
   // 窄桌面窗口保留账号标识的整行宽度，验证动作移到下方。
   const stackReauth = width < 800;
   const accountRow = (profile: HubProfile, isCurrent: boolean) => {
     const local = profile.profileId === LOCAL_HUB_PROFILE_ID;
     const name = displayAccountName(profile);
-    const detail = local && name !== profile.username ? profile.username : accountRowDetail(profile, tr('accounts.network'));
+    const detail = accountLabelForSettings(profile) || local
+      ? (name !== profile.username ? profile.username : '') : accountRowDetail(profile, tr('accounts.network'));
     const label = [name, detail, !local && maskedHubHost(profile.serverUrl)].filter(Boolean).join(' · ');
     return (
       <SettingsAccountRow
@@ -807,6 +811,7 @@ export default function SettingsScreen({
     onSignOut: onSignOut ? () => requestExit('signOut') : undefined,
     onRemoveCurrent: canLogout ? () => requestExit('remove') : undefined,
     onProfileMore: openProfileMore,
+    onEditHubLabel: editHubLabel,
     pointer,
     onAddAccount,
     sessions,
@@ -1097,11 +1102,11 @@ export default function SettingsScreen({
                         <SettingsProfileCard
                           testID={`settings-profile-${currentProfile.profileId}`}
                           onMore={el => openProfileMore(currentProfile, el)}
-                          moreLabel={tr('accounts.more', { name: accountName(currentProfile) })}
+                          moreLabel={tr('accounts.more', { name: displayAccountName(currentProfile) })}
                           name={displayAccountName(currentProfile)}
                           pill={tr('accounts.currentPill')}
                           extraPill={usersAvailable ? tr('users.role.admin') : currentProfile.profileId === LOCAL_HUB_PROFILE_ID ? tr('accounts.localPill') : undefined}
-                          subtitle={[maskedHubHost(currentProfile.serverUrl), me.networkName || ''].filter(Boolean).join(' · ')}
+                          subtitle={[accountLabelForSettings(currentProfile) && currentProfile.username, settingsHubCaption(currentProfile), me.networkName || ''].filter(Boolean).join(' · ')}
                           avatarUrl={authMe?.user?.avatar_url ?? undefined}
                           hubUrl={cfg.serverUrl}
                           token={cfg.token}
@@ -1115,7 +1120,7 @@ export default function SettingsScreen({
                       <SettingsGroup separators={false} footer={profileError || undefined} footerTone="danger">
                         {show('account', 'addAccount') ? <SettingsRow label={tr('settings.copy.93')} tone="accent" icon="add-circle-outline" onPress={onAddAccount} testID="settings-add-account-row" /> : null}
                         {groupProfilesByHub(otherProfiles).map(g => (
-                          <SavedAccounts key={g.key} local={g.local} host={g.host} count={g.profiles.length}>
+                          <SavedAccounts key={g.key} local={g.local} profile={g.profiles[0]} count={g.profiles.length} onEdit={editHubLabel}>
                             {g.profiles.map(profile => accountRow(profile, false))}
                           </SavedAccounts>
                         ))}
@@ -1756,6 +1761,7 @@ export default function SettingsScreen({
         onSelect={action => { if (sheetTarget) runProfileAction(action, sheetTarget); }}
         onClose={() => setSheetTarget(null)}
       />
+      {labels ? <AccountLabelDialog {...labels} onClose={() => setLabels(null)} /> : null}
       {editTarget ? (
         <AccountEditDialog
           profile={editTarget}
@@ -1800,23 +1806,27 @@ function keepAliveStatusText(notify: NotifySettings, state: KeepAliveSnapshot): 
  * 和账号段的 SettingsGroup 左右边缘对齐。旧行自带 12 的左右内边距,这里再补 4 —— 标签左边缘 = 卡片 + 16,
  * 和积木行(SETTINGS_ROW_PAD_X)一样;分隔线的缩进同理。
  */
-function SavedAccounts({ host, local, count, children }: {
-  host: string; local: boolean; count: number; children: ReactNode;
+function SavedAccounts({ profile, local, count, children, onEdit }: {
+  profile: HubProfile; local: boolean; count: number; children: ReactNode; onEdit: (profile: HubProfile) => void;
 }) {
+  const host = maskedHubHost(profile.serverUrl);
   const [open, setOpen] = useState(true);
   const id = `settings-account-hub-${local ? 'local' : host}`;
   if (local) return <View testID={id}>{children}</View>;
   return (
     <View testID={id}>
-      <Pressable accessibilityRole="button" testID={`${id}-toggle`}
-        accessibilityLabel={tr('accounts.groupToggle', { host, n: count })}
-        accessibilityState={{ expanded: open }} aria-expanded={open} onPress={() => setOpen(v => !v)}
-        style={state => [styles.savedHub, (state.pressed || (state as { hovered?: boolean }).hovered) && styles.categoryItemHover]}>
-        <Ionicons name="cloud-outline" size={15} color={colors.textSecondary} />
-        <Text dense numberOfLines={1} ellipsizeMode="middle" ref={fullTextTitleRef(host)} style={styles.savedHost}>{host}</Text>
-        <Text dense style={styles.savedCount}>{count}</Text>
-        <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={14} color={colors.textMuted} />
-      </Pressable>
+      <View style={styles.savedHub}>
+        <Pressable accessibilityRole="button" testID={`${id}-toggle`}
+          accessibilityLabel={tr('accounts.groupToggle', { host: settingsHubCaption(profile), n: count })}
+          accessibilityState={{ expanded: open }} aria-expanded={open} onPress={() => setOpen(v => !v)}
+          style={state => [styles.savedToggle, (state.pressed || (state as { hovered?: boolean }).hovered) && styles.categoryItemHover]}>
+          <Ionicons name="cloud-outline" size={15} color={colors.textSecondary} />
+          <HubLabel profile={profile} />
+          <Text dense style={styles.savedCount}>{count}</Text>
+          <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={14} color={colors.textMuted} />
+        </Pressable>
+        <HubLabelButton profile={profile} onPress={() => onEdit(profile)} />
+      </View>
       {open ? children : null}
     </View>
   );
@@ -1908,7 +1918,7 @@ const makeStyles = () =>
   accountTitle: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: spacing.lg + SETTINGS_ROW_PAD_X, borderBottomWidth: 0 },
   accountContent: { paddingTop: 0 },
   savedHub: { minHeight: 36, paddingHorizontal: SETTINGS_ROW_PAD_X, gap: 8, flexDirection: 'row', alignItems: 'center', backgroundColor: colors.subtleFill },
-  savedHost: { color: colors.textSecondary, fontSize: 13, fontWeight: '500', flex: 1, minWidth: 0 },
+  savedToggle: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   savedCount: { color: colors.textMuted, fontSize: 12, fontVariant: ['tabular-nums'] },
   wideCardInner: {},
   groupTitle: { color: colors.textMuted, fontSize: 12, marginTop: spacing.md, marginBottom: spacing.xs },

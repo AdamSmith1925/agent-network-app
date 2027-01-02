@@ -32,12 +32,12 @@ ck('A5 🔴 the clipboard path builds its input from exactly serverUrl / usernam
 
 // ── B. 动作清单 ──
 const P = (o: any) => ({ profileId: 'p1', requiresReauth: false, ...o });
-ck('B1 a normal account on desktop: 复制 · 编辑 · 新窗口 · 移除', accountRowActions(P({}), { canOpenWindow: true }).join(',') === 'copy,edit,openWindow,remove');
-ck('B2 on phone (no windows): 复制 · 编辑 · 移除', accountRowActions(P({}), { canOpenWindow: false }).join(',') === 'copy,edit,remove');
+ck('B1 a normal account on desktop: 复制 · 编辑 · 备注 · 新窗口 · 移除', accountRowActions(P({}), { canOpenWindow: true }).join(',') === 'copy,edit,nickname,openWindow,remove');
+ck('B2 on phone (no windows): 复制 · 编辑 · 备注 · 移除', accountRowActions(P({}), { canOpenWindow: false }).join(',') === 'copy,edit,nickname,remove');
 ck('B3 Local workspace: 复制 only (+ 新窗口 on desktop) — no 编辑, no 移除',
   accountRowActions(P({ profileId: 'local-workspace' }), { canOpenWindow: false }).join(',') === 'copy'
   && accountRowActions(P({ profileId: 'local-workspace' }), { canOpenWindow: true }).join(',') === 'copy,openWindow');
-ck('B4 an account that needs re-login can still be copied / edited / removed, but not opened in a window', accountRowActions(P({ requiresReauth: true }), { canOpenWindow: true }).join(',') === 'copy,edit,remove');
+ck('B4 an account that needs re-login can still be copied / edited / removed, but not opened in a window', accountRowActions(P({ requiresReauth: true }), { canOpenWindow: true }).join(',') === 'copy,edit,nickname,remove');
 ck('B5 the current account gets the same actions (no special-casing)', accountRowActions(P({ profileId: 'cur' }), { canOpenWindow: true }).includes('edit'));
 
 // ── C. 编辑前的验证 ──
