@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo, useState } from 'react';
 import { Image, Platform, type ImageProps } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import { appFetch } from './app-fetch';
+import { nodeAvatarPath } from './node-avatar';
 import { userAvatarPath } from './user-avatar-upload';
 import { acquireUserAvatarWith, fetchUserAvatarBytes, type AvatarResource } from './user-avatar-download';
 import { bytesToBase64 } from './voice-wav';
@@ -24,23 +25,24 @@ async function loadAvatar(url: string, token: string): Promise<AvatarResource> {
 }
 
 /** Reauthorize on every mount. Temporary pixels are released on unmount, never reused as an ACL cache. */
-const UserAvatarImage = memo(function UserAvatarImage({ value, hubUrl, token, fadeDuration, resizeMethod, ...props }: Omit<ImageProps, 'source'> & {
-  value: string; hubUrl: string; token?: string;
+const UserAvatarImage = memo(function UserAvatarImage({ value, hubUrl, token, nodeId, networkId, fadeDuration, resizeMethod, ...props }: Omit<ImageProps, 'source'> & {
+  value: string; hubUrl: string; token?: string; nodeId?: string; networkId?: string;
 }) {
-  const avatar = userAvatarPath(value);
-  const key = JSON.stringify([hubUrl, token, value]);
+  const avatar = nodeId !== undefined ? nodeAvatarPath(value, nodeId) : userAvatarPath(value)?.path;
+  const key = JSON.stringify([hubUrl, token, networkId, nodeId, value]);
   const [local, setLocal] = useState<{ key: string; uri: string } | null>(null);
   useEffect(() => {
     if (!avatar || !token) return;
     let live = true;
     let release: (() => void) | undefined;
-    void acquireUserAvatarWith({ serverUrl: hubUrl, token }, value, loadAvatar).then(lease => {
+    void acquireUserAvatarWith({ serverUrl: hubUrl, token }, value, loadAvatar,
+      nodeId !== undefined ? { nodeId, networkId } : undefined).then(lease => {
       release = lease.release;
       if (live) setLocal({ key, uri: lease.uri });
       else release();
     }).catch(() => { /* Keep the caller's fallback, never retry without auth. */ });
     return () => { live = false; release?.(); };
-  }, [key, avatar?.path, hubUrl, token, value]);
+  }, [key, avatar, hubUrl, token, networkId, nodeId, value]);
   const localUri = avatar && local?.key === key ? local.uri : null;
   const localSource = useMemo(() => (localUri ? { uri: localUri } : null), [localUri]);
   const externalSource = useMemo(() => ({ uri: value }), [value]);
@@ -48,7 +50,7 @@ const UserAvatarImage = memo(function UserAvatarImage({ value, hubUrl, token, fa
   const resolvedResizeMethod = resizeMethod ?? (Platform.OS === 'android' ? 'resize' : undefined);
   if (avatar) return localSource ? <Image {...props} fadeDuration={resolvedFade} resizeMethod={resolvedResizeMethod} source={localSource} /> : null;
   // Protected/legacy API routes must not fall through to unauthenticated external image loading.
-  if (value.startsWith('/') || /\/api\/(?:files\/|users\/[^/?#]*\/avatar)/i.test(value) || !validateCustomAvatarUrl(value).ok) return null;
+  if (nodeId !== undefined || value.startsWith('/') || /\/api\/(?:files\/|users\/[^/?#]*\/avatar)/i.test(value) || !validateCustomAvatarUrl(value).ok) return null;
   return <Image {...props} fadeDuration={resolvedFade} resizeMethod={resolvedResizeMethod} source={externalSource} />;
 });
 

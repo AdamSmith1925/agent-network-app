@@ -84,7 +84,8 @@ import { Ionicons } from './icons';
 import AliasAvatar from './AliasAvatar';
 import DegradedBadge from './DegradedBadge';
 import { nodeDegraded } from './node-degraded';
-import AvatarEditSection from './AvatarEditSection';
+import { nodeDirectoryDenied } from './api';
+import AvatarEditSection, { AvatarCamera, NodeAvatarDialog, useNodeAvatarEditor } from './AvatarEditSection';
 import * as Clipboard from 'expo-clipboard';
 import { fetchOrg } from './org-api';
 import NodeDescriptionCard from './NodeDescriptionCard';
@@ -405,6 +406,10 @@ export default function NodeDetailScreen({
     [cfg, effectiveNetworkId],
   );
   const effectiveNodeId = resolvedScope.nodeId;
+  const avatarNode = node?.alias === alias && readySession?.alias === alias &&
+    (!readySession.node_id || readySession.node_id === node.node_id) ? node : null;
+  const avatarEditor = useNodeAvatarEditor(effectiveCfg, alias, avatarNode, readOnly);
+  const avatarTarget = avatarNode ? { cfg: effectiveCfg, node: avatarNode } : undefined;
   const tokenUsageIndex = useTokenUsageIndex(effectiveCfg, true, [
     effectiveNetworkId ?? null,
   ]);
@@ -602,8 +607,8 @@ export default function NodeDetailScreen({
     const nodesCfg = effectiveCfgRef.current;
     void fetchHubNode(nodesCfg, { alias, force: true })
       .then(result => {
-        const matched = result.node;
-        setNode(prev => (matched || nodesCfg === effectiveCfgRef.current ? matched : prev));
+        if (nodesCfg !== effectiveCfgRef.current) return;
+        setNode(result.node);
         const cachedNames = peekCachedHubNodeNames(nodesCfg);
         if (cachedNames.length > 0) setKnownNames(cachedNames);
         setNodeListState('loaded');
@@ -611,7 +616,11 @@ export default function NodeDetailScreen({
           void syncAuthorizedLocalNodes(nodesCfg, { nodeIds: result.matches.map(item => item.node_id), source: 'nodes' });
         }
       })
-      .catch(() => setNodeListState('failed'));
+      .catch(error => {
+        if (nodesCfg !== effectiveCfgRef.current) return;
+        if (nodeDirectoryDenied(error)) setNode(null);
+        setNodeListState('failed');
+      });
     try {
       const data = await fetchNodeStatus(cfg, alias);
       const found = (data.sessions ?? []).find(s => s.alias === alias);
@@ -648,7 +657,11 @@ export default function NodeDetailScreen({
           void syncAuthorizedLocalNodes(effectiveCfg, { nodeIds: result.matches.map(item => item.node_id), source: 'nodes' });
         }
       })
-      .catch(() => { if (live) setNodeListState('failed'); });
+      .catch(error => {
+        if (!live) return;
+        if (nodeDirectoryDenied(error)) setNode(null);
+        setNodeListState('failed');
+      });
     return () => { live = false; };
   }, [alias, cfg.networkId, effectiveCfg, effectiveNetworkId]);
 
@@ -697,7 +710,7 @@ export default function NodeDetailScreen({
   const [knownNames, setKnownNames] = useState<string[]>(() => initialSeed.knownNames);
   const [cloneOpen, setCloneOpen] = useState(false);
   // 切到其他节点时同步重置首帧缓存快照，避免沿用上一个节点状态或闪白屏。
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (mountedSeedRef.current) {
       mountedSeedRef.current = false;
       return;
@@ -1187,26 +1200,29 @@ export default function NodeDetailScreen({
   const headerCard = compact ? (
     <View testID="node-detail-header-card" style={localStyles.compactHeaderWrap}>
       <View style={localStyles.compactHeaderRow}>
-        {canOpenChat ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('chat.sender.message')}
-            testID="node-detail-avatar-chat"
-            onPress={openNodeChat}
-            onFocus={() => setFocusedHeaderKey('avatar')}
-            onBlur={() => setFocusedHeaderKey(prev => (prev === 'avatar' ? null : prev))}
-            style={({ pressed }) => [
-              localStyles.avatarHitCompact,
-              webFocusReset,
-              pressed && { backgroundColor: pane.groupedRowPressed },
-              headerFocusStyle('avatar'),
-            ]}
-          >
-            <AliasAvatar alias={s.alias} size={44} />
-          </Pressable>
-        ) : (
-          <AliasAvatar alias={s.alias} size={44} />
-        )}
+        <View style={{ flexDirection: 'row', alignItems: 'flex-end', zIndex: 1 }}>
+          {canOpenChat ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('chat.sender.message')}
+              testID="node-detail-avatar-chat"
+              onPress={openNodeChat}
+              onFocus={() => setFocusedHeaderKey('avatar')}
+              onBlur={() => setFocusedHeaderKey(prev => (prev === 'avatar' ? null : prev))}
+              style={({ pressed }) => [
+                localStyles.avatarHitCompact,
+                webFocusReset,
+                pressed && { backgroundColor: pane.groupedRowPressed },
+                headerFocusStyle('avatar'),
+              ]}
+            >
+              <AliasAvatar alias={s.alias} size={44} target={avatarTarget} />
+            </Pressable>
+          ) : (
+            <AliasAvatar alias={s.alias} size={44} target={avatarTarget} />
+          )}
+          {avatarEditor.allowed ? <AvatarCamera open={avatarEditor.open} /> : null}
+        </View>
         <View style={localStyles.compactIdentityCol}>
           <View style={localStyles.identityLine1}>
             <Text
@@ -1264,26 +1280,29 @@ export default function NodeDetailScreen({
       workspace && { backgroundColor: pane.card, paddingVertical: 14 }]}>
       <View style={localStyles.desktopHeaderLeft}>
         {workspace ? backButton : null}
-        {canOpenChat ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('chat.sender.message')}
-            testID="node-detail-avatar-chat"
-            onPress={openNodeChat}
-            onFocus={() => setFocusedHeaderKey('avatar')}
-            onBlur={() => setFocusedHeaderKey(prev => (prev === 'avatar' ? null : prev))}
-            style={({ pressed }) => [
-              localStyles.avatarHitDesktop,
-              webFocusReset,
-              pressed && { backgroundColor: pane.groupedRowPressed },
-              headerFocusStyle('avatar'),
-            ]}
-          >
-            <AliasAvatar alias={s.alias} size={56} />
-          </Pressable>
-        ) : (
-          <AliasAvatar alias={s.alias} size={56} />
-        )}
+        <View style={{ flexDirection: 'row', alignItems: 'flex-end', zIndex: 1 }}>
+          {canOpenChat ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('chat.sender.message')}
+              testID="node-detail-avatar-chat"
+              onPress={openNodeChat}
+              onFocus={() => setFocusedHeaderKey('avatar')}
+              onBlur={() => setFocusedHeaderKey(prev => (prev === 'avatar' ? null : prev))}
+              style={({ pressed }) => [
+                localStyles.avatarHitDesktop,
+                webFocusReset,
+                pressed && { backgroundColor: pane.groupedRowPressed },
+                headerFocusStyle('avatar'),
+              ]}
+            >
+              <AliasAvatar alias={s.alias} size={56} target={avatarTarget} />
+            </Pressable>
+          ) : (
+            <AliasAvatar alias={s.alias} size={56} target={avatarTarget} />
+          )}
+          {avatarEditor.allowed ? <AvatarCamera open={avatarEditor.open} /> : null}
+        </View>
         <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap', minWidth: 0 }}>
             <Text
@@ -1885,8 +1904,7 @@ export default function NodeDetailScreen({
             </Text>
           </View>
         </View>}
-        {/* R2 avatar editor (pool picker + custom URL; pre-disclosure for session-only) */}
-        {!readOnly ? <AvatarEditSection cfg={effectiveCfg} alias={s.alias} /> : null}
+        {!readOnly ? <AvatarEditSection cfg={effectiveCfg} alias={s.alias} node={avatarNode} editor={avatarEditor} /> : null}
       </View>
     );
     if (section === 'model') return (
@@ -2191,8 +2209,12 @@ export default function NodeDetailScreen({
       keyboardVerticalOffset={Platform.OS === 'android' ? (StatusBar.currentHeight ?? 0) : 0}
     >
       {iosKeyboard.probe}
+      {avatarNode && avatarEditor.visible ? (
+        <NodeAvatarDialog cfg={effectiveCfg} node={avatarNode} close={avatarEditor.close}
+          onSaved={avatar_url => setNode(prev => prev?.node_id === avatarNode.node_id ? { ...prev, avatar_url } : prev)} />
+      ) : null}
       {workspace && chrome.headerCard ? (
-        <View testID="screen-header" accessibilityLabel={readOnly ? '节点信息' : '节点详情'}>{headerCard}</View>
+        <View testID="screen-header" style={{ zIndex: 1 }} accessibilityLabel={readOnly ? '节点信息' : '节点详情'}>{headerCard}</View>
       ) : <>{header}{chrome.headerCard ? headerCard : null}</>}
       <View style={{ flex: 1, flexDirection: compact ? 'column' : 'row', minHeight: 0,
         backgroundColor: workspace ? pane.bg : undefined }}>
@@ -2395,6 +2417,7 @@ export default function NodeDetailScreen({
 // Rebuilt on every restyle: it reads `spacing` (density-scaled) and ds() (src/ui-scale.ts).
 const makeLocalStyles = () => StyleSheet.create({
   headerCard: {
+    zIndex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -2404,6 +2427,7 @@ const makeLocalStyles = () => StyleSheet.create({
     borderBottomWidth: 1,
   },
   compactHeaderWrap: {
+    zIndex: 1,
     paddingTop: 12,
     paddingBottom: 8,
     paddingHorizontal: 16,

@@ -8,40 +8,46 @@ import type { HubConfig } from './api';
 import { appFetch } from './app-fetch';
 
 export function uploadLocalUserAvatar(cfg: HubConfig, userId: string, image: PickedImage): Promise<string> {
-  return postUserAvatarWith(cfg, userId, image, async (url, prepared, token) => {
-    const ctrl = new AbortController();
-    const task = Platform.OS !== 'web' ? FileSystem.createUploadTask(url, prepared.uri, {
-      httpMethod: 'POST', uploadType: FileSystem.FileSystemUploadType.MULTIPART,
-      fieldName: 'file', mimeType: 'image/png', parameters: {},
-      headers: { Authorization: `Bearer ${token}` },
-      sessionType: FileSystem.FileSystemSessionType.FOREGROUND,
-    }) : null;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const request = async () => {
-        if (task) {
-          const response = await task.uploadAsync();
-          if (!response) throw new Error('avatar_upload_cancelled');
-          return { status: response.status, body: response.body };
-        }
-        if (!prepared.webFile) throw new Error('avatar_browser_file_missing');
-        const body = new FormData();
-        body.append('file', prepared.webFile, 'avatar.png');
-        const response = await appFetch(url, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body, signal: ctrl.signal });
-        return { status: response.status, body: await response.text() };
-      };
-      return await Promise.race([request(), new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
-          ctrl.abort();
-          if (task) void task.cancelAsync().catch(() => {});
-          reject(new Error('avatar_upload_timeout'));
-        }, 120_000);
-      })]);
-    } finally {
-      clearTimeout(timer);
-      if (task) await FileSystem.deleteAsync(prepared.uri, { idempotent: true }).catch(() => {});
-    }
-  });
+  return postUserAvatarWith(cfg, userId, image, sendAvatarFile).finally(() => releasePreparedAvatar(image));
+}
+
+export function releasePreparedAvatar(image: PickedImage) {
+  if (Platform.OS !== 'web') void FileSystem.deleteAsync(image.uri, { idempotent: true }).catch(() => {});
+}
+
+// Shared transport. Node previews own the prepared file until cancel or success, including retries.
+export async function sendAvatarFile(url: string, prepared: PickedImage, token: string) {
+  const ctrl = new AbortController();
+  const task = Platform.OS !== 'web' ? FileSystem.createUploadTask(url, prepared.uri, {
+    httpMethod: 'POST', uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+    fieldName: 'file', mimeType: 'image/png', parameters: {},
+    headers: { Authorization: `Bearer ${token}` },
+    sessionType: FileSystem.FileSystemSessionType.FOREGROUND,
+  }) : null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const request = async () => {
+      if (task) {
+        const response = await task.uploadAsync();
+        if (!response) throw new Error('avatar_upload_cancelled');
+        return { status: response.status, body: response.body };
+      }
+      if (!prepared.webFile) throw new Error('avatar_browser_file_missing');
+      const body = new FormData();
+      body.append('file', prepared.webFile, 'avatar.png');
+      const response = await appFetch(url, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body, signal: ctrl.signal });
+      return { status: response.status, body: await response.text() };
+    };
+    return await Promise.race([request(), new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        ctrl.abort();
+        if (task) void task.cancelAsync().catch(() => {});
+        reject(new Error('avatar_upload_timeout'));
+      }, 120_000);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function pickUserAvatar(): Promise<PickedImage | null> {

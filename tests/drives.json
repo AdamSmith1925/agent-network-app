@@ -745,6 +745,10 @@
       "kind": "stub",
       "secs": 7
     },
+    "test-node-avatar/drive.mjs": {
+      "kind": "stub",
+      "secs": 45
+    },
     "test-node-info-back/drive.mjs": {
       "kind": "stub",
       "secs": 9
