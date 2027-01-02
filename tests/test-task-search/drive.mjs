@@ -104,7 +104,7 @@ const settle = (page) => page.waitForTimeout(400); // > the 120ms debounce + a r
 const { url, close } = await serveExport(WEB);
 const browser = await chromium.launch({ headless: true, executablePath: findChromium(), args: ['--disable-web-security'] });
 
-async function open(page, kind) {
+async function open(page, kind, vp) {
   await page.goto(kind === 'desktop' ? url : `${url}?safeAreaSim=0,0,0,0`);
   if (kind === 'desktop') {
     await page.locator('[data-testid="desktop-rail"] [aria-label="任务"]').first().click({ timeout: 30000 });
@@ -114,11 +114,16 @@ async function open(page, kind) {
   }
   await page.locator(tid('tasks-view-list')).first().click({ timeout: 20000 });
   await page.locator(tid('req-row-s1')).first().waitFor({ timeout: 20000 });
+  await page.getByTestId('task-archive-archived').first().filter({ hasText: /1$/ }).waitFor();
+  const initial = await shown(page, 'req-row-');
+  record(vp, 'initial view excludes archives', { rows: initial === UNARCHIVED }, { rows: initial });
   await page.getByTestId('task-archive-all').first().click();
+  await page.getByTestId('req-row-z1').first().waitFor();
   await page.waitForTimeout(600);
 }
 
-const ALL = 's1,s2,s3,s4,s5,s6,s7,s8';
+const UNARCHIVED = 's1,s2,s3,s4,s5,s6,s7,s8';
+const ALL = UNARCHIVED + ',z1';
 const VIEWPORTS = [
   { w: 1320, h: 754, kind: 'desktop' },
   { w: 1000, h: 700, kind: 'desktop' },
@@ -136,7 +141,7 @@ for (const theme of ['light', 'dark']) {
     await page.addInitScript(fixture);
     await page.addInitScript(initScript, { theme });
     try {
-      await open(page, v.kind);
+      await open(page, v.kind, vp);
     } catch (e) {
       record(vp, 'open', { opened: false }, { error: String(e).split('\n')[0] });
       await ctx.close();
