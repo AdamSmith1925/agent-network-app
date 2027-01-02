@@ -145,7 +145,13 @@ async function check(mobile) {
       await id('tasks-view-list').click();
       await id('task-list-retry').waitFor();
       assert.match(await id('task-archive-archived').innerText(), /—/);
-      await page.evaluate(() => { window.archiveFault = false; window.multiPage = true; });
+      // Keep polling from recovering the fixture before the user clicks Retry.
+      await id('task-list-retry').evaluate(button => {
+        button.addEventListener('click', () => {
+          window.archiveFault = false;
+          window.multiPage = true;
+        }, { once: true, capture: true });
+      });
       await id('task-list-retry').click();
       await counts(75, 23, 52, 23);
       await choose('archived');
