@@ -32,7 +32,9 @@ import {
   type ChatInfoRowKey,
   type ChatInfoStatusTone,
 } from './chat-info-model';
-import AgyQuotaCard from './AgyQuotaCard';
+import { formatAgyQuotaHeaderSummary } from './agy-quota-model';
+import { CodexQuotaFallbackBar } from './CodexModelSourcePicker';
+import AgyQuotaCard, { panelQuotaDotColor } from './AgyQuotaCard';
 import CodexQuotaCard from './CodexQuotaCard';
 import GrokQuotaCard from './GrokQuotaCard';
 import TokenUsageCard from './TokenUsageCard';
@@ -51,7 +53,7 @@ import type {
   CodexQuotaFallbackBanner,
 } from './codex-model-source';
 import type { ParsedGrokQuota } from './grok-quota-model';
-import type { NodeTokenUsageSummary, OpencodeUsageSnapshot } from './token-usage-model';
+import { formatTokenUsageBadge, type NodeTokenUsageSummary, type OpencodeUsageSnapshot } from './token-usage-model';
 import { elevated, shadowOnly } from './elevation';
 
 /** 行高下限:手指目标 48 dp,界面密度调大时跟着变高。 */
@@ -110,6 +112,7 @@ export default function ChatInfoPanel({
   onRow,
   agyQuota,
   codexQuota,
+  quotaSummary,
   autoExpandCodexQuota,
   onCodexQuotaAutoExpanded,
   onRefreshCodexQuota,
@@ -155,6 +158,7 @@ export default function ChatInfoPanel({
   agyQuota?: AgyQuotaSnapshot | null;
   /** #5937 — optional Codex 5h/weekly quota snapshot (mutually exclusive with agyQuota by provider). */
   codexQuota?: ParsedCodexQuota | null;
+  quotaSummary?: string | null;
   /** #5937 — auto-expand CodexQuotaCard when opened directly from the desktop header capsule. */
   autoExpandCodexQuota?: boolean;
   onCodexQuotaAutoExpanded?: () => void;
@@ -207,7 +211,7 @@ export default function ChatInfoPanel({
 }) {
   const { colors, mode: chatMode } = useChatTheme();
   const safe = useModalSafePadding('fullScreen');
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const styles = useMemo(() => makeStyles(colors, chatMode), [colors, chatMode]);
   const suppressDismissRef = useRef(!!suppressDismiss);
   suppressDismissRef.current = !!suppressDismiss;
@@ -250,6 +254,25 @@ export default function ChatInfoPanel({
     observer?.observe(panel);
     return () => observer?.disconnect();
   }, [senderAnchor]);
+  const [usageOpen, setUsageOpen] = useState(false);
+  const [usageKbFocused, setUsageKbFocused] = useState(false);
+  const usageButton = useRef<View>(null);
+  const autoOpen = !!(autoExpandCodexQuota || autoExpandGrokQuota);
+  useEffect(() => {
+    if (!visible) {
+      setUsageOpen(false);
+      return;
+    }
+    if (!autoOpen) return;
+    setUsageOpen(true);
+    if (autoExpandCodexQuota) onCodexQuotaAutoExpanded?.();
+    if (autoExpandGrokQuota) onGrokQuotaAutoExpanded?.();
+    if (Platform.OS !== 'web') return;
+    // The header shortcut replaces the usage popover. Focus the persistent disclosure after mount.
+    const button = usageButton.current as unknown as HTMLElement | null;
+    button?.scrollIntoView?.({ block: 'nearest' });
+    button?.focus?.({ preventScroll: true });
+  }, [visible, autoOpen, autoExpandCodexQuota, autoExpandGrokQuota, onCodexQuotaAutoExpanded, onGrokQuotaAutoExpanded]);
   const [contextKbFocused, setContextKbFocused] = useState(false);
   useEdgeSwipeBackBlock(visible);
 
@@ -273,11 +296,23 @@ export default function ChatInfoPanel({
     [agyQuota, codexQuota],
   );
   const compactCodexFallback = effectivePanelWidth > 0 && effectivePanelWidth <= 340;
-  const telemetryAndSessionSection = (
+  const usageExpanded = usageOpen || autoOpen;
+  const usageTitle = t('chat.info.quotaUsage');
+  const agySummary = formatAgyQuotaHeaderSummary(agyQuota, { lang: language });
+  const quotaText = agySummary?.text
+    ?? (hasVisibleCodexQuota && codexModelSource?.status === 'hub_provider' ? t('chat.info.quotaPaused') : quotaSummary);
+  const usageText = formatTokenUsageBadge(tokenUsage, { compact: compactPanelSummary, lang: language })?.text;
+  const summary = [quotaText, usageText].filter(Boolean).join(' · ') || (nodeId ? t('token.usage.emptyShort') : '');
+  const contextPreview = contextStatus.kind === 'ready' ? contextStatus.ring.pctText : null;
+  const usageLabel = usageExpanded ? usageTitle : [
+    usageTitle, summary, contextPreview && t('token.context.headerPrefix') + ' ' + contextPreview,
+  ].filter(Boolean).join(', ');
+
+  const usageDetails = (
     <>
       <AgyQuotaCard
         quota={agyQuota}
-        variant="panel"
+        variant="inline"
         compactSummary={compactPanelSummary}
         panelWidth={effectivePanelWidth}
         onOpenLogin={onOpenAgyLogin}
@@ -286,49 +321,36 @@ export default function ChatInfoPanel({
       <CodexQuotaCard
         quota={codexQuota}
         agyQuota={agyQuota}
-        variant="panel"
-        compactSummary={compactPanelSummary}
-        panelWidth={effectivePanelWidth}
-        autoExpand={autoExpandCodexQuota}
-        onAutoExpanded={onCodexQuotaAutoExpanded}
+        variant="inline"
         onRefreshQuota={onRefreshCodexQuota}
         modelSource={codexModelSource}
-        fallbackBanner={codexFallbackBanner}
-        onOpenFallbackPicker={onOpenCodexFallbackPicker}
         onSwitchToOfficial={onSwitchCodexToOfficial}
         officialExhausted={codexOfficialExhausted}
         canSwitchToOfficial={canSwitchCodexToOfficial}
         switchBusy={codexSourceSwitchBusy}
-        compactFallback={compactCodexFallback}
         testID="chat-info-codex-quota"
       />
       <GrokQuotaCard
         quota={grokQuota}
         agyQuota={agyQuota}
         codexQuota={codexQuota}
-        variant="panel"
-        compactSummary={compactPanelSummary}
-        panelWidth={effectivePanelWidth}
-        autoExpand={autoExpandGrokQuota}
-        onAutoExpanded={onGrokQuotaAutoExpanded}
+        variant="inline"
         onRefreshQuota={onRefreshGrokQuota}
         testID="chat-info-grok-quota"
       />
       <TokenUsageCard
         usage={tokenUsage}
-        opencodeUsage={opencodeUsage}
+        opencodeUsage={onOpenContextDetails ? null : opencodeUsage}
         agyQuota={agyQuota}
         cfg={cfg}
         nodeId={nodeId}
         networkId={networkId}
-        variant="panel"
-        compactSummary={compactPanelSummary}
-        panelWidth={effectivePanelWidth}
+        variant="inline"
         showWhenEmpty={Boolean(nodeId)}
         testID="chat-info-token-usage"
       />
       {onOpenContextDetails ? (
-        <View style={styles.insetCard} testID="chat-info-context-card">
+        <View style={styles.usageContext} testID="chat-info-context-card">
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${contextTitleText} · ${contextSummaryText}`}
@@ -388,6 +410,58 @@ export default function ChatInfoPanel({
               testID="chat-info-context-chevron"
             />
           </Pressable>
+        </View>
+      ) : null}
+    </>
+  );
+
+  const telemetryAndSessionSection = (
+    <>
+      {onOpenContextDetails || agyQuota || codexQuota || grokQuota || tokenUsage || opencodeUsage ? (
+        <View style={styles.insetCard} testID="chat-info-usage">
+          <Pressable
+            ref={usageButton}
+            testID="chat-info-usage-toggle"
+            accessibilityRole="button"
+            accessibilityLabel={usageLabel}
+            accessibilityState={{ expanded: usageExpanded }}
+            aria-expanded={usageExpanded}
+            onPress={() => setUsageOpen(open => !open)}
+            onFocus={(e: any) => setUsageKbFocused(isKeyboardFocusEvent(e))}
+            onBlur={() => setUsageKbFocused(false)}
+            style={({ pressed }) => [styles.insetRow, WEB_PRESSABLE_RESET, usageKbFocused && styles.focusedRow, pressed && styles.pressed]}
+          >
+            <View style={styles.panelIconSlot}>
+              <View testID="chat-info-usage-icon" style={[styles.panelIconBadge, { backgroundColor: colors.tonalBg }]}>
+                <Ionicons name="stats-chart-outline" size={16} color={pickAccessibleColor(colors.accent, colors.tonalBg, 3, colors.text)} />
+              </View>
+            </View>
+            <View style={styles.usageHeading}>
+              <View style={styles.usageTitleRow}>
+                <Text style={styles.insetLabel} testID="chat-info-usage-title">{usageTitle}</Text>
+                {!usageExpanded && contextStatus.kind === 'ready' ? (
+                  <View style={styles.insetRight}>
+                    <ContextRingSvg state={contextStatus.ring} size={16} strokeWidth={2} testID="chat-info-usage-ring" />
+                    <Text testID="chat-info-usage-pct" style={styles.insetMuted}>{t('token.context.headerPrefix')} {contextPreview}</Text>
+                  </View>
+                ) : null}
+              </View>
+              {!usageExpanded && summary ? (
+                <View style={styles.usageSummaryRow}>
+                  {agySummary ? <View testID="chat-info-usage-dot" style={[styles.usageDot, { backgroundColor: panelQuotaDotColor(agySummary.tone) }]} /> : null}
+                  <Text style={styles.insetMuted} testID="chat-info-usage-summary">{summary}</Text>
+                </View>
+              ) : null}
+            </View>
+            <Ionicons testID="chat-info-usage-chevron" name={usageExpanded ? 'chevron-up' : 'chevron-down'} size={16} color={colors.textSecondary} style={styles.insetChevron} />
+          </Pressable>
+          {hasVisibleCodexQuota && codexModelSource?.status !== 'hub_provider' && codexFallbackBanner && onOpenCodexFallbackPicker ? (
+            <View style={styles.usageWarning}>
+              <CodexQuotaFallbackBar banner={codexFallbackBanner} variant="panel" compact={compactCodexFallback}
+                onPress={onOpenCodexFallbackPicker} testID="chat-info-codex-quota-fallback-bar" />
+            </View>
+          ) : null}
+          {usageExpanded ? usageDetails : null}
         </View>
       ) : null}
       {cfg && sessionControlTarget ? (
@@ -991,6 +1065,12 @@ const makeStyles = (colors = appColors, mode = themeMode()) => StyleSheet.create
     ...(Platform.OS === 'web' ? ({ boxShadow: `inset 0 0 0 2px ${colors.accent}` } as any) : null),
   },
   focusedBtn: { borderColor: colors.accent, borderWidth: 1.5 },
+  usageHeading: { flex: 1, minWidth: 0, gap: 2 },
+  usageTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', columnGap: spacing.sm },
+  usageSummaryRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  usageDot: { width: 6, height: 6, borderRadius: radius.pill },
+  usageContext: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  usageWarning: { paddingHorizontal: spacing.md + 2, paddingBottom: spacing.sm + 4 },
   insetCard: {
     marginTop: spacing.md,
     marginHorizontal: spacing.lg,

@@ -82,7 +82,7 @@ function shouldStackPanelSummary(opts: {
 }
 
 /** Panel-only WCAG AA status dot color (≥ 3:1 against colors.card in all 10 theme palettes). */
-function panelQuotaDotColor(tone: AgyQuotaTone): string {
+export function panelQuotaDotColor(tone: AgyQuotaTone): string {
   if (tone === 'critical') return colors.failed;
   if (tone === 'warning') return colors.blocked;
   return quotaToneColor('healthy');
@@ -211,7 +211,7 @@ export default function AgyQuotaCard({
 }: {
   quota: AgyQuotaSnapshot | null | undefined;
   /** 'card' for NodeDetailScreen; 'panel' for ChatInfoPanel inset rounded collapsible card. */
-  variant?: 'card' | 'panel';
+  variant?: 'card' | 'panel' | 'inline';
   /** In ultra-narrow drawers (< 340px), condense panel summary to weekly pct only. */
   compactSummary?: boolean;
   /** Optional ChatInfoPanel effective width used to avoid squeezing title/summary/chevron. */
@@ -366,7 +366,7 @@ export default function AgyQuotaCard({
   ));
 
   // #6145 / #6165 — Inset rounded card matching ChatInfoPanel.styles.groupCard / row pixel-for-pixel.
-  if (variant === 'panel') {
+  if (variant === 'panel' || (variant === 'inline' && parsed.status !== 'ok')) {
     const titleText = t('agy.quota.title');
     const panelLeftIcon = (
       <View
@@ -433,7 +433,7 @@ export default function AgyQuotaCard({
       return (
         <View
           testID={testID}
-          style={[styles.panelGroup, { backgroundColor: colors.card, borderColor: colors.border }]}
+          style={[variant === 'inline' ? styles.inlineStatus : styles.panelGroup, { backgroundColor: colors.card, borderColor: colors.border }]}
         >
           {loginAction ? (
             <Pressable
@@ -475,7 +475,7 @@ export default function AgyQuotaCard({
       return (
         <View
           testID={testID}
-          style={[styles.panelGroup, { backgroundColor: colors.card, borderColor: colors.border }]}
+          style={[variant === 'inline' ? styles.inlineStatus : styles.panelGroup, { backgroundColor: colors.card, borderColor: colors.border }]}
         >
           <View style={styles.panelRow} testID={`${testID}-unavailable`}>
             {panelLeftIcon}
@@ -643,6 +643,7 @@ export default function AgyQuotaCard({
       testID={testID}
       style={[
         styles.card,
+        variant === 'inline' && { borderRadius: 0, borderWidth: 0, borderTopWidth: StyleSheet.hairlineWidth },
         styles.cardStandalone,
         {
           backgroundColor: colors.card,
@@ -741,7 +742,7 @@ export default function AgyQuotaCard({
         </View>
       ) : null}
 
-      {parsed.status === 'ok' ? renderOkDetailContent(false) : null}
+      {parsed.status === 'ok' ? renderOkDetailContent(variant === 'inline') : null}
     </View>
   );
 }
@@ -858,6 +859,7 @@ const makeStyles = () => StyleSheet.create({
     marginTop: 0,
   },
   // #6145 — Inset rounded card matching ChatInfoPanel.styles.groupCard/row pixel-for-pixel.
+  inlineStatus: { borderTopWidth: StyleSheet.hairlineWidth },
   panelGroup: {
     marginTop: spacing.md,
     marginHorizontal: spacing.lg,

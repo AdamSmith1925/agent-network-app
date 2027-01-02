@@ -211,16 +211,16 @@ try {
 
       // Open ChatInfoPanel via header ⋯ first to inspect collapsed state & alignment ≤1px
       await page.locator(tid('chat-header-more')).first().click();
-      await page.locator(tid('chat-info-codex-quota')).first().waitFor({ state: 'visible', timeout: 6000 });
+      await page.locator(tid('chat-info-usage')).first().waitFor({ state: 'visible', timeout: 6000 });
       await page.waitForTimeout(250);
       const collapsedMetrics = await page.evaluate(() => {
-        const card = document.querySelector('[data-testid="chat-info-codex-quota"]');
-        const ctxCard = document.querySelector('[data-testid="chat-info-context-card"]');
-        const title = document.querySelector('[data-testid="chat-info-codex-quota-panel-title"]');
-        const ctxTitle = document.querySelector('[data-testid="chat-info-context-title"]');
-        const summary = document.querySelector('[data-testid="chat-info-codex-quota-panel-summary"]');
-        const sep = document.querySelector('[data-testid="chat-info-codex-quota-panel-sep"]');
-        const toggle = document.querySelector('[data-testid="chat-info-codex-quota-panel-toggle"]');
+        const card = document.querySelector('[data-testid="chat-info-usage"]');
+        const ctxCard = document.querySelector('[data-testid="chat-info-group-1"]');
+        const title = document.querySelector('[data-testid="chat-info-usage-title"]');
+        const ctxTitle = document.querySelector('[data-testid="chat-info-row-search-label"]');
+        const summary = document.querySelector('[data-testid="chat-info-usage-summary"]');
+        const sep = document.querySelector('[data-testid="chat-info-codex-quota"]');
+        const toggle = document.querySelector('[data-testid="chat-info-usage-toggle"]');
         const cr = card?.getBoundingClientRect();
         const xr = ctxCard?.getBoundingClientRect();
         const tr = title?.getBoundingClientRect();
@@ -238,7 +238,7 @@ try {
       });
       await page.screenshot({ path: `${OUT}/desktop-light-collapsed.png` });
       ck('desktop/1280 light collapsed CodexQuotaCard aligns ≤1px with neighbor insetCard, ≥48px row, 0 residual divider',
-        collapsedMetrics.summary === '5h 72% · 周 41%'
+        collapsedMetrics.summary.startsWith('5h 72% · 周 41%')
         && collapsedMetrics.sepCount === 0
         && collapsedMetrics.leftDelta <= 1
         && collapsedMetrics.rightDelta <= 1
@@ -259,11 +259,11 @@ try {
         && (await row.boundingBox()).height >= 44
         && (await page.locator(tid('chat-context-popover-empty-all')).count()) === 0);
       await row.click();
-      await page.locator(tid('chat-info-codex-quota-panel-body')).first().waitFor({ state: 'visible', timeout: 6000 });
+      await page.locator(tid('chat-info-codex-quota-body')).first().waitFor({ state: 'visible', timeout: 6000 });
       await page.waitForTimeout(300);
 
       const expandedMetrics = await page.evaluate(() => {
-        const summary = document.querySelector('[data-testid="chat-info-codex-quota-panel-summary"]');
+        const summary = document.querySelector('[data-testid="chat-info-usage-summary"]');
         const plan = document.querySelector('[data-testid="chat-info-codex-quota-plan"]');
         const p5 = document.querySelector('[data-testid="chat-info-codex-quota-5h-pct"]')?.textContent?.trim() || '';
         const pw = document.querySelector('[data-testid="chat-info-codex-quota-weekly-pct"]')?.textContent?.trim() || '';
@@ -321,7 +321,7 @@ try {
     try {
       await page.locator(tid('chat-header-context-ring')).first().click();
       await page.locator(tid('chat-header-codex-quota')).first().click();
-      await page.locator(tid('chat-info-codex-quota-panel-body')).first().waitFor({ state: 'visible', timeout: 6000 });
+      await page.locator(tid('chat-info-codex-quota-body')).first().waitFor({ state: 'visible', timeout: 6000 });
       await page.waitForTimeout(300);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       await page.screenshot({ path: `${OUT}/desktop-dark-expanded.png` });
@@ -348,12 +348,12 @@ try {
         JSON.stringify({ phoneHeaderPillCount, phoneOverflow }));
 
       await page.locator(tid('chat-header-more')).first().click();
-      await page.locator(tid('chat-info-codex-quota')).first().waitFor({ state: 'visible', timeout: 6000 });
+      await page.locator(tid('chat-info-usage')).first().waitFor({ state: 'visible', timeout: 6000 });
       await page.waitForTimeout(250);
       await page.screenshot({ path: `${OUT}/phone-light-collapsed.png` });
 
-      await page.locator(tid('chat-info-codex-quota-panel-toggle')).first().click();
-      await page.locator(tid('chat-info-codex-quota-panel-body')).first().waitFor({ state: 'visible', timeout: 6000 });
+      await page.locator(tid('chat-info-usage-toggle')).first().click();
+      await page.locator(tid('chat-info-codex-quota-body')).first().waitFor({ state: 'visible', timeout: 6000 });
       await page.waitForTimeout(250);
       const overflowExp = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       await page.screenshot({ path: `${OUT}/phone-light-expanded.png` });
@@ -374,8 +374,8 @@ try {
     });
     try {
       await page.locator(tid('chat-header-more')).first().click();
-      await page.locator(tid('chat-info-codex-quota-panel-toggle')).first().click();
-      await page.locator(tid('chat-info-codex-quota-panel-body')).first().waitFor({ state: 'visible', timeout: 6000 });
+      await page.locator(tid('chat-info-usage-toggle')).first().click();
+      await page.locator(tid('chat-info-codex-quota-body')).first().waitFor({ state: 'visible', timeout: 6000 });
       await page.waitForTimeout(250);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       await page.screenshot({ path: `${OUT}/phone-dark-expanded.png` });
@@ -397,7 +397,7 @@ try {
     try {
       await page.locator(tid('chat-header-context-ring')).first().click();
       await page.locator(tid('chat-header-codex-quota')).first().click();
-      await page.locator(tid('chat-info-codex-quota-panel-body')).first().waitFor({ state: 'visible', timeout: 6000 });
+      await page.locator(tid('chat-info-codex-quota-body')).first().waitFor({ state: 'visible', timeout: 6000 });
       const single = await page.evaluate(() => ({
         pct5: document.querySelector('[data-testid="chat-info-codex-quota-5h-pct"]')?.textContent?.trim() || '',
         weeklyCount: document.querySelectorAll('[data-testid="chat-info-codex-quota-weekly"]').length,
@@ -430,6 +430,7 @@ try {
       await page.locator(tid('chat-header-more')).first().click();
       await page.locator(tid('chat-info-panel')).first().waitFor({ state: 'visible', timeout: 6000 });
       const badgeCount = await page.locator(tid('chat-header-context-ring')).count();
+      await page.getByTestId('chat-info-usage-toggle').click();
       const cardCount = await page.locator(tid('chat-info-codex-quota')).count();
       ck('needs_login Codex node hides header capsule and CodexQuotaCard completely (0 placeholder)',
         badgeCount === 0 && cardCount === 0 && pageErrors.length === 0,
@@ -450,6 +451,7 @@ try {
       await page.locator(tid('chat-header-more')).first().click();
       await page.locator(tid('chat-info-panel')).first().waitFor({ state: 'visible', timeout: 6000 });
       const badgeCount = await page.locator(tid('chat-header-context-ring')).count();
+      await page.getByTestId('chat-info-usage-toggle').click();
       const cardCount = await page.locator(tid('chat-info-codex-quota')).count();
       ck('non-Codex node (claude-code-cli) hides header capsule and CodexQuotaCard completely',
         badgeCount === 0 && cardCount === 0 && pageErrors.length === 0,

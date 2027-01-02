@@ -891,7 +891,7 @@ try {
     ck(`${m.tag}: ChatInfoPanel quota area shows low-quota fallback bar`, panelFbVisible);
     const rowBox = await page.locator(tid('chat-info-row-codexModelSource')).boundingBox();
     ck(`${m.tag}: ChatInfoPanel 模型来源 row height ≥52px`, !!rowBox && rowBox.height >= 51.5, JSON.stringify(rowBox));
-    await assertHitboxes(page, `${m.tag} ChatInfo low-quota`, ['chat-info-row-codexModelSource', 'chat-info-codex-quota-panel-toggle', 'chat-info-codex-quota-fallback-bar']);
+    await assertHitboxes(page, `${m.tag} ChatInfo low-quota`, ['chat-info-row-codexModelSource', 'chat-info-usage-toggle', 'chat-info-codex-quota-fallback-bar']);
 
     await saveSteadyShot(
       page,
@@ -961,14 +961,14 @@ try {
     await page.locator(tid('chat-info-row-codexModelSource')).waitFor({ timeout: 8000 });
     const dsDetail = (await page.locator(tid('chat-info-row-codexModelSource-detail')).textContent() || '').trim();
     ck(`${m.tag}: ChatInfoPanel 模型来源 shows 全局 Provider · DeepSeek`, dsDetail === '全局 Provider · DeepSeek', dsDetail);
-    const collapsedSummary = (await page.locator(tid('chat-info-codex-quota-panel-summary')).textContent() || '').trim();
-    ck(`${m.tag}: Global-active collapsed quota summary says 官方额度暂不消耗`, collapsedSummary === '官方额度暂不消耗', collapsedSummary);
+    const collapsedSummary = (await page.locator(tid('chat-info-usage-summary')).textContent() || '').trim();
+    ck(`${m.tag}: Global-active collapsed quota summary says 官方额度暂不消耗`, collapsedSummary.startsWith('官方额度暂不消耗'), collapsedSummary);
 
-    await page.locator(tid('chat-info-codex-quota-panel-toggle')).click();
+    await page.locator(tid('chat-info-usage-toggle')).click();
     await page.locator(tid('chat-info-codex-quota-return-official')).waitFor({ timeout: 5000 });
     const provNote = (await page.locator(tid('chat-info-codex-quota-provider-note')).textContent() || '').trim();
     ck(`${m.tag}: Global-active expanded card shows 本节点使用 DeepSeek`, provNote === '本节点使用 DeepSeek', provNote);
-    await assertHitboxes(page, `${m.tag} ChatInfo global-active`, ['chat-info-row-codexModelSource', 'chat-info-codex-quota-panel-toggle', 'chat-info-codex-quota-return-official']);
+    await assertHitboxes(page, `${m.tag} ChatInfo global-active`, ['chat-info-row-codexModelSource', 'chat-info-usage-toggle', 'chat-info-codex-quota-return-official']);
 
     // Frame BOTH `模型来源` row AND `切回官方账号` button cleanly in viewport (never scrolled past `模型来源`!)
     await saveSteadyShot(
@@ -1483,7 +1483,7 @@ try {
     });
     // Entry 1: ChatInfoPanel (no external 切回官方账号 button!)
     await page.locator(tid('chat-header-more')).first().click();
-    await page.locator(tid('chat-info-codex-quota-panel-toggle')).click();
+    await page.locator(tid('chat-info-usage-toggle')).click();
     await page.locator(tid('chat-info-codex-quota-provider-note')).waitFor({ timeout: 5000 });
     const infoHasReturn = await page.locator(tid('chat-info-codex-quota-return-official')).count();
     // Open NodeDetail (Entry 3) → no external 切回官方账号 button!

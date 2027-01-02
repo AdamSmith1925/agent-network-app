@@ -274,7 +274,7 @@ export default function CodexQuotaCard({
   quota: ParsedCodexQuota | CodexQuotaSnapshot | null | undefined;
   /** Provider exclusivity: hidden whenever an active `agy_quota` snapshot is present. */
   agyQuota?: AgyQuotaSnapshot | null;
-  variant?: 'card' | 'panel';
+  variant?: 'card' | 'panel' | 'inline';
   compactSummary?: boolean;
   panelWidth?: number;
   /** When true (opened by clicking desktop header capsule), expands the panel card automatically. */
@@ -564,6 +564,7 @@ export default function CodexQuotaCard({
       testID={testID}
       style={[
         styles.card,
+        variant === 'inline' && { borderRadius: 0, borderWidth: 0, borderTopWidth: StyleSheet.hairlineWidth },
         {
           backgroundColor: colors.card,
           borderColor: colors.border,

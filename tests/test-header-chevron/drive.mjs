@@ -28,6 +28,7 @@ async function verifyTwoStepFocusReturn(page, triggerTestId, label) {
   // Let RN-web Modal slide-in animation & focus trap settle if in phone Modal mode.
   await page.waitForTimeout(320);
 
+  await page.getByTestId('chat-info-usage-toggle').press('Enter');
   const detailsBtn = page.locator('[data-testid="chat-info-context-details"]');
   await detailsBtn.waitFor({ state: 'visible', timeout: 5000 });
   await detailsBtn.focus();

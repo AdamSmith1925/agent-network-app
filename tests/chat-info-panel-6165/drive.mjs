@@ -1,4 +1,4 @@
-// #6165 — Real Chromium verification of ChatInfoPanel middle 4 inset cards & 28×28 icon badges
+// #6165 — Real Chromium verification of ChatInfoPanel unified usage and session cards & 28×28 icon badges
 // Covers all 4 DoD items from 通信设计师 spec #88089:
 //   DoD #1: 1280×900 drawer + 390×844 pushed page × 5 themes (neutral/warm-glow/mist/sage/dusk) × light/dark
 //           × collapsed/expanded with top/bottom reference rows; card left/right & title left ≤1px vs setting row;
@@ -478,44 +478,31 @@ const measureGeometry = () => {
     refGroup,
     refLabel,
     refRowInnerRight: refRow ? refRow.r - refRowPadRight : null,
+    usage: {
+      card: box('[data-testid="chat-info-usage"]'),
+      toggle: box('[data-testid="chat-info-usage-toggle"]'),
+      badge: box('[data-testid="chat-info-usage-icon"]'),
+      iconColor: box('[data-testid="chat-info-usage-icon"] > *')?.color,
+      title: box('[data-testid="chat-info-usage-title"]'),
+      summary: box('[data-testid="chat-info-usage-summary"]'),
+      dot: box('[data-testid="chat-info-usage-dot"]'),
+      chevron: box('[data-testid="chat-info-usage-chevron"]'),
+      expanded: panel.querySelector('[data-testid="chat-info-usage-toggle"]')?.getAttribute('aria-expanded'),
+    },
     agy: {
       card: box('[data-testid="chat-info-agy-quota"]'),
-      toggle: box('[data-testid="chat-info-agy-quota-panel-toggle"]'),
       loginBtn: box('[data-testid="chat-info-agy-quota-login-btn"]'),
       unavail: box('[data-testid="chat-info-agy-quota-unavailable"]'),
       badge: box('[data-testid="chat-info-agy-quota-icon-badge"]'),
-      iconColor: (() => {
-        const b = panel.querySelector('[data-testid="chat-info-agy-quota-icon-badge"]');
-        const glyph = b?.firstElementChild;
-        return glyph ? getComputedStyle(glyph).color : null;
-      })(),
       title: box('[data-testid="chat-info-agy-quota-panel-title"]'),
       summary: box('[data-testid="chat-info-agy-quota-panel-summary"]'),
       dot: box('[data-testid="chat-info-agy-quota-status-dot"]'),
       chevron: box('[data-testid="chat-info-agy-quota-panel-chevron"]'),
-      sep: box('[data-testid="chat-info-agy-quota-panel-sep"]'),
-      body: box('[data-testid="chat-info-agy-quota-panel-body"]'),
-      secToggle: box('[data-testid="chat-info-agy-quota-group-1-toggle"]'),
-      expanded: panel.querySelector('[data-testid="chat-info-agy-quota-panel-toggle"]')?.getAttribute('aria-expanded') ?? null,
     },
     token: {
       card: box('[data-testid="chat-info-token-usage"]'),
-      toggle: box('[data-testid="chat-info-token-usage-panel-toggle"]'),
-      badge: box('[data-testid="chat-info-token-usage-icon-badge"]'),
-      iconColor: (() => {
-        const b = panel.querySelector('[data-testid="chat-info-token-usage-icon-badge"]');
-        const glyph = b?.firstElementChild;
-        return glyph ? getComputedStyle(glyph).color : null;
-      })(),
-      title: box('[data-testid="chat-info-token-usage-panel-title"]'),
-      summary: box('[data-testid="chat-info-token-usage-panel-summary"]'),
-      dot: box('[data-testid="chat-info-token-usage-status-dot"]'),
-      chevron: box('[data-testid="chat-info-token-usage-panel-chevron"]'),
-      sep: box('[data-testid="chat-info-token-usage-panel-sep"]'),
-      body: box('[data-testid="chat-info-token-usage-panel-body"]'),
       tab24h: box('[data-testid="chat-info-token-usage-tab-24h"]'),
       tab7d: box('[data-testid="chat-info-token-usage-tab-7d"]'),
-      expanded: panel.querySelector('[data-testid="chat-info-token-usage-panel-toggle"]')?.getAttribute('aria-expanded') ?? null,
     },
     context: {
       card: box('[data-testid="chat-info-context-card"]'),
@@ -595,55 +582,42 @@ try {
         const refR = agyCollapsed.refGroup.r;
         const refTitleL = agyCollapsed.refLabel.x;
         ck(tag, 'AGY card left/right align with adjacent groupCard (≤1px)',
-          Math.abs(agyCollapsed.agy.card.x - refL) <= 1 && Math.abs(agyCollapsed.agy.card.r - refR) <= 1,
-          `ΔL=${r1(agyCollapsed.agy.card.x - refL)} ΔR=${r1(agyCollapsed.agy.card.r - refR)}`);
+          Math.abs(agyCollapsed.usage.card.x - refL) <= 1 && Math.abs(agyCollapsed.usage.card.r - refR) <= 1,
+          `ΔL=${r1(agyCollapsed.usage.card.x - refL)} ΔR=${r1(agyCollapsed.usage.card.r - refR)}`);
         ck(tag, 'AGY title left aligns with adjacent setting row label (≤1px)',
-          Math.abs(agyCollapsed.agy.title.x - refTitleL) <= 1,
-          `titleX=${r1(agyCollapsed.agy.title.x)} refX=${r1(refTitleL)} Δ=${r1(agyCollapsed.agy.title.x - refTitleL)}`);
+          Math.abs(agyCollapsed.usage.title.x - refTitleL) <= 1,
+          `titleX=${r1(agyCollapsed.usage.title.x)} refX=${r1(refTitleL)} Δ=${r1(agyCollapsed.usage.title.x - refTitleL)}`);
         ck(tag, 'AGY icon badge is 28×28 & non-focusable, collapsed has no residual sep & aria-expanded=false',
-          Math.abs(agyCollapsed.agy.badge.w - 28) <= 0.5
-          && Math.abs(agyCollapsed.agy.badge.h - 28) <= 0.5
-          && agyCollapsed.agy.sep === null
-          && agyCollapsed.agy.body === null
-          && agyCollapsed.agy.expanded === 'false',
-          `${r1(agyCollapsed.agy.badge.w)}×${r1(agyCollapsed.agy.badge.h)} exp=${agyCollapsed.agy.expanded}`);
-        ck(tag, 'Context card left/right & title align (≤1px) + 28×28 badge + unsupported state',
-          Math.abs(agyCollapsed.context.card.x - refL) <= 1
-          && Math.abs(agyCollapsed.context.card.r - refR) <= 1
-          && Math.abs(agyCollapsed.context.title.x - refTitleL) <= 1
-          && Math.abs(agyCollapsed.context.badge.w - 28) <= 0.5
-          && Math.abs(agyCollapsed.context.badge.h - 28) <= 0.5
-          && agyCollapsed.context.statusText === '不支持',
-          `ΔL=${r1(agyCollapsed.context.card.x - refL)} ΔTitle=${r1(agyCollapsed.context.title.x - refTitleL)} status=${agyCollapsed.context.statusText}`);
-
+          Math.abs(agyCollapsed.usage.badge.w - 28) <= 0.5
+          && Math.abs(agyCollapsed.usage.badge.h - 28) <= 0.5
+          && agyCollapsed.context.card === null
+          && agyCollapsed.agy.card === null && agyCollapsed.token.card === null
+          && agyCollapsed.usage.expanded === 'false',
+          `${r1(agyCollapsed.usage.badge.w)}×${r1(agyCollapsed.usage.badge.h)} exp=${agyCollapsed.usage.expanded}`);
+        await page.getByTestId('chat-info-usage-toggle').click();
+        await page.getByTestId('chat-info-agy-quota').waitFor();
+        const agyExpanded = await page.evaluate(measureGeometry);
+        await shot(page, `${tag}-agy-expanded.png`, `${L.w}×${L.h} ${themeStyle} ${mode} AGY expanded`);
+        ck(tag, 'One disclosure shows AGY, all-model Token usage and unsupported context without horizontal shift',
+          agyExpanded.usage.expanded === 'true' && agyExpanded.token.card !== null
+          && Math.abs(agyExpanded.usage.card.x - refL) <= 1 && Math.abs(agyExpanded.usage.card.r - refR) <= 1
+          && Math.abs(agyExpanded.context.title.x - refTitleL) <= 1
+          && Math.abs(agyExpanded.context.badge.w - 28) <= 0.5 && Math.abs(agyExpanded.context.badge.h - 28) <= 0.5
+          && agyExpanded.context.statusText === '不支持');
         // Computed DOM contrast check (DoD #3) on drawer (covers all 10 theme/mode combos!)
         if (!L.phone) {
-          const cardBg = agyCollapsed.agy.card.bg;
-          const crPrimary = rgbContrast(agyCollapsed.agy.title.color, cardBg);
-          const crSummary = rgbContrast(agyCollapsed.agy.summary.color, cardBg);
-          const crBadgeAccent = rgbContrast(agyCollapsed.agy.iconColor, agyCollapsed.agy.badge.bg);
-          const crBadgeNeutral = rgbContrast(agyCollapsed.context.iconColor, agyCollapsed.context.badge.bg);
-          const crChevron = rgbContrast(agyCollapsed.agy.chevron.color, cardBg);
-          const crDot = rgbContrast(agyCollapsed.agy.dot.bg, cardBg);
+          const cardBg = agyCollapsed.usage.card.bg;
+          const crPrimary = rgbContrast(agyCollapsed.usage.title.color, cardBg);
+          const crSummary = rgbContrast(agyCollapsed.usage.summary.color, cardBg);
+          const crBadgeAccent = rgbContrast(agyCollapsed.usage.iconColor, agyCollapsed.usage.badge.bg);
+          const crBadgeNeutral = rgbContrast(agyExpanded.context.iconColor, agyExpanded.context.badge.bg);
+          const crChevron = rgbContrast(agyCollapsed.usage.chevron.color, cardBg);
+          const crDot = rgbContrast(agyCollapsed.usage.dot.bg, cardBg);
           ck(tag, 'DoD#3 DOM computed contrast (text≥4.5, badges/chevron/dot≥3.0)',
             crPrimary >= 4.5 && crSummary >= 4.5 && crBadgeAccent >= 3.0 && crBadgeNeutral >= 3.0 && crChevron >= 3.0 && crDot >= 3.0,
             `primary=${r1(crPrimary)} sum=${r1(crSummary)} accBadge=${r1(crBadgeAccent)} neuBadge=${r1(crBadgeNeutral)} chev=${r1(crChevron)} dot=${r1(crDot)}`);
         }
 
-        // Expand AGY quota card: check zero horizontal shift + inset hairline separator alignment
-        await page.locator('[data-testid="chat-info-agy-quota-panel-toggle"]').click();
-        await page.locator('[data-testid="chat-info-agy-quota-panel-body"]').waitFor({ state: 'visible', timeout: 3000 });
-        await page.waitForTimeout(120);
-        const agyExpanded = await page.evaluate(measureGeometry);
-        await shot(page, `${tag}-agy-expanded.png`, `${L.w}×${L.h} ${themeStyle} ${mode} AGY expanded`);
-        ck(tag, 'AGY expand causes 0px horizontal shift & shows aligned inset hairline sep',
-          Math.abs(agyExpanded.agy.card.x - agyCollapsed.agy.card.x) <= 0.5
-          && Math.abs(agyExpanded.agy.card.w - agyCollapsed.agy.card.w) <= 0.5
-          && agyExpanded.agy.sep !== null
-          && Math.abs(agyExpanded.agy.sep.x - agyExpanded.agy.title.x) <= 1
-          && Math.abs(agyExpanded.agy.sep.r - agyExpanded.refRowInnerRight) <= 1
-          && agyExpanded.agy.expanded === 'true',
-          `Δx=${r1(agyExpanded.agy.card.x - agyCollapsed.agy.card.x)} Δw=${r1(agyExpanded.agy.card.w - agyCollapsed.agy.card.w)} sepLΔ=${r1(agyExpanded.agy.sep.x - agyExpanded.agy.title.x)} sepRΔ=${r1(agyExpanded.agy.sep.r - agyExpanded.refRowInnerRight)}`);
         await closeInfo(page, L.phone);
 
         // 1B. OpenCode node: Token 用量 (collapsed & expanded) + 上下文详情 (real 0%) + 原会话控制
@@ -656,19 +630,17 @@ try {
         const ocRefR = ocCollapsed.refGroup.r;
         const ocRefTitleL = ocCollapsed.refLabel.x;
         ck(tag, 'Token card left/right & title align (≤1px) + 28×28 badge + no residual sep & aria-expanded=false',
-          Math.abs(ocCollapsed.token.card.x - ocRefL) <= 1
-          && Math.abs(ocCollapsed.token.card.r - ocRefR) <= 1
-          && Math.abs(ocCollapsed.token.title.x - ocRefTitleL) <= 1
-          && Math.abs(ocCollapsed.token.badge.w - 28) <= 0.5
-          && Math.abs(ocCollapsed.token.badge.h - 28) <= 0.5
-          && ocCollapsed.token.sep === null
-          && ocCollapsed.token.expanded === 'false',
-          `ΔL=${r1(ocCollapsed.token.card.x - ocRefL)} ΔTitle=${r1(ocCollapsed.token.title.x - ocRefTitleL)} exp=${ocCollapsed.token.expanded}`);
-        ck(tag, 'Context real 0% displays ring + 0% with aligned title',
-          ocCollapsed.context.ring !== null
-          && ocCollapsed.context.valueText === '0%'
-          && Math.abs(ocCollapsed.context.title.x - ocRefTitleL) <= 1,
-          `val=${ocCollapsed.context.valueText}`);
+          Math.abs(ocCollapsed.usage.card.x - ocRefL) <= 1
+          && Math.abs(ocCollapsed.usage.card.r - ocRefR) <= 1
+          && Math.abs(ocCollapsed.usage.title.x - ocRefTitleL) <= 1
+          && Math.abs(ocCollapsed.usage.badge.w - 28) <= 0.5
+          && Math.abs(ocCollapsed.usage.badge.h - 28) <= 0.5
+          && ocCollapsed.token.card === null && ocCollapsed.context.card === null
+          && ocCollapsed.usage.expanded === 'false',
+          `ΔL=${r1(ocCollapsed.usage.card.x - ocRefL)} ΔTitle=${r1(ocCollapsed.usage.title.x - ocRefTitleL)} exp=${ocCollapsed.usage.expanded}`);
+        ck(tag, 'The single entry summarizes real 0% before opening',
+          (await page.getByTestId('chat-info-usage-pct').textContent()) === '上下文 0%'
+          && await page.getByTestId('chat-info-usage-title').innerText() === '额度与Token用量');
         ck(tag, 'SessionControl card left/right, title, 28×28 badge & inset sep align (≤1px)',
           Math.abs(ocCollapsed.session.card.x - ocRefL) <= 1
           && Math.abs(ocCollapsed.session.card.r - ocRefR) <= 1
@@ -681,21 +653,20 @@ try {
           `ΔL=${r1(ocCollapsed.session.card.x - ocRefL)} ΔTitle=${r1(ocCollapsed.session.title.x - ocRefTitleL)} sepLΔ=${r1(ocCollapsed.session.sep.x - ocCollapsed.session.title.x)}`);
 
         // Expand TokenUsageCard: verify zero horizontal shift + aligned sep + 44×44 tab hit areas
-        await page.locator('[data-testid="chat-info-token-usage-panel-toggle"]').click();
-        await page.locator('[data-testid="chat-info-token-usage-panel-body"]').waitFor({ state: 'visible', timeout: 3000 });
+        await page.locator('[data-testid="chat-info-usage-toggle"]').click();
+        await page.locator('[data-testid="chat-info-token-usage"]').waitFor({ state: 'visible', timeout: 3000 });
         await page.waitForTimeout(120);
         const ocExpanded = await page.evaluate(measureGeometry);
         if (themeStyle === 'neutral' || themeStyle === 'warm-glow' || !L.phone) {
           await shot(page, `${tag}-oc-expanded.png`, `${L.w}×${L.h} ${themeStyle} ${mode} OpenCode Token expanded + Context0% + Session`);
         }
-        ck(tag, 'Token expand causes 0px horizontal shift & aligned inset hairline sep',
-          Math.abs(ocExpanded.token.card.x - ocCollapsed.token.card.x) <= 0.5
-          && Math.abs(ocExpanded.token.card.w - ocCollapsed.token.card.w) <= 0.5
-          && ocExpanded.token.sep !== null
-          && Math.abs(ocExpanded.token.sep.x - ocExpanded.token.title.x) <= 1
-          && Math.abs(ocExpanded.token.sep.r - ocExpanded.refRowInnerRight) <= 1
-          && ocExpanded.token.expanded === 'true',
-          `Δx=${r1(ocExpanded.token.card.x - ocCollapsed.token.card.x)} sepLΔ=${r1(ocExpanded.token.sep.x - ocExpanded.token.title.x)}`);
+        ck(tag, 'Expanded usage has one context reading, no nested disclosures and no horizontal shift',
+          Math.abs(ocExpanded.usage.card.x - ocCollapsed.usage.card.x) <= 0.5
+          && Math.abs(ocExpanded.usage.card.w - ocCollapsed.usage.card.w) <= 0.5
+          && ocExpanded.usage.expanded === 'true' && ocExpanded.context.ring !== null
+          && ocExpanded.context.valueText === '0%' && Math.abs(ocExpanded.context.title.x - ocRefTitleL) <= 1
+          && await page.getByTestId('chat-info-token-usage-context').count() === 0
+          && await page.getByTestId('chat-info-usage').locator('[aria-expanded]').count() === 1);
 
         if (themeStyle === 'neutral' && mode === 'light') {
           await verifyUsageWindows(page, tag);
@@ -703,7 +674,7 @@ try {
 
         // DoD #4 hit areas >= 44x44 & non-overlapping
         const targets = [
-          ['token-toggle', ocExpanded.token.toggle],
+          ['token-toggle', ocExpanded.usage.toggle],
           ['token-24h', ocExpanded.token.tab24h],
           ['token-7d', ocExpanded.token.tab7d],
           ['context-details', ocExpanded.context.btn],
@@ -746,10 +717,11 @@ try {
 
     // 2A. AGY needs_login clickable (has chevron, left badge intact, login text contrast ≥4.5 & NOT amber!)
     await openChatAndInfo(page, '示例-AGY登录', false);
+    await page.getByTestId('chat-info-usage-toggle').click();
     const agyLogin = await page.evaluate(measureGeometry);
     await shot(page, 'state-agy-needs-login-clickable.png', 'AGY needs_login clickable (chevron + high-contrast text + 28x28 badge)');
-    const loginTextCr = rgbContrast(agyLogin.agy.summary.color, agyLogin.agy.card.bg);
-    const loginDotCr = rgbContrast(agyLogin.agy.dot.bg, agyLogin.agy.card.bg);
+    const loginTextCr = rgbContrast(agyLogin.agy.summary.color, agyLogin.usage.card.bg);
+    const loginDotCr = rgbContrast(agyLogin.agy.dot.bg, agyLogin.usage.card.bg);
     ck(tag, 'AGY needs_login clickable: 28×28 left badge, chevron-forward present, text NOT amber & contrast ≥4.5, dot ≥3.0',
       agyLogin.agy.loginBtn !== null
       && agyLogin.agy.chevron !== null
@@ -763,6 +735,7 @@ try {
 
     // 2B. AGY needs_login static (no chevron-forward, static non-button row, left badge intact)
     await openChatAndInfo(page, '示例-AGY静态登录', false);
+    await page.getByTestId('chat-info-usage-toggle').click();
     const agyStatic = await page.evaluate(measureGeometry);
     ck(tag, 'AGY needs_login static: no chevron, no button, 28×28 left badge & title aligned',
       agyStatic.agy.loginBtn === null
@@ -773,6 +746,7 @@ try {
 
     // 2C. AGY unavailable (static, no chevron, left badge intact)
     await openChatAndInfo(page, '示例-AGY不可用', false);
+    await page.getByTestId('chat-info-usage-toggle').click();
     const agyUnavail = await page.evaluate(measureGeometry);
     await shot(page, 'state-agy-unavailable.png', 'AGY unavailable static row with aligned 28x28 badge');
     ck(tag, 'AGY unavailable: static, no chevron, 28×28 left badge, title aligned, contrast ≥4.5',
@@ -780,14 +754,14 @@ try {
       && agyUnavail.agy.chevron === null
       && Math.abs(agyUnavail.agy.badge.w - 28) <= 0.5
       && Math.abs(agyUnavail.agy.title.x - agyUnavail.refLabel.x) <= 1
-      && rgbContrast(agyUnavail.agy.summary.color, agyUnavail.agy.card.bg) >= 4.5);
+      && rgbContrast(agyUnavail.agy.summary.color, agyUnavail.usage.card.bg) >= 4.5);
     await closeInfo(page, false);
 
     // 2D. AGY warning tone (14%): dot ≥3.0 (blocked), text ≥4.5 (falls back to text in light!)
     await openChatAndInfo(page, '示例-AGY告警', false);
     const agyWarn = await page.evaluate(measureGeometry);
-    const warnTextCr = rgbContrast(agyWarn.agy.summary.color, agyWarn.agy.card.bg);
-    const warnDotCr = rgbContrast(agyWarn.agy.dot.bg, agyWarn.agy.card.bg);
+    const warnTextCr = rgbContrast(agyWarn.usage.summary.color, agyWarn.usage.card.bg);
+    const warnDotCr = rgbContrast(agyWarn.usage.dot.bg, agyWarn.usage.card.bg);
     ck(tag, 'AGY warning light mode: text falls back to high-contrast (≥4.5), dot ≥3.0',
       warnTextCr >= 4.5 && warnDotCr >= 3.0,
       `textCR=${r1(warnTextCr)} dotCR=${r1(warnDotCr)}`);
@@ -795,22 +769,14 @@ try {
 
     // 2E. OpenCode missing token & missing context reading (Token card stays visible with 暂无用量 so all models expose the button; Context shows 暂无上下文读数)
     await openChatAndInfo(page, '示例-OC空数据', false);
+    const emptyTokenSummary = await page.getByTestId('chat-info-usage-summary').textContent();
+    await page.getByTestId('chat-info-usage-toggle').click();
     const ocEmpty = await page.evaluate(measureGeometry);
-    await shot(page, 'state-token-missing-context-empty.png', 'Token empty state (暂无用量) + Context 暂无上下文读数');
-    const gapGroup0ToToken = await page.evaluate(() => {
-      const g0 = document.querySelector('[data-testid="chat-info-group-0"]')?.getBoundingClientRect();
-      const tokCard = document.querySelector('[data-testid="chat-info-token-usage"]')?.getBoundingClientRect();
-      return g0 && tokCard ? tokCard.top - g0.bottom : -1;
-    });
-    const emptyTokenSummary = await page.locator('[data-testid="chat-info-token-usage-panel-summary"]').textContent();
-    ck(tag, 'Empty Token card stays visible with 暂无用量 (gap=12px, 0 status dot) & Context shows 暂无上下文读数',
-      ocEmpty.token.card !== null
-      && ocEmpty.token.dot === null
-      && (emptyTokenSummary ?? '').trim() === '暂无用量'
-      && ocEmpty.agy.card === null
-      && ocEmpty.context.statusText === '暂无上下文读数'
-      && Math.abs(gapGroup0ToToken - 12) <= 1.5,
-      `gap=${r1(gapGroup0ToToken)} tokenSummary=${emptyTokenSummary} status=${ocEmpty.context.statusText}`);
+    await shot(page, 'state-token-missing-context-empty.png', 'Empty usage and context');
+    ck(tag, 'Empty node has one entry with honest usage and context placeholders',
+      ocEmpty.token.card !== null && ocEmpty.usage.dot === null && emptyTokenSummary === '暂无用量'
+      && ocEmpty.agy.card === null && ocEmpty.context.statusText === '暂无上下文读数'
+      && await page.getByTestId('chat-info-token-usage-empty-window').isVisible());
     await closeInfo(page, false);
 
     // 2F. Keyboard Tab focus ring + Enter/Space toggle aria-expanded + Context details Esc return focus + Session unknown anti-resend
@@ -824,12 +790,12 @@ try {
     await page.waitForTimeout(200);
 
     // Real keyboard Tab navigation into TokenUsageCard (enters :focus-visible) & Enter/Space toggle
-    const tokenToggle = page.locator('[data-testid="chat-info-token-usage-panel-toggle"]');
+    const tokenToggle = page.locator('[data-testid="chat-info-usage-toggle"]');
     let reachedToken = false;
     for (let i = 0; i < 25; i++) {
       await page.keyboard.press('Tab');
       const cur = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
-      if (cur === 'chat-info-token-usage-panel-toggle') { reachedToken = true; break; }
+      if (cur === 'chat-info-usage-toggle') { reachedToken = true; break; }
     }
     if (!reachedToken) {
       await page.keyboard.press('Tab');
@@ -839,10 +805,10 @@ try {
     const tokenFocusShadow = await tokenToggle.evaluate((el) => getComputedStyle(el).boxShadow);
     await shot(page, 'state-keyboard-focus-ring.png', 'Keyboard Tab focus ring on TokenUsageCard toggle');
     await page.keyboard.press('Enter');
-    await page.locator('[data-testid="chat-info-token-usage-panel-body"]').waitFor({ state: 'visible', timeout: 3000 });
+    await page.locator('[data-testid="chat-info-token-usage"]').waitFor({ state: 'visible', timeout: 3000 });
     const expAfterEnter = await tokenToggle.getAttribute('aria-expanded');
     await page.keyboard.press('Space');
-    await page.waitForFunction(() => !document.querySelector('[data-testid="chat-info-token-usage-panel-body"]'), null, { timeout: 3000 });
+    await page.waitForFunction(() => !document.querySelector('[data-testid="chat-info-token-usage"]'), null, { timeout: 3000 });
     const expAfterSpace = await tokenToggle.getAttribute('aria-expanded');
     ck(tag, 'DoD#4 keyboard Tab focus ring visible & Enter/Space toggles aria-expanded on TokenUsageCard',
       reachedToken && tokenFocusShadow.includes('55, 90, 218') && expAfterEnter === 'true' && expAfterSpace === 'false',
@@ -881,6 +847,7 @@ try {
     await page.keyboard.press('Enter');
     await page.locator('[data-testid="chat-info-panel"]').waitFor({ state: 'visible', timeout: 5000 });
     await page.waitForTimeout(200);
+    await page.getByTestId('chat-info-usage-toggle').press('Enter');
     const ctxBtn = page.locator('[data-testid="chat-info-context-details"]');
     await page.keyboard.press('Tab');
     await ctxBtn.focus();
@@ -953,22 +920,24 @@ try {
     await shot(page, `${label}-agy.png`, `${label} AGY panel`);
     ck(label, 'AGY narrow/xlarge: no horizontal overflow, title/summary/chevron inside card & non-zero',
       !mAgy.scrollOverflowX && !mAgy.docOverflowX
-      && mAgy.agy.title.w >= 40 && mAgy.agy.summary.w >= 20 && mAgy.agy.chevron.w >= 14
-      && mAgy.agy.chevron.r <= mAgy.agy.card.r + 0.5
-      && Math.abs(mAgy.agy.title.x - mAgy.refLabel.x) <= 1,
-      `titleW=${r1(mAgy.agy.title.w)} sumW=${r1(mAgy.agy.summary.w)} chevR=${r1(mAgy.agy.chevron.r)} cardR=${r1(mAgy.agy.card.r)}`);
+      && mAgy.usage.title.w >= 40 && mAgy.usage.summary.w >= 20 && mAgy.usage.chevron.w >= 14
+      && mAgy.usage.chevron.r <= mAgy.usage.card.r + 0.5
+      && Math.abs(mAgy.usage.title.x - mAgy.refLabel.x) <= 1,
+      `titleW=${r1(mAgy.usage.title.w)} sumW=${r1(mAgy.usage.summary.w)} chevR=${r1(mAgy.usage.chevron.r)} cardR=${r1(mAgy.usage.card.r)}`);
     await closeInfo(page, phone);
 
     await openChatAndInfo(page, '示例-OC', phone);
     const mOc = await page.evaluate(measureGeometry);
+    await page.getByTestId('chat-info-usage-toggle').click();
+    const expanded = await page.evaluate(measureGeometry);
     await shot(page, `${label}-oc.png`, `${label} OpenCode Token+Context+Session panel`);
     ck(label, 'OpenCode narrow/xlarge: no horizontal overflow, all 3 cards aligned & unclipped',
       !mOc.scrollOverflowX && !mOc.docOverflowX
-      && mOc.token.title.w >= 40 && mOc.token.summary.w >= 20 && mOc.token.chevron.r <= mOc.token.card.r + 0.5
-      && mOc.context.title.w >= 40 && mOc.context.chevron.r <= mOc.context.card.r + 0.5
+      && mOc.usage.title.w >= 40 && mOc.usage.summary.w >= 20 && mOc.usage.chevron.r <= mOc.usage.card.r + 0.5
+      && !expanded.scrollOverflowX && expanded.context.title.w >= 40 && expanded.context.chevron.r <= expanded.context.card.r + 0.5
       && mOc.session.title.w >= 24 && mOc.session.refresh.w >= 43.5 && mOc.session.background.w >= 43.5
-      && Math.abs(mOc.token.title.x - mOc.refLabel.x) <= 1
-      && Math.abs(mOc.context.title.x - mOc.refLabel.x) <= 1
+      && Math.abs(mOc.usage.title.x - mOc.refLabel.x) <= 1
+      && Math.abs(expanded.context.title.x - mOc.refLabel.x) <= 1
       && Math.abs(mOc.session.title.x - mOc.refLabel.x) <= 1);
     await ctx.close();
   }

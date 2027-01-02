@@ -491,7 +491,7 @@ try {
         JSON.stringify(badgeInfo));
 
       await badge.click();
-      await page.locator(tid('chat-info-grok-quota-panel-body')).first().waitFor({ state: 'visible', timeout: 6000 });
+      await page.locator(tid('chat-info-grok-quota-body')).first().waitFor({ state: 'visible', timeout: 6000 });
       await page.waitForTimeout(200);
 
       const panelMetrics = await page.evaluate(() => {
@@ -530,10 +530,10 @@ try {
       await page.screenshot({ path: `${OUT}/01-desktop-1280-light-grok-weekly-74.png` });
 
       // Collapse & re-expand GrokQuotaCard to confirm collapsed summary shows 「周 74%」
-      await page.locator(tid('chat-info-grok-quota-panel-toggle')).first().click();
+      await page.locator(tid('chat-info-usage-toggle')).first().click();
       await page.waitForTimeout(150);
-      const collapsedSummary = (await page.locator(tid('chat-info-grok-quota-panel-summary')).first().textContent())?.trim() || '';
-      ck('GrokQuotaCard collapsed panel summary shows 周 74%', collapsedSummary === '周 74%', `summary=${collapsedSummary}`);
+      const collapsedSummary = (await page.locator(tid('chat-info-usage-summary')).first().textContent())?.trim() || '';
+      ck('GrokQuotaCard collapsed panel summary shows 周 74%', collapsedSummary.startsWith('周 74%'), `summary=${collapsedSummary}`);
 
       // Esc restores focus back to chat-header-context-ring
       await page.keyboard.press('Escape');
@@ -574,7 +574,7 @@ try {
     try {
       await page.locator(tid('chat-header-context-ring')).first().click();
       await page.locator(tid('chat-header-grok-quota')).first().click();
-      await page.locator(tid('chat-info-grok-quota-panel-body')).first().waitFor({ state: 'visible', timeout: 6000 });
+      await page.locator(tid('chat-info-grok-quota-body')).first().waitFor({ state: 'visible', timeout: 6000 });
       await page.waitForTimeout(200);
       await page.screenshot({ path: `${OUT}/02-desktop-1280-dark-grok-weekly-74.png` });
       ck('desktop/1280 dark GrokQuotaCard (周 74%) + Grok 账号 drawer rendered', true);
@@ -597,8 +597,8 @@ try {
 
       await page.locator(tid('chat-header-more')).first().click();
       await page.locator(tid('chat-info-row-grokLogin')).first().waitFor({ state: 'visible', timeout: 6000 });
-      await page.locator(tid('chat-info-grok-quota-panel-toggle')).first().click();
-      await page.locator(tid('chat-info-grok-quota-panel-body')).first().waitFor({ state: 'visible', timeout: 6000 });
+      await page.locator(tid('chat-info-usage-toggle')).first().click();
+      await page.locator(tid('chat-info-grok-quota-body')).first().waitFor({ state: 'visible', timeout: 6000 });
       await page.evaluate(() => {
         const list = document.querySelector('[data-testid="chat-info-list"]');
         if (list) list.scrollTop = 0;
@@ -860,9 +860,10 @@ try {
     }],
     ['exhausted-402', async (page) => {
       await page.locator(tid('chat-header-more')).first().click();
-      await page.locator(tid('chat-info-grok-quota-static-row')).first().waitFor({ state: 'visible', timeout: 6000 });
+      await page.getByTestId('chat-info-usage-toggle').click();
+      await page.locator(tid('chat-info-grok-quota-primary-value')).first().waitFor({ state: 'visible', timeout: 6000 });
       const info = await page.evaluate(() => ({
-        summary: document.querySelector('[data-testid="chat-info-grok-quota-panel-summary"]')?.textContent?.trim() || '',
+        summary: document.querySelector('[data-testid="chat-info-grok-quota-primary-value"]')?.textContent?.trim() || '',
         chevrons: document.querySelectorAll('[data-testid="chat-info-grok-quota-panel-chevron"]').length,
         bars: document.querySelectorAll('[data-testid="chat-info-grok-quota-bar"]').length,
       }));

@@ -9391,6 +9391,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
         headerHeight={headerHeight}
         agyQuota={agyQuota}
         codexQuota={codexQuota}
+        quotaSummary={codexView?.panelSummary ?? (grokView?.exhausted ? grokView.panelSummary : grokView?.headerText)}
         autoExpandCodexQuota={codexQuotaAutoExpand}
         onCodexQuotaAutoExpanded={() => setCodexQuotaAutoExpand(false)}
         onRefreshCodexQuota={refreshCodexQuota}

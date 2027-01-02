@@ -148,25 +148,32 @@ const nodeDetailSrc = read('NodeDetailScreen.tsx');
   ck('ChatInfoPanel ScrollView 在 web 抽屉与推页均隐藏原生滚动条（展开不横移）',
     infoSrc.includes("Platform.OS === 'web' ? ({ scrollbarWidth: 'none' } as any) : null"));
 
-  // No double-wrapping: ChatInfoPanel mounts AgyQuotaCard, TokenUsageCard, NodeSessionControl directly without extra insetCard wrapper
-  const sectionBlock = infoSrc.slice(
-    infoSrc.indexOf('const telemetryAndSessionSection = ('),
-    infoSrc.indexOf('// 抽屉:Esc 关'),
-  );
-  const insetCardCount = (sectionBlock.match(/styles\.insetCard/g) ?? []).length;
-  ck('ChatInfoPanel 中段不重复套卡（仅上下文详情自带 1 层 insetCard，其余三组件各自保留 1 层卡片）',
-    insetCardCount === 1
-    && sectionBlock.includes('<AgyQuotaCard')
-    && sectionBlock.includes('<TokenUsageCard')
-    && sectionBlock.includes('<NodeSessionControl'),
-    { insetCardCount });
+  const section = infoSrc.slice(infoSrc.indexOf('const usageDetails = ('), infoSrc.indexOf('// 抽屉:Esc 关'));
+  ck('聊天信息只有一个用量开关，额度、用量和上下文共用一层卡片，原会话控制保持独立',
+    (section.match(/styles\.insetCard/g) ?? []).length === 1
+    && (section.match(/testID="chat-info-usage-toggle"/g) ?? []).length === 1
+    && section.includes('aria-expanded={usageExpanded}')
+    && section.includes('{usageExpanded ? usageDetails : null}')
+    && section.indexOf('usageExpanded ? usageDetails') < section.indexOf('<NodeSessionControl')
+    && ['AgyQuotaCard', 'CodexQuotaCard', 'GrokQuotaCard', 'TokenUsageCard'].every(name =>
+      section.split('<' + name)[1]?.split('/>')[0]?.includes('variant="inline"')));
+  ck('上下文只在详情行展示，展开后不重复画用量卡内的上下文进度条',
+    section.includes('opencodeUsage={onOpenContextDetails ? null : opencodeUsage}')
+    && section.includes('onPress={onOpenContextDetails}')
+    && section.includes('!usageExpanded && contextStatus.kind'));
+  ck('Codex / Grok 额度快捷入口都展开同一组，保留额度不足操作和空用量入口',
+    infoSrc.includes('autoExpandCodexQuota || autoExpandGrokQuota')
+    && infoSrc.includes('setUsageOpen(true)')
+    && section.includes('onPress={onOpenCodexFallbackPicker}')
+    && section.includes('showWhenEmpty={Boolean(nodeId)}'));
+  ck('合并入口具备中英文标题', read('i18n-chat.ts').includes("'chat.info.quotaUsage': ['额度与Token用量', 'Quota & token usage']"));
 }
 
 // ── 2. 登录/不可用分支、窄栏 <340px 与大字兜底（DoD #2） ──
 {
   // AgyQuotaCard panel login & unavailable branches reuse panelLeftIcon and do NOT use colors.blocked for small text
   const panelBranch = agySrc.slice(
-    agySrc.indexOf("if (variant === 'panel') {"),
+    agySrc.indexOf("if (variant === 'panel' || (variant === 'inline'"),
     agySrc.indexOf('return (\n    <View\n      testID={testID}\n      style={[\n        styles.card,'),
   );
   ck('AgyQuotaCard panel 的 needs_login / unavailable / ok 三态复用同一左列徽章，登录可操作才画前进箭头，不可用静态，且绝不直用 colors.blocked 作小字',

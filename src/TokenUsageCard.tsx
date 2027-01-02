@@ -122,7 +122,7 @@ export default function TokenUsageCard({
   nodeId?: string | null;
   networkId?: string | null;
   /** 'card' for NodeDetailScreen; 'panel' for ChatInfoPanel inset rounded collapsible card. */
-  variant?: 'card' | 'panel';
+  variant?: 'card' | 'panel' | 'inline';
   compactSummary?: boolean;
   /** Optional ChatInfoPanel effective width used to avoid squeezing title/summary/chevron. */
   panelWidth?: number;
@@ -187,7 +187,7 @@ export default function TokenUsageCard({
     setWindowKey(next);
   };
 
-  const isPanel = variant === 'panel';
+  const isPanel = variant !== 'card';
   const windowSwitcher = effectiveUsage && (effectiveUsage.h24 || effectiveUsage.d7) ? (
     <View
       style={[
@@ -371,6 +371,15 @@ export default function TokenUsageCard({
       <TokenUsageVizPanel key={windowKey} windowKey={windowKey} series={series} testID={`${testID}-viz`} />
     </>
   );
+
+  if (variant === 'inline') {
+    return (
+      <View testID={testID} style={[styles.panelBody, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border }]}>
+        <Text style={[styles.title, { color: colors.text }]}>{t('token.usage.title')}</Text>
+        {renderDetails(true)}
+      </View>
+    );
+  }
 
   // #6145 / #6165 — Inset rounded collapsible card in ChatInfoPanel (pixel-aligned with ChatInfoPanel.styles.groupCard/row).
   if (variant === 'panel') {
