@@ -52,7 +52,14 @@ try {
     await id('annotator-cancel').click();
     await modal.waitFor({ state: 'detached' });
     assert.equal(await edit.count(), 2, 'cancel preserves the existing draft');
-    console.log('PASS desktop multi-file draft and editor cancel', prefix);
+    await edit.first().click();
+    await id('annotator-tool-crop').click();
+    await id('annotator-rotate-90').click();
+    await id('annotator-done').click();
+    await modal.waitFor({ state: 'detached' });
+    assert.equal(await edit.count(), 2, 'editing replaces only the selected photo and does not send');
+    assert.equal(await page.evaluate(() => window.mediaUploads), 0);
+    console.log('PASS desktop multi-file draft, cancel and rotate without sending', prefix);
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await id('desktop-rail').waitFor({ state: 'detached' });
