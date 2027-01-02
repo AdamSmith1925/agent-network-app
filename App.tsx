@@ -191,6 +191,7 @@ import { bumpLayoutGeneration } from './src/layout-handoff';
 import MobileNavRail from './src/MobileNavRail';
 import { comboChips, comboFromEvent, shortcutAction, shortcutForCombo } from './src/shortcuts-model';
 import { isMacKeyboard, requestAgentSearchFocus, shortcutBindings, shortcutCaptureActive, subscribeShortcuts } from './src/shortcuts-store';
+import CurrentAccountAvatar from './src/CurrentAccountAvatar';
 import AccountSwitcher, { accountAvatarTone, accountLabel } from './src/AccountSwitcher';
 import { accountMruSnapshot, hydrateAccountMru, pickQuickSwitchTarget, recordAccountUsed } from './src/account-mru';
 import { forgetAccountLastChat, hydrateAccountLastChats, isAccountChatTargetAccessible, isSameAccountChatScreen, recallAccountLastChatEntry, rememberAccountLastChat, type AccountChatAccessibility, type RecalledAccountLastChat } from './src/account-last-chat';
@@ -2550,9 +2551,11 @@ function DesktopWorkspace({ mainWindow, newUser, cfg, screen, setScreen, onSelec
             }}
           >
             <View style={[desktopStyles.railAccountAvatar, { backgroundColor: railAccountTone.fill, borderColor: studioWorkspace ? studioPalette.railBorder : colors.border }]}>
-              {railAccountLocal
-                ? <Ionicons name="desktop-outline" size={16} color={railAccountTone.ink} />
-                : <Text fixedSize style={[desktopStyles.railAccountInitial, { color: railAccountTone.ink }]}>{railAccountInitial}</Text>}
+              <CurrentAccountAvatar cfg={cfg} size={ds(30, 26) - 2}>
+                {railAccountLocal
+                  ? <Ionicons name="desktop-outline" size={16} color={railAccountTone.ink} />
+                  : <Text fixedSize style={[desktopStyles.railAccountInitial, { color: railAccountTone.ink }]}>{railAccountInitial}</Text>}
+              </CurrentAccountAvatar>
             </View>
           </Pressable>
           {railTooltipVisible(railHover === 'account' ? 'account' : null, 'account', true) ? (
