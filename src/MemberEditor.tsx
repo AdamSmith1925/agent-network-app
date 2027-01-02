@@ -34,7 +34,7 @@ import {
   agentMeta, filterAgentGroups, memberSaveRequests, pickerSections, pickerTabs, roleHintKey, sectionCount, selectGroups, selectedChips,
   type MemberDraft, type PickerTab, type SelectedChip,
 } from './member-editor';
-import { removeNetworkMember, saveAgentGrants, saveTaskGrants, fetchAgentGrants, updateMemberDisplayName, updateMemberRole } from './user-admin-api';
+import { HubRequestError, removeNetworkMember, saveAgentGrants, saveTaskGrants, fetchAgentGrants, updateMemberDisplayName, updateMemberRole } from './user-admin-api';
 import { classifyDisplayNameError, displayNameErrorKey, displayNameValidationKey, validateMemberDisplayName } from './member-display-name';
 
 const ROLE_KEY: Record<string, string> = { owner: 'users.role.owner', admin: 'users.role.admin', member: 'users.role.member', viewer: 'users.role.viewer' };
@@ -43,8 +43,16 @@ const tabLabel = (tab: PickerTab) => tr(tab === 'none' ? 'users.groupBy.all' : t
 /** 分段标题:机器名 / 类型名;空值是「未知机器 / 未知类型」。 */
 const sectionLabel = (label: string | null, tab: PickerTab) => label ?? (tab === 'host' ? tr('users.unknownHost') : tr('users.unknownRuntime'));
 
+type OrgEditorOptions = { onScopeSaved: () => void; groupReadFailed: boolean };
+
+function permissionError(e: unknown): string | undefined {
+  if (!(e instanceof HubRequestError)) return;
+  if (e.status === 403) return tr('users.permissions.denied');
+  if ([404, 405, 501].includes(e.status) && e.message !== 'member_not_found') return tr('users.permissions.unsupported');
+}
+
 /** 成员编辑的状态与保存 / 移出(宽屏弹窗与手机三级页共用;两端只换画法)。 */
-export function useMemberEditor(cfg: HubConfig, me: AuthMe | null, networkId: string, member: NetworkMember, agentGroups: HubAgentGroup[] | null, onDone: (message: string) => void) {
+export function useMemberEditor(cfg: HubConfig, me: AuthMe | null, networkId: string, member: NetworkMember, agentGroups: HubAgentGroup[] | null, onDone: (message: string) => void, org?: OrgEditorOptions) {
   const acts = memberActions(me, networkId, member);
   const name = member.display_name || member.username;
   const [agents, setAgents] = useState<PickableAgent[] | null>(null);
@@ -59,16 +67,26 @@ export function useMemberEditor(cfg: HubConfig, me: AuthMe | null, networkId: st
   const [error, setError] = useState('');
   const [confirmRemove, setConfirmRemove] = useState(false);
   // 组授权(group_id → 可对话)。Hub 没有分组时 agentGroups = null,既不显示也不随保存发送。
-  const groupsSupported = Array.isArray(agentGroups);
+  const [groupsAvailable, setGroupsAvailable] = useState(true);
+  const groupsSupported = Array.isArray(agentGroups) && groupsAvailable;
   const [groupsBefore, setGroupsBefore] = useState<Map<string, boolean>>(new Map());
   const [groupSel, setGroupSel] = useState<Map<string, boolean>>(new Map());
   const needGrants = grantsEditable(member);
+  const [grantError, setGrantError] = useState('');
   useEffect(() => {
+    setGrantError('');
     if (!needGrants) { setAgents([]); return; }
     let live = true;
     void Promise.all([fetchHubNodes({ ...cfg, networkId }, { light: true }), fetchAgentGrants(cfg, networkId, member.user_id)])
       .then(([nodes, grants]) => {
         if (!live) return;
+        if (org && !Array.isArray(grants.grants)) {
+          setGrantError(tr('users.permissions.unsupported'));
+          setAgents([]);
+          return;
+        }
+        // Older Hubs may list groups but omit group grants. Never replace those with [].
+        if (org) setGroupsAvailable(Array.isArray(grants.group_grants));
         setAgents((nodes.nodes ?? []).map(n => ({ node_id: n.node_id, alias: n.alias, display_name: (n as any).display_name ?? null, role: n.role ?? null, hostname: n.hostname ?? null, runtime: n.runtime ?? null })));
         setOriginal(grants.grants ?? []);
         setSelection(selectionFromGrants(grants.grants ?? []));
@@ -77,7 +95,12 @@ export function useMemberEditor(cfg: HubConfig, me: AuthMe | null, networkId: st
         const m = initialAccessMode(grants.agent_access);
         setMode0(m); setModeState(m);
       })
-      .catch(e => { if (live) { setAgents([]); setError(String((e as Error)?.message ?? e)); } });
+      .catch(e => {
+        if (!live) return;
+        setAgents([]);
+        if (org) setGrantError(permissionError(e) ?? tr('users.permissions.failed'));
+        else setError(String((e as Error)?.message ?? e));
+      });
     return () => { live = false; };
   }, [cfg, networkId, member.user_id, needGrants]);
   // 切到「仅指定」:还一个都没勾时预填此刻看得见的全部(一点保存不会把人清成零节点)。
@@ -96,10 +119,18 @@ export function useMemberEditor(cfg: HubConfig, me: AuthMe | null, networkId: st
     ...(tasks.supported ? { tasks: { before: tasks.before, mode: tasks.mode, selection: tasks.selection } } : {}),
     displayName: { before: member.display_name, after: displayName, canEdit: acts.editDisplayName },
   };
+  const warning = org && needGrants ? grantError || (
+    org.groupReadFailed || tasks.issue === 'failed' ? tr('users.permissions.failed')
+      : !groupsSupported || tasks.issue === 'unsupported' ? tr('users.permissions.unsupported') : ''
+  ) : '';
   const requests = memberSaveRequests(draft);
+  // 切到 viewer 也会生成授权请求。读取失败或未完成时，不能用空选择覆盖已有授权。
+  const blocked = requests.some(r => (r.kind === 'role' && !acts.editRole)
+    || (r.kind === 'grants' && needGrants && !!org && (agents === null || !!grantError || org.groupReadFailed)));
   const accessEditable = acts.editAccess && grantsEditable({ role });
+  const agentsEditable = accessEditable && (!org || (agents !== null && !grantError && !org.groupReadFailed));
   const save = () => {
-    if (displayNameInvalid) return;
+    if (busy || displayNameInvalid || blocked) return;
     setBusy(true); setError('');
     void (async () => {
       // 顺序:昵称(独立请求，不与角色混改) → 角色 → 任务权限 → Agent 授权(按新角色写)。每一步失败就停,错误显示在编辑器里。
@@ -116,7 +147,7 @@ export function useMemberEditor(cfg: HubConfig, me: AuthMe | null, networkId: st
       }
     })()
       .then(() => onDone(tr('users.saved')))
-      .catch(e => setError(String((e as Error)?.message ?? e)))
+      .catch(e => setError((org && permissionError(e)) || String((e as Error)?.message ?? e)))
       .finally(() => setBusy(false));
   };
   const remove = () => {
@@ -135,7 +166,7 @@ export function useMemberEditor(cfg: HubConfig, me: AuthMe | null, networkId: st
     displayName, setDisplayName, displayNameError, displayNameInvalid,
     agentGroups: groups, groupSel, setGroupSel, tabs: pickerTabs(groups.length > 0), chips, removeChip, clearPicked,
     tasks,
-    busy, error, confirmRemove, setConfirmRemove, accessEditable, changed: requests.length > 0, save, remove,
+    busy, error, warning, confirmRemove, setConfirmRemove, accessEditable, agentsEditable, changed: requests.length > 0 && !blocked, save, remove,
   };
 }
 type MemberEditorState = ReturnType<typeof useMemberEditor>;
@@ -146,15 +177,16 @@ const DIALOG_WIDE = 880;
 const DIALOG_NARROW = 560;
 const DIALOG_HEIGHT = 760;
 
-export function MemberDialog({ cfg, me, networkId, member, agentGroups, onClose, onDone }: { cfg: HubConfig; me: AuthMe | null; networkId: string; member: NetworkMember; agentGroups: HubAgentGroup[] | null; onClose: () => void; onDone: (message: string) => void }) {
+export function MemberDialog({ cfg, me, networkId, member, agentGroups, onClose, onDone, org }: { cfg: HubConfig; me: AuthMe | null; networkId: string; member: NetworkMember; agentGroups: HubAgentGroup[] | null; org?: OrgEditorOptions; onClose: () => void; onDone: (message: string) => void }) {
   useTranslation();
-  const ed = useMemberEditor(cfg, me, networkId, member, agentGroups, onDone);
+  const ed = useMemberEditor(cfg, me, networkId, member, agentGroups, onDone, org);
   const tasksShown = ed.accessEditable && ed.tasks.supported;
   // 有任务权限(左栏)且右栏是授权清单 ⇒ 双栏;否则单栏,角色叠在授权上面(旧 Hub 没有任务权限时左栏只剩角色,空一大块)。
-  const twoCol = ed.accessEditable && tasksShown;
+  const twoCol = ed.agentsEditable && tasksShown;
   const [showHelp, setShowHelp] = useState(false);
   const left = (
     <>
+      {ed.warning ? <Text style={styles.hint} testID="member-permissions-warning">{ed.warning}</Text> : null}
       {ed.acts.editDisplayName ? <DisplayNameSection ed={ed} /> : null}
       {ed.acts.editRole ? <RoleSection ed={ed} /> : null}
       {tasksShown ? (
@@ -178,6 +210,13 @@ export function MemberDialog({ cfg, me, networkId, member, agentGroups, onClose,
       </View>
     </>
   );
+  const single = (
+    <>
+      {left}
+      {ed.agentsEditable ? <AccessColumn ed={ed} /> : !ed.accessEditable ? <AdminNote role={ed.role} /> : null}
+      {ed.role === 'admin' ? <MemberAdminScope cfg={cfg} networkId={networkId} userId={member.user_id} me={me} onSaved={org?.onScopeSaved} /> : null}
+    </>
+  );
   return (
     <DialogFrame
       title={`${tr('users.member')} · ${ed.name}`}
@@ -187,7 +226,7 @@ export function MemberDialog({ cfg, me, networkId, member, agentGroups, onClose,
       scroll={false}
       sectioned
       maxWidth={twoCol ? DIALOG_WIDE : DIALOG_NARROW}
-      height={ed.accessEditable ? DIALOG_HEIGHT : undefined}
+      height={ed.accessEditable || org ? DIALOG_HEIGHT : undefined}
       testID="grants-dialog"
       footer={<DialogFooter ed={ed} onClose={onClose} />}
     >
@@ -196,15 +235,12 @@ export function MemberDialog({ cfg, me, networkId, member, agentGroups, onClose,
           <ScrollView style={styles.colL} contentContainerStyle={styles.colContent} testID="member-col-left">{left}</ScrollView>
           <View style={[styles.colR, styles.colContent]} testID="member-col-right">
             <AccessColumn ed={ed} />
-            {ed.role === 'admin' ? <MemberAdminScope cfg={cfg} networkId={networkId} userId={member.user_id} me={me} /> : null}
           </View>
         </View>
+      ) : org && !ed.agentsEditable ? (
+        <ScrollView style={styles.single} contentContainerStyle={styles.colContent} testID="member-col-single">{single}</ScrollView>
       ) : (
-        <View style={[styles.single, styles.colContent]} testID="member-col-single">
-          {left}
-          {ed.accessEditable ? <AccessColumn ed={ed} /> : <AdminNote role={ed.role} />}
-          {ed.role === 'admin' ? <MemberAdminScope cfg={cfg} networkId={networkId} userId={member.user_id} me={me} /> : null}
-        </View>
+        <View style={[styles.single, styles.colContent]} testID="member-col-single">{single}</View>
       )}
     </DialogFrame>
   );
@@ -495,9 +531,9 @@ function DesktopGroupRows({ ed, chat }: { ed: MemberEditorState; chat: boolean }
 export type PhoneHeaderHost = { setHeader?: (h: SettingsHeaderOverride | null) => void; scrollTop?: () => void };
 type PhoneSub = null | 'agents' | 'projects';
 
-export function MemberPage({ cfg, me, networkId, member, agentGroups, onDone, host }: { cfg: HubConfig; me: AuthMe | null; networkId: string; member: NetworkMember; agentGroups: HubAgentGroup[] | null; onDone: (message: string) => void; host?: PhoneHeaderHost }) {
+export function MemberPage({ cfg, me, networkId, member, agentGroups, onDone, host, org }: { cfg: HubConfig; me: AuthMe | null; networkId: string; member: NetworkMember; agentGroups: HubAgentGroup[] | null; org?: OrgEditorOptions; onDone: (message: string) => void; host?: PhoneHeaderHost }) {
   useTranslation();
-  const ed = useMemberEditor(cfg, me, networkId, member, agentGroups, onDone);
+  const ed = useMemberEditor(cfg, me, networkId, member, agentGroups, onDone, org);
   const [sub, setSub] = useState<PhoneSub>(null);
   // 顶栏按钮拿最新的保存(不因每次重绘都重设顶栏)。
   const saveRef = useRef(ed.save);
@@ -561,7 +597,9 @@ export function MemberPage({ cfg, me, networkId, member, agentGroups, onDone, ho
           ))}
         </SettingsGroup>
       ) : null}
-      {ed.accessEditable ? (
+      {ed.warning ? <SettingsGroup footer={ed.warning} testID="member-permissions-warning" /> : null}
+      {org && ed.role === 'admin' ? <MemberAdminScope cfg={cfg} networkId={networkId} userId={member.user_id} me={me} onSaved={org.onScopeSaved} /> : null}
+      {ed.agentsEditable ? (
         <SettingsGroup title={tr('users.agents')} footer={restricted ? (chat ? tr('users.access.grantedFooter') : tr('users.viewerHint')) : tr('users.access.allHint')} testID="member-page-mode">
           <SettingsChoiceRow label={tr('users.access.all')} selected={!restricted} onPress={() => ed.setMode('all')} testID="grants-mode-all" />
           <SettingsChoiceRow label={tr('users.access.granted')} selected={restricted} onPress={() => ed.setMode('granted')} testID="grants-mode-granted" />

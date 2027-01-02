@@ -19,7 +19,7 @@ import {
   type GrantableProject, type ProjectGrantSelection, type TaskAccess,
 } from './task-access';
 import type { MemberRole } from './user-admin';
-import { fetchTaskGrants, saveTaskGrants } from './user-admin-api';
+import { fetchTaskGrants, HubRequestError, saveTaskGrants } from './user-admin-api';
 import { listProjects } from './requirements-hub';
 import type { HubConfig } from './api';
 
@@ -29,24 +29,30 @@ import type { HubConfig } from './api';
  * supported=false(旧 Hub 没有 task-grants,或读失败)⇒ 调用方整块不画,保存也不发。
  */
 export function useTaskAccessState(cfg: HubConfig, networkId: string, userId: string, role: MemberRole, enabled: boolean) {
+  const [issue, setIssue] = useState<'unsupported' | 'failed' | null>(null);
   const [supported, setSupported] = useState(false);
   const [projects, setProjects] = useState<GrantableProject[] | null>(null);
   const [before, setBefore] = useState<{ mode: TaskAccess; selection: Map<string, boolean> }>({ mode: 'all', selection: new Map() });
   const [mode, setModeState] = useState<TaskAccess>('all');
   const [selection, setSelection] = useState<Map<string, boolean>>(new Map());
   useEffect(() => {
+    setIssue(null);
     if (!enabled) { setSupported(false); return; }
     let live = true;
     void fetchTaskGrants(cfg, networkId, userId)
       .then(async resp => {
         if (!live) return;
-        if (!resp) { setSupported(false); return; }
+        if (!resp) { setIssue('unsupported'); setSupported(false); return; }
         const b = taskGrantsFromHub(resp);
         setBefore(b); setModeState(b.mode); setSelection(new Map(b.selection)); setSupported(true);
         const ps = await listProjects({ ...cfg, networkId }).catch(() => null);
         if (live) setProjects(ps ?? []);
       })
-      .catch(() => { if (live) setSupported(false); });
+      .catch(e => {
+        if (!live) return;
+        setIssue(e instanceof HubRequestError && e.status === 501 ? 'unsupported' : 'failed');
+        setSupported(false);
+      });
     return () => { live = false; };
   }, [cfg, networkId, userId, enabled]);
   const setMode = (next: TaskAccess) => {
@@ -57,7 +63,7 @@ export function useTaskAccessState(cfg: HubConfig, networkId: string, userId: st
   const normalized = new Map(taskGrantsPayload(mode, selection, role).project_grants.map(g => [g.project_id, g.can_edit] as [string, boolean]));
   const changed = supported && taskGrantsChanged(before, { mode, selection: normalized });
   const save = () => saveTaskGrants(cfg, networkId, userId, taskGrantsPayload(mode, selection, role));
-  return { supported, projects, before, mode, setMode, selection, setSelection, changed, save };
+  return { supported, issue, projects, before, mode, setMode, selection, setSelection, changed, save };
 }
 
 export type TaskAccessSectionProps = {

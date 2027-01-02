@@ -24,10 +24,12 @@ import {
 import { deptScopeFor } from './create-node-department';
 import type { AuthMe } from './user-admin';
 import { SectionLabel, Segmented } from './MemberEditorKit';
+import { t } from './i18n';
 import { colors, radius, spacing } from './theme';
 
-export default function MemberAdminScope(props: { cfg: HubConfig; networkId: string; userId: string; me: AuthMe | null }) {
+export default function MemberAdminScope(props: { cfg: HubConfig; networkId: string; userId: string; me: AuthMe | null; onSaved?: () => void }) {
   const { cfg, networkId, userId, me } = props;
+  const [readFailed, setReadFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [grants, setGrants] = useState<Array<{ capability: string; scope_kind: string; scope_id: string; level: string }>>([]);
   const [mode, setMode] = useState<DepartmentScopeMode>('all');
@@ -50,7 +52,11 @@ export default function MemberAdminScope(props: { cfg: HubConfig; networkId: str
       const nodes: DepartmentNode[] = (org?.departments ?? []).map(d => ({ id: d.id, name: d.name }));
       // 部门负责人（不是 network owner/admin）只给自己子树内的部门；其它角色不过滤。
       setDepartments(filterGrantableDepartments(nodes, deptScope.all ? [] : deptScope.managed));
-      if (!read.ok) setError(grantErrorText(read.error));
+      setReadFailed(!read.ok);
+      if (!read.ok) {
+        const unsupported = [404, 405, 501].includes(read.status ?? 0) && read.error !== 'user_not_found';
+        setError(unsupported && props.onSaved ? t('users.permissions.unsupported') : grantErrorText(read.error));
+      }
       setLoading(false);
     });
     return () => { live = false; };
@@ -62,7 +68,7 @@ export default function MemberAdminScope(props: { cfg: HubConfig; networkId: str
   ]), []);
 
   const save = async () => {
-    if (busy) return;
+    if (busy || loading || readFailed) return;
     const check = validateDepartmentScope({ mode, departmentId });
     if (!check.ok) { setError(departmentScopeErrorText(check.error)); return; }
     setBusy(true);
@@ -74,6 +80,7 @@ export default function MemberAdminScope(props: { cfg: HubConfig; networkId: str
       setError(grantErrorText(res.error));
       return;
     }
+    props.onSaved?.();
     setGrants(res.grants);
     const scope = scopeFromGrants(res.grants);
     setMode(scope.mode);
@@ -89,6 +96,8 @@ export default function MemberAdminScope(props: { cfg: HubConfig; networkId: str
           <ActivityIndicator size="small" color={colors.textMuted} />
           <Text style={{ color: colors.textMuted, fontSize: 12 }}>正在读取当前范围…</Text>
         </View>
+      ) : readFailed ? (
+        <Text testID="member-admin-scope-error" style={{ color: colors.failed }}>{error}</Text>
       ) : (
         <>
           <Segmented options={modeOptions} value={mode} onChange={value => { setMode(value); setError(null); setNotice(null); }} label="管理范围" testID="member-admin-scope-mode" />

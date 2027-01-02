@@ -63,6 +63,7 @@ type Props = { cfg: HubConfig; networkId?: string; networkName?: string; phone: 
   onRelogin?: () => void;
 };
 
+export const RefreshOrgTree = createContext<() => void>(() => {});
 export const AgentOrgErrorActionsContext = createContext<{ onRetry?: () => void | Promise<void>; onRelogin?: () => void }>({});
 
 export default function AgentOrgScreen(p: Props) {
@@ -244,19 +245,23 @@ function OrgBody(p: { cfg: HubConfig; networkId: string; networkName?: string; p
     return () => { live = false; };
   }, [p.cfg.serverUrl, p.cfg.profileId, p.cfg.username, p.cfg.token, p.networkId, attempt]);
 
-  // 成员昵称更新后静默刷新组织树与负责人名称（不闪转圈）。
-  useEffect(() => {
-    let live = true;
+  // 昵称和权限可能连续写入，只接受最后一次刷新。
+  const treeRead = useRef(0);
+  const refreshTree = useCallback(() => {
+    const seq = ++treeRead.current;
     const scope = orgCacheScope(p.cfg, p.networkId);
-    return subscribeMemberDisplayName(ev => {
-      if (ev.serverUrl !== p.cfg.serverUrl || ev.networkId !== p.networkId) return;
-      void loadAgentOrg(p.cfg, p.networkId).then(fresh => {
-        if (!live || !fresh) return;
-        setPhase({ kind: 'ready', data: fresh });
-        rememberOrg(p.cfg.profileId, p.networkId, fresh, scope);
-      }).catch(() => {});
-    });
+    void loadAgentOrg(p.cfg, p.networkId).then(fresh => {
+      if (seq !== treeRead.current || !fresh) return;
+      setPhase({ kind: 'ready', data: fresh });
+      rememberOrg(p.cfg.profileId, p.networkId, fresh, scope);
+    }).catch(() => {});
   }, [p.cfg, p.networkId]);
+  useEffect(() => {
+    const unsubscribe = subscribeMemberDisplayName(ev => {
+      if (ev.serverUrl === p.cfg.serverUrl && ev.networkId === p.networkId) refreshTree();
+    });
+    return () => { treeRead.current++; unsubscribe(); };
+  }, [p.cfg.serverUrl, p.networkId, refreshTree]);
 
   // 手机「需要关注」与在线数看会话状态（/api/status?light=1），只在手机上读；
   // 切 Tab 返回时先同步命中 SWR 内存缓存（#5428），避免首帧闪「0 个运行中」，后台静默刷新。
@@ -578,6 +583,7 @@ function OrgBody(p: { cfg: HubConfig; networkId: string; networkName?: string; p
               : (data.departments.find(d => d.id === detailGoalScopeId)?.name ?? t('orgGoal.rootLabel'));
             return (
             <View style={!p.phone ? { flex: 1, minWidth: 0, minHeight: 0 } : undefined} testID="agent-org-detail">
+              <RefreshOrgTree.Provider value={refreshTree}>
               <DepartmentDetail key={focus ?? 'unassigned'} networkName={p.networkName} query={memberQuery} setQuery={setMemberQuery} data={data} placed={placed} focus={focus ?? null} phone={p.phone} onFocus={setFocus} onBack={() => setFocus(undefined)}
                 fill={p.fill}
                 note=""
@@ -628,6 +634,7 @@ function OrgBody(p: { cfg: HubConfig; networkId: string; networkName?: string; p
                   setSaving(false);
                   setAdjustNote(t('agentOrg.bulkDone', { ok, fail }));
                 }} />
+              </RefreshOrgTree.Provider>
             </View>
             );
           })() : null}

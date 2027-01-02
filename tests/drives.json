@@ -749,6 +749,10 @@
       "kind": "stub",
       "secs": 3
     },
+    "test-org-permissions/drive.mjs": {
+      "kind": "stub",
+      "secs": 15
+    },
     "org-workspace-ux/drive.mjs": {
       "kind": "stub",
       "secs": 26
