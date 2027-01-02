@@ -160,6 +160,7 @@ import {
   PickedImage,
 } from './attach';
 import DraftVideoTile from './DraftVideoTile';
+import { useAlbumPreview } from './use-album-preview';
 import { releasePhotoAttachment, usePhotoPresend } from './use-photo-presend';
 import ImageAnnotatorModal from './ImageAnnotatorModal';
 import { canAnnotateDraftItem, replaceDraftAttachment } from './image-annotator-ui-model';
@@ -3731,6 +3732,10 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     scope: composerDraftKey, desktop, enabled: fedPolicy.allowAttachments,
     attached, append: appendAttachments, submit,
   });
+  const album = useAlbumPreview({
+    scope: composerDraftKey, desktop, enabled: fedPolicy.allowAttachments,
+    attached, attachedRef, setAttached, append: appendAttachments, submit, setSendOriginal, hasText: !!draft.trim() || !!quote,
+  });
   // admin 2026-11-24 —— 聊天密钥卡保存成功后，以用户身份发一句「已在卡片里保存 X」（只含名字，不含值），
   // 走和手打消息完全相同的乐观发送 / 落盘 / 重试路径；AI 收到它才继续。
   const sendPlainText = (content: string) => {
@@ -5726,9 +5731,10 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       alias, network: cfg.networkId, nodeId: matchedControlNodeId, currentUsername: effectiveOnlyMeUsername,
     }) : null,
   [taskPanel, capacity, effectiveEntry?.stale, slots, chatWorkTasks, visibleMessages, alias, cfg.networkId, matchedControlNodeId, effectiveOnlyMeUsername]);
-  const plusItems = plusPanelItems({ os: Platform.OS, desktop, attachEnabled: ATTACH_ENABLED, agentCall: true });
+  const plusItems = plusPanelItems({ os: Platform.OS, desktop, attachEnabled: ATTACH_ENABLED, agentCall: true, albumPreview: album.available });
   const plusLayout = plusPanelLayout(paneWidth || windowWidth, plusWindowHeight, plusItems.length, uiScale().denseFontMultiplier);
-  const plusHeight = plusLayout.height + composerInset;
+  const showAlbumHint = album.available && !plusLayout.compact;
+  const plusHeight = plusLayout.height + composerInset + (showAlbumHint ? 38 : 0);
   const coveredHeight = desktop ? 0 : iosKeyboard.inset ||
     (plusMenuOpen ? plusHeight : keyboardVisible ? plusPanelHeight(plusWindowHeight, lastKeyboardHeightRef.current) : 0);
   const parallelComposer = !isFederatedChat && capacity && effectiveEntry && loaded && !selectionMode && !searchOpen ? (
@@ -6274,6 +6280,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       pick()
         .then(item => { if (item) appendAttachment(item); })
         .catch(error => Alert.alert(t('chat.cannotOpen'), pickerErrorMessage(error)));
+    if (key === 'albumPreview') { void album.pick(); return; }
     if (key === 'album') {
       const slots = remainingImageSlots(attachedRef.current);
       if (slots <= 0) {
@@ -8396,7 +8403,14 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       {attached.length && composerKind === 'chat' ? (
         <View style={styles.draftStrip} testID="composer-draft-strip">
           <View style={styles.draftStripHeader}>
-            <Text style={styles.draftCount} testID="composer-draft-count">{draftCountLabel(attached)}</Text>
+            {album.available && draftImageCount(attached) > 0 ? (
+              <View style={styles.albumSummary}>
+                <Text style={styles.draftCount} testID="composer-draft-count">{t('album.total', { count: attached.length })}</Text>
+                <Pressable accessibilityRole="button" onPress={album.openDraft} hitSlop={8} testID="composer-draft-preview">
+                  <Text style={styles.draftHeaderEditText}>{t('album.preview', { count: draftImageCount(attached) })}</Text>
+                </Pressable>
+              </View>
+            ) : <Text style={styles.draftCount} testID="composer-draft-count">{draftCountLabel(attached)}</Text>}
             {draftImageCount(attached) ? (
               <View style={styles.draftStripActions}>
                 {attached.some(canAnnotateDraftItem) ? (
@@ -8538,6 +8552,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
         onSend={presend.send}
         onClose={presend.image ? presend.close : () => setAnnotatingDraft(null)}
         onSave={replaceAttachment}
+        {...album.modal}
       />
 
       {/* 0.2.78 Vincent:和微信对齐 —— 分组 + 分隔线,删除单独一组,没有「取消」行(Esc/点空白关)。
@@ -9219,6 +9234,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
           accessibilityLabel={t('chat.moreSend')}
           style={[styles.plusPanel, { height: plusHeight, paddingBottom: composerInset, paddingHorizontal: plusLayout.inset }]}
         >
+          {showAlbumHint && <Text style={styles.albumHint}>{t('album.hint')}</Text>}
           <View style={[styles.plusGrid, { maxWidth: plusLayout.columns * 100, rowGap: plusLayout.compact ? 4 : 12 }]}>
             {plusItems.map(item => {
               const isCall = item.key === 'call' || item.key === 'videoCall';
@@ -9228,14 +9244,15 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
                   accessibilityRole="button"
                   accessibilityLabel={t(`chat.plusHint.${item.key}`)}
                   testID={`composer-plus-${item.key}`}
-                  style={({ pressed }) => [styles.plusCell, { width: `${100 / plusLayout.columns}%`, gap: plusLayout.compact ? 2 : 6 },
+                  style={({ pressed }) => [styles.plusCell, { width: `${100 / plusLayout.columns}%`, gap: plusLayout.compact ? 2 : 6,
+                      justifyContent: album.available ? 'flex-start' : 'center' },
                     pressed && { opacity: 0.6 }]}
                   onPress={() => runPlusItem(item.key)}
                 >
                   <View style={[styles.plusCellIcon, isCall && styles.plusCallIcon, plusLayout.compact && styles.plusMini]}>
                     {item.icon ? <Ionicons name={item.icon as any} size={plusLayout.compact ? 21 : 25} color={isCall ? colors.accent : colors.text} /> : <Text style={styles.plusCellBtw}>BTW</Text>}
                   </View>
-                  <Text dense style={styles.plusCellLabel} numberOfLines={1}>{t(`chat.plus.${item.key}`)}</Text>
+                  <Text dense style={[styles.plusCellLabel, item.key === 'albumPreview' && { textAlign: 'center' }]} numberOfLines={item.key === 'albumPreview' && !plusLayout.compact ? 2 : 1}>{t(`chat.plus.${item.key}`)}</Text>
                 </Pressable>
               );
             })}
@@ -9847,6 +9864,7 @@ const makeStyles = (colors = appColors, mode = themeMode(), B = bubbleLayout()) 
   selectionAction: { paddingVertical: spacing.xs, paddingHorizontal: spacing.sm, borderRadius: radius.item },
   selectionHint: { color: colors.textMuted, fontSize: 12 },
   plusPanel: { backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
+  albumHint: { color: colors.textSecondary, fontSize: 12, textAlign: 'center', paddingHorizontal: 10, marginVertical: 6 },
   plusGrid: { width: '100%', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' },
   plusCell: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   plusCellIcon: { width: 48, height: 48, borderRadius: radius.surface, backgroundColor: colors.subtleFill, alignItems: 'center', justifyContent: 'center' },
@@ -9892,6 +9910,7 @@ const makeStyles = (colors = appColors, mode = themeMode(), B = bubbleLayout()) 
   // 多图草稿条(微信式):计数 + 原图开关一行,下面横向缩略图,每张右上 ✕、左下序号。
   draftStrip: { paddingTop: spacing.xs, paddingHorizontal: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   draftStripHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
+  albumSummary: { flexDirection: 'row', flexWrap: 'wrap', flexShrink: 1, alignItems: 'center', columnGap: 10 },
   draftStripActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   draftHeaderEditBtn: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: colors.tonalBg },
   draftHeaderEditText: { color: colors.accent, fontSize: 12, fontWeight: '600' },

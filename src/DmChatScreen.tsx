@@ -28,6 +28,7 @@ import ImageViewer from './ImageViewer';
 import { ackUserMessages, type HubConfig } from './api';
 import { ATTACH_ENABLED, pickCameraPhoto, pickDocument, pickFiles, pickGalleryMedia, pickerErrorMessage, prepareForUpload, uploadImage, type PickedImage } from './attach';
 import DraftVideoTile from './DraftVideoTile';
+import { useAlbumPreview } from './use-album-preview';
 import { releasePhotoAttachment, usePhotoPresend } from './use-photo-presend';
 import ImageAnnotatorModal from './ImageAnnotatorModal';
 import { canAnnotateDraftItem, replaceDraftAttachment } from './image-annotator-ui-model';
@@ -391,10 +392,10 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plusOpen, desktop]);
   const { height: windowHeight } = useWindowDimensions();
-  const plusItems = plusPanelItems({ os: Platform.OS, desktop, attachEnabled: ATTACH_ENABLED, btwEntry: false });
   const cannotOpen = (error: unknown) => Alert.alert(t('chat.cannotOpen'), pickerErrorMessage(error));
   const runPlusItem = (key: PlusItemKey) => {
     plusEvent('itemPicked');
+    if (key === 'albumPreview') { void album.pick(); return; }
     if (key === 'album') {
       const slots = remainingImageSlots(attachedRef.current);
       if (slots <= 0) { setNotice(t('chat.maxImages', { count: MAX_DRAFT_IMAGES })); return; }
@@ -482,6 +483,11 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
     scope: composerDraftKey, desktop, enabled: !isGroup || canPost,
     attached, append: appendAttachments, submit,
   });
+  const album = useAlbumPreview({
+    scope: composerDraftKey, desktop, enabled: !isGroup || canPost,
+    attached, attachedRef, setAttached, append: appendAttachments, submit, setSendOriginal, hasText: !!draft.trim(),
+  });
+  const plusItems = plusPanelItems({ os: Platform.OS, desktop, attachEnabled: ATTACH_ENABLED, btwEntry: false, albumPreview: album.available });
   // 同一个 client_request_id 重投:hub 按它定出同一个 message_id,不会多出一条;已传上的附件不重传。
   const retry = (m: LocalDm) => {
     const draftSettled = holdForSend(m.content ?? '');
@@ -722,7 +728,14 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
       {attached.length ? (
         <View style={styles.draftStrip} testID="dm-draft-strip">
           <View style={styles.draftStripHeader}>
-            <Text style={styles.draftCount} testID="dm-draft-count">{draftCountLabel(attached)}</Text>
+            {album.available && draftImageCount(attached) > 0 ? (
+              <View style={styles.albumSummary}>
+                <Text style={styles.draftCount} testID="dm-draft-count">{t('album.total', { count: attached.length })}</Text>
+                <Pressable accessibilityRole="button" onPress={album.openDraft} hitSlop={8} testID="dm-draft-preview">
+                  <Text style={styles.draftHeaderEditText}>{t('album.preview', { count: draftImageCount(attached) })}</Text>
+                </Pressable>
+              </View>
+            ) : <Text style={styles.draftCount} testID="dm-draft-count">{draftCountLabel(attached)}</Text>}
             {draftImageCount(attached) ? (
               <View style={styles.draftStripActions}>
                 {attached.some(canAnnotateDraftItem) ? (
@@ -915,6 +928,9 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
           testID="dm-plus-panel"
           style={[styles.plusPanel, { height: plusPanelHeight(windowHeight) + composerInset, paddingBottom: composerInset }]}
         >
+          {album.available && windowHeight >= 480 && (
+            <Text style={styles.albumHint}>{t('album.hint')}</Text>
+          )}
           <View style={styles.plusGrid}>
             {plusItems.map(item => (
               <Pressable
@@ -928,7 +944,7 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
                 <View style={styles.plusCellIcon}>
                   {item.icon ? <Ionicons name={item.icon as any} size={28} color={colors.text} /> : null}
                 </View>
-                <Text style={styles.plusCellLabel} numberOfLines={1}>{t(`chat.plus.${item.key}`)}</Text>
+                <Text style={[styles.plusCellLabel, item.key === 'albumPreview' && { textAlign: 'center' }]} numberOfLines={item.key === 'albumPreview' ? 2 : 1}>{t(`chat.plus.${item.key}`)}</Text>
               </Pressable>
             ))}
           </View>
@@ -966,6 +982,7 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
         onSend={presend.send}
         onClose={presend.image ? presend.close : () => setAnnotatingDraft(null)}
         onSave={replaceAttachment}
+        {...album.modal}
       />
     </KeyboardAvoidingView>
   );
@@ -1014,6 +1031,7 @@ const makeStyles = (B = bubbleLayout()) => StyleSheet.create({
   gridOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
   draftStrip: { paddingTop: spacing.xs, paddingHorizontal: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   draftStripHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
+  albumSummary: { flexDirection: 'row', flexWrap: 'wrap', flexShrink: 1, alignItems: 'center', columnGap: 10 },
   draftStripActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   draftHeaderEditBtn: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: colors.tonalBg },
   draftHeaderEditText: { color: colors.accent, fontSize: 12, fontWeight: '600' },
@@ -1039,6 +1057,7 @@ const makeStyles = (B = bubbleLayout()) => StyleSheet.create({
   notice: { alignSelf: 'center', marginVertical: 4, paddingVertical: 5, paddingHorizontal: 12, borderRadius: radius.pill, backgroundColor: colors.card, maxWidth: '92%', ...elevated('floating') },
   noticeText: { color: colors.text, fontSize: 12 },
   plusPanel: { backgroundColor: colors.inputBg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  albumHint: { color: colors.textSecondary, fontSize: 12, textAlign: 'center', paddingHorizontal: 10, marginVertical: 6 },
   plusGrid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: spacing.md, paddingTop: spacing.lg },
   plusCell: { width: '25%', maxWidth: 104, alignItems: 'center', marginBottom: spacing.lg },
   plusCellIcon: { width: 60, height: 60, borderRadius: radius.surface, backgroundColor: colors.card, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
