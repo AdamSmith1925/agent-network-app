@@ -26,9 +26,9 @@ ck('clearance: badge right edge ends ≥ 2 px before the label', sb.left + 29 + 
 ck('clearance: tight (no more than needed)', sb.left + 29 + 2 > 24 + (extra - 1) + 12);
 ck('clearance: 0 when the badge already fits', labelClearanceMargin(0, 10, 24, 12) === 0);
 
-// The icon badges in the app, at the widest count text ("99+") and the narrowest ("1").
+// Current and legacy icon badge geometry, at the widest count text ("99+") and the narrowest ("1").
 const SITES = [
-  { name: 'server sidebar 节点', box: [24, 24], glyph: 18, h: 16 },
+  { name: 'server sidebar (legacy)', box: [24, 24], glyph: 18, h: 16 },
   { name: 'desktop rail', box: [40, 40], glyph: 22, h: 16 },
   { name: 'mobile nav rail', box: [52, 30], glyph: 24, h: 18 },
 ];
@@ -51,8 +51,11 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
 const posix = (s: string) => s.split(sep).join('/');
 const read = (rel: string) => readRaw(join(root, ...rel.split('/')), 'utf8').replace(/\r\n?/g, '\n');
+const sidebar = read('src/ServerSidebar.tsx');
+ck('server sidebar keeps the online count in the header', sidebar.includes("t('server.online', counts)"));
+ck('server navigation has no online badge', !/server-nav-badge-nodes|railBadgeText|styles\.badge\b/.test(sidebar));
+
 const STYLE_SITES: Array<{ file: string; key: string }> = [
-  { file: 'src/ServerSidebar.tsx', key: 'badge' },
   { file: 'App.tsx', key: 'railBadge' },
   { file: 'src/MobileNavRail.tsx', key: 'badge' },
   { file: 'src/app-styles.ts', key: 'tabBadge' },
