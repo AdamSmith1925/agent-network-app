@@ -15,13 +15,12 @@ export function releasePhotoAttachment(item: PickedImage | null) {
   if (nativePicker) void cleanupManagedImageTempUri(item.uri);
 }
 
-export function usePhotoPresend({ scope, desktop, enabled, attached, append, submit }: {
+export function usePhotoPresend({ scope, desktop, enabled, attached, append }: {
   scope: string | null;
   desktop: boolean;
   enabled: boolean;
   attached: PickedImage[];
   append: (items: PickedImage[]) => void;
-  submit: () => Promise<void>;
 }) {
   // A picker can resolve after switching chat, even A → B → A. Invalidate its
   // callbacks on the first switch, not just when the alias happens to differ.
@@ -44,16 +43,10 @@ export function usePhotoPresend({ scope, desktop, enabled, attached, append, sub
     void purgeOrphanedImageTempFiles({ keepUris });
   }, [attached]);
 
-  // Wait for React to commit the accepted photo and recalculate send limits,
-  // attachment routing and draft state. Never send the old draft on rejection.
-  useLayoutEffect(() => {
-    if (session.takeSend(attached)) void submit();
-  }, [session, attached, submit]);
-
   return {
     image,
     picked: session.picked,
     close: () => session.close(image),
-    send: (uri: string, result: PickedImage) => session.send(image, uri, result),
+    send: (uri: string, result: PickedImage, edited?: boolean) => session.send(image, uri, result, edited),
   };
 }

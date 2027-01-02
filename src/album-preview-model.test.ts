@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { albumSession } from './album-preview-model';
 import { plusPanelItems } from './composer-plus-panel';
 import type { PickedImage } from './attach';
@@ -18,11 +19,11 @@ const release = (item: PickedImage) => dropped.push(item.uri);
   session.replace(1, b.uri, first);
   session.replace(1, first.uri, second);
   assert.deepEqual(dropped.splice(0), [first.uri]);
-  assert.equal(session.commit([...base], true), null, 'never submit over a changed draft');
+  assert.equal(session.commit([...base], true), null, 'never commit over a changed draft');
   assert.deepEqual(session.commit(base, true), [
     { ...a, preserveImageBytes: true }, video, { ...second, preserveImageBytes: true },
   ]);
-  assert.equal(session.commit(base, true), null, 'only one send');
+  assert.equal(session.commit(base, true), null, 'only one commit');
   session.cancel();
   assert.deepEqual(dropped.splice(0), [b.uri]);
 }
@@ -63,7 +64,26 @@ for (const os of ['ios', 'android']) {
 for (const lang of ['zh', 'en'] as const) {
   setLanguagePreference(lang);
   assert.equal(t('album.preview', { count: 2 }), lang === 'zh' ? '预览(2)' : 'Preview (2)');
-  assert.equal(t('album.send', { count: 2 }), lang === 'zh' ? '发送(2)' : 'Send (2)');
+  assert.equal(t('album.add', { count: 2 }), lang === 'zh' ? '添加(2)' : 'Add (2)');
+  assert.equal(t('album.send', { count: 2 }), lang === 'zh' ? '添加(2)' : 'Add (2)');
   assert.equal(t('chat.plus.albumPreview'), lang === 'zh' ? '选图预览' : 'Preview & edit');
 }
-console.log('PASS album entry, order, mixed draft, ownership, late export, duplicate send and i18n');
+
+// #115 wiring: selection, preview, and pre-send editor confirm only stage drafts and never auto-submit.
+const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8').replace(/\r\n?/g, '\n');
+const albumHook = read('./use-album-preview.ts');
+const albumUi = read('./AlbumPreview.tsx');
+const presendHook = read('./use-photo-presend.ts');
+const chatSrc = read('./ChatScreen.tsx');
+const dmSrc = read('./DmChatScreen.tsx');
+
+assert(!/\bsubmit\b/.test(albumHook), 'useAlbumPreview must never accept or invoke submit()');
+assert(!/\bsubmit\b/.test(presendHook), 'usePhotoPresend must never accept or invoke submit()');
+assert(albumHook.includes('if (applyOriginal) setSendOriginal(state.original);'), 'useAlbumPreview syncs original quality toggle to composer');
+assert(albumUi.includes("t('album.add', { count: controls.sendCount })") && albumUi.includes("t('album.add', { count })"), 'both AlbumPreview and AlbumSelection show Add(n) label');
+assert(!albumUi.includes("album.includesDraft"), 'AlbumPreview no longer shows misleading auto-send draft warning');
+assert(chatSrc.includes("primaryActionLabel={presend.image ? t('album.add', { count: 1 }) : undefined}"), 'ChatScreen uses Add(1) label for single-photo annotator');
+assert(dmSrc.includes("primaryActionLabel={presend.image ? t('album.add', { count: 1 }) : undefined}"), 'DmChatScreen (DM + Group) uses Add(1) label for single-photo annotator');
+assert(chatSrc.includes('sendOriginal, setSendOriginal') && dmSrc.includes('sendOriginal, setSendOriginal'), 'both ChatScreen and DmChatScreen wire sendOriginal into useAlbumPreview');
+
+console.log('PASS album entry, order, mixed draft, ownership, late export, draft-only confirm, original sync and i18n');

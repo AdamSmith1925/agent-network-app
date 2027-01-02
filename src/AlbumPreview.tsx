@@ -13,7 +13,6 @@ export interface AlbumControls {
   count: number;
   original: boolean;
   sendCount: number;
-  withDraft: boolean;
   move: (by: number) => void;
   toggleOriginal: () => void;
   edit: () => void;
@@ -32,7 +31,7 @@ export default function AlbumPreview({ controls, uri, error, notice, back }: {
   const { t } = useTranslation();
   const s = useAlbumStyles();
   const safe = useModalSafePadding('fullScreen');
-  const { index, count, original, withDraft, move, edit, send, toggleOriginal } = controls;
+  const { index, count, original, move, edit, send, toggleOriginal } = controls;
   const [failed, setFailed] = useState(false);
   const swipe = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy),
@@ -67,7 +66,6 @@ export default function AlbumPreview({ controls, uri, error, notice, back }: {
         ))}
       </View>
       {!!notice && <Text style={s.note}>{notice}</Text>}
-      {withDraft && <Text style={s.note}>{t('album.includesDraft')}</Text>}
       <View style={s.row}>
         <Pressable testID="album-edit" style={s.action} onPress={edit} disabled={!ready} accessibilityRole="button">
           <Text style={[s.title, !ready && s.dim]}>{t('annotator.editShort')}</Text>
@@ -79,7 +77,7 @@ export default function AlbumPreview({ controls, uri, error, notice, back }: {
         </Pressable>
         <Pressable testID="album-send" style={[s.action, s.send, s.accent, !ready && s.dim]}
           accessibilityRole="button" disabled={!ready} onPress={send}>
-          <Text style={[s.title, s.onAccent]}>{t('album.send', { count: controls.sendCount })}</Text>
+          <Text style={[s.title, s.onAccent]}>{t('album.add', { count: controls.sendCount })}</Text>
         </Pressable>
       </View>
     </View>
@@ -151,7 +149,7 @@ export function AlbumSelection({ selection, back }: { selection: SelectionContro
         </Pressable>
         <Pressable testID="album-confirm" style={[s.action, s.send, s.accent]}
           accessibilityRole="button" onPress={confirm}>
-          <Text style={[s.title, s.onAccent]}>{t('album.confirm')}</Text>
+          <Text style={[s.title, s.onAccent]}>{t('album.add', { count })}</Text>
         </Pressable>
       </View>
     </View>

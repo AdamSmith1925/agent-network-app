@@ -3823,11 +3823,11 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
 
   const presend = usePhotoPresend({
     scope: composerDraftKey, desktop, enabled: fedPolicy.allowAttachments,
-    attached, append: appendAttachments, submit,
+    attached, append: appendAttachments,
   });
   const album = useAlbumPreview({
     scope: composerDraftKey, desktop, enabled: fedPolicy.allowAttachments,
-    attached, attachedRef, setAttached, append: appendAttachments, submit, setSendOriginal, hasText: !!draft.trim() || !!quote,
+    attached, attachedRef, setAttached, append: appendAttachments, sendOriginal, setSendOriginal,
   });
   // admin 2026-11-24 —— 聊天密钥卡保存成功后，以用户身份发一句「已在卡片里保存 X」（只含名字，不含值），
   // 走和手打消息完全相同的乐观发送 / 落盘 / 重试路径；AI 收到它才继续。
@@ -8642,7 +8642,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       <ImageAnnotatorModal
         image={presend.image ?? annotatingDraft}
         mode={presend.image ? 'presend' : 'draft'}
-        primaryActionLabel={presend.image ? t(draft.trim() || attached.length || quote ? 'chat.sendWithDraft' : 'chat.send') : undefined}
+        primaryActionLabel={presend.image ? t('album.add', { count: 1 }) : undefined}
         onSend={presend.send}
         onClose={presend.image ? presend.close : () => setAnnotatingDraft(null)}
         onSave={replaceAttachment}

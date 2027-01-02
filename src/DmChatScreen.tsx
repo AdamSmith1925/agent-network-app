@@ -488,11 +488,11 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
   };
   const presend = usePhotoPresend({
     scope: composerDraftKey, desktop, enabled: !isGroup || canPost,
-    attached, append: appendAttachments, submit,
+    attached, append: appendAttachments,
   });
   const album = useAlbumPreview({
     scope: composerDraftKey, desktop, enabled: !isGroup || canPost,
-    attached, attachedRef, setAttached, append: appendAttachments, submit, setSendOriginal, hasText: !!draft.trim(),
+    attached, attachedRef, setAttached, append: appendAttachments, sendOriginal, setSendOriginal,
   });
   const plusItems = plusPanelItems({ os: Platform.OS, desktop, attachEnabled: ATTACH_ENABLED, btwEntry: false, albumPreview: album.available });
   // 同一个 client_request_id 重投:hub 按它定出同一个 message_id,不会多出一条;已传上的附件不重传。
@@ -986,7 +986,7 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
       <ImageAnnotatorModal
         image={presend.image ?? annotatingDraft}
         mode={presend.image ? 'presend' : 'draft'}
-        primaryActionLabel={presend.image ? t(draft.trim() || attached.length ? 'chat.sendWithDraft' : 'chat.send') : undefined}
+        primaryActionLabel={presend.image ? t('album.add', { count: 1 }) : undefined}
         onSend={presend.send}
         onClose={presend.image ? presend.close : () => setAnnotatingDraft(null)}
         onSave={replaceAttachment}
