@@ -649,6 +649,12 @@ jobs:
           releaseBody: |-
             ANet 桌面版有 macOS（Apple Silicon）与 Windows（x64）安装包；Ubuntu 24.04 在提供安装包的版本里才会出现。
 
+            What's new in 0.2.856:
+            - **聊天发消息后自动滚至最新底部（#2676）**：在 Agent 聊天、私信与群聊的输入框发送消息（含普通文本、图片/附件、打断发送与插话确认送达）后，消息列表自动平滑滚动到最新底部，同步清除「回到最新」悬浮条与未读角标且不会将自己刚发出的消息误计入未读；切换会话或关闭页面时自动取消挂起滚动，避免跨会话误滚。
+            - **Auto-scroll chat list to latest message after sending (#2676)**: Sending a message in Agent chats, DMs, or Group chats (including plain text, photos/attachments, interrupt-and-send, and delivered steer messages) now automatically scrolls the message list to the latest bottom position, clears the jump-to-latest pill without falsely counting your own outgoing message as unread, and cancels pending scroll frames on conversation switch or unmount.
+            - **桌面端右键菜单打开期间保持消息选中文本高亮（#2677）**：在聊天消息气泡内划选文本并右键打开操作菜单时，通过 CSS Custom Highlight API 与作用域选中样式保持所选文本持续高亮，不因菜单抢占焦点而丢失视觉选区，并兼顾 WebKit 字体回退布局兼容；关闭菜单或执行复制后自动清理高亮，保留局部选中复制与整条消息复制行为。
+            - **Keep selected message text highlighted while context menu is open (#2677)**: Selecting text inside a desktop chat bubble and opening the message context menu now preserves the highlighted selection via the CSS Custom Highlight API and scoped selection styling even when the menu takes focus (including a scoped WebKit fallback when text rects are missing), cleanly removing the highlight on close or copy while keeping partial and full-message copy intact.
+
             What's new in 0.2.855:
             - **设置 → 账号本地备注与 Hub 组头备注（#2674）**：在「设置 → 账号」页接入与「切换账号」共用的账号本地备注并新增 Hub 分组本地备注（显示与编辑，仅保存在本机，地址脱敏时仍清晰展示备注）；同一掩码对应的不同 Hub 现在按规范化地址独立分组，不再误合并为同一组。
             - **Local account remarks & Hub group labels in Settings → Account (#2674)**: Settings → Account now displays and edits local account remarks shared with the account switcher alongside per-Hub group labels (stored strictly on this device and preserved cleanly when addresses are masked); distinct Hubs that share a masked host are now grouped by canonical URL instead of being merged together.
@@ -1352,64 +1358,6 @@ jobs:
             - 共享服务或不支持自动下发的节点，选密钥前会先拦住。
             - 添加服务时，一个密钥可以对应常见的双协议预设。
             - 构建用的浏览器依赖改回签名的 Ubuntu 源。
-
-            What's new in 0.2.730:
-            选服务器时能看到哪台已经准备好；添加服务时先选服务商；手机上宽表格可以横向滑（#2075 / #2077 / #2072 / #2071 / #2074）
-
-            - 选服务器时能看到哪台已经准备好运行时。
-            - 添加服务时先选服务商，密钥和下发目标按需再填。
-            - 手机上的宽表格可以横向滑动。
-            - 新建节点时会分清 OpenCode 第一代和第二代，Codex 授权要明确选。
-            - 组织里子部门旁边能看到直属 Agent。
-
-            What's new in 0.2.729:
-            Windows 上新建节点会遵守主机限制；远程工具步骤不再重复，完成后不再空转（#2068 / #2069）
-
-            - Windows 上快速创建会按这台电脑的限制来，也可以连已经有的 Hub。
-            - 远程工具如果拆成两行，会并成一行。
-            - 工具做完后不再一直转圈，能看到它动了什么。
-
-            What's new in 0.2.728:
-            空会话里有起步任务；手机列表更紧；登录页可以回本地模式；Windows 上会写明本机能不能用（#2067 / #2060 / #2062 / #2064 / #2063）
-
-            - 还没有会话时，会给一个只读的起步任务，上手过程不把隐私写进聊天。
-            - 手机上 Agent 列表少占一行，第一条会话靠上。
-            - 登录页可以一键回到本地模式。本机服务安装失败会留下原因，可以再试。
-            - Windows 上会写明 Codex、OpenCode 在这台电脑上能不能用。
-            - 没有可用的 AI 时，创建按钮会告诉你下一步，不再点了没反应。
-            - 0.2.726 和 0.2.727 没发出去。这些一起进这一版。
-
-            What's new in 0.2.727:
-            手机列表更紧；登录页可以回本地模式；Windows 上会写明本机能不能用；没有可用的 AI 时，创建按钮会告诉你下一步（#2060 / #2062 / #2064 / #2063）
-
-            - 手机上 Agent 列表少占一行，第一条会话靠上。
-            - 登录页可以一键回到本地模式。本机服务安装失败会留下原因，可以再试。
-            - Windows 上会写明 Codex、OpenCode 在这台电脑上能不能用，以及下一步怎么做。
-            - 没有可用的 AI 时，创建按钮不再点了没反应，会告诉你下一步怎么做。
-            - 0.2.726 没发出去。这四条一起进这一版。
-
-            What's new in 0.2.726:
-            手机列表顶部更紧；登录页可以回到本地模式（#2060 / #2062）
-
-            - 手机上 Agent 列表少占一行，第一条会话靠上。
-            - 登录页可以一键回到本地模式。
-            - 本机服务安装失败会留下原因，可以原地再试。
-
-            What's new in 0.2.725:
-            聊天密钥卡更干净；本机新建节点时，主机列表不会被过期连接挡住（#6230 / #6235）
-
-            - 聊天里要密钥时，可以粘贴新密钥，也可以从保险库里选。
-            - 保险库不再只显示 3 条。
-            - 在本机新建节点时，主机列表读失败会再试一次。
-            - 0.2.724 没发出去。这两条一起进这一版。
-
-            What's new in 0.2.724:
-            聊天里要密钥时，卡片更干净，也可以从保险库里选（#6230 / PR #2057）
-
-            - 卡片不再套一层边框，标题和节点名更清楚。
-            - 可以粘贴新密钥，也可以从 Hub 保险库里选。
-            - 保险库不再只显示 3 条。
-            - 手机和桌面都能点到。
           releaseDraft: true
           prerelease: false
           updaterJsonPreferNsis: true
