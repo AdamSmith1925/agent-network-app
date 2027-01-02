@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { applyFilter, EMPTY_FILTER } from './task-board-model';
 import { archiveCount, archiveViews, taskListSnapshot, toggleArchiveView, visibleStatusCounts } from './task-list-archive';
+import { enterTaskScope, openTaskArchive, patchTaskBoard, subscribeTaskBoard, taskBoardState } from './task-board-store';
 import { listArchivedRequirements, listRequirementsFull } from './requirements-hub';
 import { type Requirement } from './requirements-model';
 import { setLanguagePreference, t } from './i18n';
@@ -37,6 +38,28 @@ for (const lang of ['en', 'zh'] as const) {
     assert.notEqual(t('taskList.' + key), 'taskList.' + key);
   }
 }
+// A non-list shortcut is an explicit navigation. Do not let an empty "Unassigned" filter hide the archive.
+enterTaskScope('legacy');
+openTaskArchive();
+assert.equal(taskBoardState().section, 'board');
+for (const section of ['board', 'gantt', 'calendar', 'dashboard', 'activity', 'doc', 'dispatch'] as const) {
+  const filter = { ...EMPTY_FILTER, owners: ['none'], participant: 'user:me', project: 'p', tag: 'urgent' };
+  const search = { q: 'release', archived: false };
+  patchTaskBoard('legacy', { capabilities: ['archived'], section, filter, search });
+  let updates = 0;
+  const off = subscribeTaskBoard(() => updates++);
+  openTaskArchive();
+  off();
+  assert.equal(updates, 1);
+  const state = taskBoardState();
+  assert.equal(state.section, 'list');
+  assert.equal(state.archiveView, 'archived');
+  assert.deepEqual(state.filter, { ...filter, owners: [], participant: '' });
+  assert.deepEqual(state.search, search);
+}
+enterTaskScope('another account');
+assert.equal(taskBoardState().archiveView, 'active');
+
 const cfg = { serverUrl: 'https://fixture.invalid', networkId: 'sample', token: 'fixture' };
 const original = globalThis.fetch;
 try {
