@@ -256,7 +256,7 @@ import {
 import type { HubNode } from './api';
 import ComposerModelPalette from './ComposerModelPalette';
 import ComposerVariantPicker from './ComposerVariantPicker';
-import ComposerEmojiPicker from './ComposerEmojiPicker';
+import ComposerEmojiPicker, { useComposerEmojiPicker } from './ComposerEmojiPicker';
 import { insertEmojiAtSelection } from './composer-emoji-model';
 import ComposerStopButton from './ComposerStopButton';
 import ComposerInjectButton from './ComposerInjectButton';
@@ -4187,7 +4187,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   const [modelSheetOpen, setModelSheetOpenRaw] = useState(false);
   const [variantPickerOpen, setVariantPickerOpen] = useState(false);
   const [desktopVariantAnchor, setDesktopVariantAnchor] = useState<{ left: number; bottom: number } | null>(null);
-  const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
+  const { emojiPickerOpen, setEmojiPickerOpen, finishEmojiPick } = useComposerEmojiPicker(mainComposerRef);
   const [desktopEmojiAnchor, setDesktopEmojiAnchor] = useState<{ left: number; bottom: number } | null>(null);
   const emojiSelectionRef = useRef<TextSelection | null>(null);
   const variantReturnFocusRef = useRef<any>(null);
@@ -5074,11 +5074,10 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     draftRef.current = inserted.value;
     setDraft(inserted.value);
     setDraftCursor(inserted.cursor);
-    placeCursor(inserted.cursor);
+    if (Platform.OS !== 'web') placeCursor(inserted.cursor);
     emojiSelectionRef.current = { start: inserted.cursor, end: inserted.cursor };
-    setEmojiPickerOpen(false);
-    mainComposerRef.current?.focus?.();
-  }, [setDraft]);
+    finishEmojiPick(inserted.cursor);
+  }, [setDraft, finishEmojiPick]);
 
   const toggleModelPalette = useCallback(() => {
     if (codexUnifiedPickerRef.current) {

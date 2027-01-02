@@ -82,6 +82,12 @@ ck('insertEmojiAtSelection replaces selected text', (() => {
   return r.value === 'hello 🎉' && r.cursor === 6 + '🎉'.length;
 })());
 
+ck('repeated picks leave the caret between the emojis and the original suffix', (() => {
+  const first = insertEmojiAtSelection('A选区B', '👍', { start: 1, end: 3 });
+  const next = insertEmojiAtSelection(first.value, '👍', { start: first.cursor, end: first.cursor });
+  return next.value === 'A👍👍B' && next.cursor === 'A👍👍'.length;
+})());
+
 ck('insertEmojiAtSelection never splits an existing surrogate pair', (() => {
   const base = '😀a';
   const r = insertEmojiAtSelection(base, '👍', { start: 1, end: 1 });

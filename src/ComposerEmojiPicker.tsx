@@ -1,6 +1,6 @@
 // 输入框轻量表情选择器（桌面贴触发按钮上方 Popover / 手机底部 Action Sheet）。
 // 0 输入框、不唤起软键盘；桌面 Esc 或点击遮罩关闭；支持「最近使用」与 4 组常用分类。
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Keyboard,
   Modal,
@@ -28,6 +28,30 @@ import {
   saveRecentEmojis,
   type EmojiCategoryId,
 } from './composer-emoji-model';
+
+type ComposerInput = { focus(): void; setSelectionRange?(start: number, end: number): void };
+
+export function useComposerEmojiPicker(inputRef: RefObject<ComposerInput | null>) {
+  const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
+  const pendingCursor = useRef<number | null>(null);
+  const finishEmojiPick = useCallback((cursor: number) => {
+    pendingCursor.current = cursor;
+    setEmojiPickerOpen(false);
+  }, []);
+
+  // RN Web 的 Modal 卸载时会把焦点还给触发按钮。等它清理完、草稿已提交后
+  // 再恢复输入框和选区。Esc / 点遮罩取消时保留弹窗原有的焦点行为。
+  useEffect(() => {
+    const cursor = pendingCursor.current;
+    if (emojiPickerOpen || cursor === null) return;
+    pendingCursor.current = null;
+    const input = inputRef.current;
+    input?.focus();
+    input?.setSelectionRange?.(cursor, cursor);
+  }, [emojiPickerOpen, inputRef]);
+
+  return { emojiPickerOpen, setEmojiPickerOpen, finishEmojiPick };
+}
 
 export interface ComposerEmojiPickerProps {
   visible: boolean;
