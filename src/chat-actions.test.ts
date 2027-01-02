@@ -133,6 +133,66 @@ ck('两处桌面输入框都按设置的发送键判定', (chatSource.match(/sho
   ck('右键/长按选中都带作者', src.includes("author: sender.alias })") && src.includes("author: alias })") && src.includes('resolveSender(item, currentUsername).alias;'));
 }
 
+// ---- #114: 发送消息后自动滚动到最新底部（Agent / 私信 / 群聊） ----
+{
+  const { createLatestScrollScheduler, shouldCountIncomingUnread } = chatActions;
+  const calls: Array<{ offset: number; animated?: boolean }> = [];
+  const frames = new Map<number, () => void>();
+  let nextFrameId = 1;
+  let listReady = true;
+  const sched = createLatestScrollScheduler(
+    () => (listReady ? { scrollToOffset: p => calls.push(p) } : null),
+    {
+      requestFrame: cb => { const id = nextFrameId++; frames.set(id, cb); return id; },
+      cancelFrame: id => { frames.delete(id); },
+    },
+  );
+  sched.schedule(true);
+  ck('#114: schedule 立即滚到 offset=0 并挂下一帧补齐', calls.length === 1 && calls[0].offset === 0 && calls[0].animated === true && frames.size === 1);
+  for (const cb of [...frames.values()]) cb();
+  frames.clear();
+  ck('#114: 下一帧布局收敛后再补齐一次 offset=0', calls.length === 2 && calls[1].offset === 0 && calls[1].animated === true);
+
+  // 从空态首条发消息：同步帧列表未挂（null），下一帧挂载后仍能滚到最新
+  calls.length = 0;
+  listReady = false;
+  sched.schedule(true);
+  ck('#114: 列表尚未挂载时不报错且保留补帧', calls.length === 0 && frames.size === 1);
+  listReady = true;
+  for (const cb of [...frames.values()]) cb();
+  frames.clear();
+  ck('#114: 列表挂载后补帧自动滚到 offset=0', calls.length === 1 && calls[0].offset === 0);
+
+  // 连发或切换会话取消挂起帧，避免跨会话误滚
+  calls.length = 0;
+  sched.schedule(true);
+  sched.cancel();
+  ck('#114: cancel 取消挂起的补帧回调', frames.size === 0 && calls.length === 1);
+
+  // 未读计数守卫：本地乐观自发消息(_localId)绝不误增未读，远端新任务正常计数
+  ck('#114: 自发乐观消息(_localId)不触发未读 +1',
+    shouldCountIncomingUnread({ _localId: 'dreq_1' }, 'task_0') === false
+    && shouldCountIncomingUnread({ _localId: 'dreq_1', task_id: 'task_1' }, 'task_0') === false);
+  ck('#114: 远端新消息正常计入未读，首帧无 prevKey 或同 key 不误计',
+    shouldCountIncomingUnread({ task_id: 'task_2' }, 'task_1') === true
+    && shouldCountIncomingUnread({ task_id: 'task_1' }, 'task_1') === false
+    && shouldCountIncomingUnread({ task_id: 'task_1' }, undefined) === false
+    && shouldCountIncomingUnread(null, 'task_1') === false);
+
+  const dmSource = fs.readFileSync(path.join(process.cwd(), 'src/DmChatScreen.tsx'), 'utf8');
+  ck('#114: ChatScreen 的 submit / sendPlainText / steer 均在发送后滚到底部且在切会话时取消挂起帧',
+    chatSource.includes('createLatestScrollScheduler(() => listRef.current)')
+    && chatSource.includes('scrollToLatestAfterSend(localId)')
+    && chatSource.includes('scrollToLatestAfterSend()')
+    && chatSource.includes('shouldCountIncomingUnread(newest, newestKeyRef.current)')
+    && chatSource.includes('latestScrollRef.current?.cancel()'));
+  ck('#114: DmChatScreen(私信/群聊) 挂载 listRef 并在 submit 发送后滚到底部',
+    dmSource.includes('createLatestScrollScheduler(() => listRef.current)')
+    && dmSource.includes('ref={listRef}')
+    && dmSource.includes('latestScrollRef.current?.schedule(true)')
+    && dmSource.includes('latestScrollRef.current?.cancel()'));
+}
+
 console.log(`\n${p}/${t} passed`); process.exit(p === t ? 0 : 1);
 
 // admin 2026-11-19：引用条露着 `**积分不足**` —— 引用是一行纯文本,行内 Markdown 记号去掉。

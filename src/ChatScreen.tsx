@@ -365,7 +365,7 @@ import {
   toggleSelectionKey,
   type MessageSelectionPart,
 } from './chat-multiselect';
-import { agentStatusLabel, buildQuote, compactQuoteText, confirmedOutboxIds, copyTextOf, copiedToastVisible, COPIED_TOAST_MS, parseQuoted, quoteLabel, type QuoteRef, mergeMessagesNewestFirst, msgKey, removeMessage, shouldShowJumpPill, nextUnread, jumpPillLabel, canSend, shouldSendOnEnter, composerShortcutHint } from './chat-actions';
+import { agentStatusLabel, buildQuote, compactQuoteText, confirmedOutboxIds, copyTextOf, copiedToastVisible, COPIED_TOAST_MS, createLatestScrollScheduler, parseQuoted, quoteLabel, type LatestScrollScheduler, type QuoteRef, mergeMessagesNewestFirst, msgKey, removeMessage, shouldCountIncomingUnread, shouldShowJumpPill, nextUnread, jumpPillLabel, canSend, shouldSendOnEnter, composerShortcutHint } from './chat-actions';
 import { isMacKeyboard, sendKeyPref, shortcutBindings, shortcutCaptureActive, subscribeShortcuts } from './shortcuts-store';
 import { comboChips, comboFromEvent, shortcutForCombo } from './shortcuts-model';
 import { KBD_IDLE, kbdVoiceBlur, kbdVoiceKeyDown, kbdVoiceKeyUp, kbdVoiceSync, type KbdVoiceMode, type KbdVoiceState, type KbdVoiceStep } from './voice-shortcut-model';
@@ -2879,6 +2879,11 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   };
   // 更像微信·round-3: 滚离底部时的「回到最新」pill + 未读计数。
   const listRef = useRef<FlatList<ChatItem>>(null);
+  const latestScrollRef = useRef<LatestScrollScheduler | null>(null);
+  if (!latestScrollRef.current) {
+    latestScrollRef.current = createLatestScrollScheduler(() => listRef.current);
+  }
+  useEffect(() => () => { latestScrollRef.current?.cancel(); }, [conversationKeyFor]);
   const [showJump, setShowJump] = useState(false);
   const [unread, setUnread] = useState(0);
   const newestKeyRef = useRef<string | undefined>(undefined);
@@ -2894,13 +2899,22 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     setUnread(0);
     setShowJump(false);
   };
-  // 滚在上面时来了新消息(最新条 key 变化)→ 未读 +1;停在底部则清零。
+  const scrollToLatestAfterSend = (localId?: string) => {
+    setFocusTarget(null);
+    savedOffsetRef.current = null;
+    lastOffsetRef.current = 0;
+    if (localId) newestKeyRef.current = localId;
+    setUnread(0);
+    setShowJump(false);
+    latestScrollRef.current?.schedule(true);
+  };
+  // 滚在上面时来了新消息(最新条 key 变化)→ 未读 +1;停在底部则清零;自己刚发出的乐观消息不计入未读。
   useEffect(() => {
-    const k = messages[0] && (messages[0]._localId ?? messages[0].task_id);
-    if (newestKeyRef.current !== undefined && k !== newestKeyRef.current) {
+    const newest = messages[0];
+    if (shouldCountIncomingUnread(newest, newestKeyRef.current)) {
       setUnread(u => nextUnread(u, !showJump, 1));
     }
-    newestKeyRef.current = k;
+    newestKeyRef.current = newest ? msgKey(newest) : undefined;
   }, [messages, showJump]);
 
   // 「去会话」落到那一条(message-focus.ts):定时任务执行记录 / 事件流带来的 task_id、回复引用条点的那条。
@@ -3600,6 +3614,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
           // 注入的内容不会产生聊天气泡（它并进了正在跑的那一轮），所以提示里带上用户原话，
           // 让「我刚才插了什么」在当下可回看。截断到 30 字，避免长文本把提示条撑爆。
           setComposerNotice(t('chat.inject.deliveredExcerpt', { text: injected.length > 30 ? `${injected.slice(0, 30)}…` : injected }));
+          scrollToLatestAfterSend();
           return;
         }
         if (outcome.phase === 'missed') {
@@ -3725,6 +3740,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       { content, created_at: new Date().toISOString(), _localId: localId, _pending: true, _imgs: imgs, _priority: priority, _original: original },
       ...prev,
     ]);
+    scrollToLatestAfterSend(localId);
     doSend(content, localId, imgs, priority, original);
   };
 
@@ -3742,6 +3758,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     const localId = createDashboardRequestId();
     outboxAdd({ id: localId, alias, content, createdAt: Date.now(), state: 'pending', hadImage: false, priority: 'normal', original: false }, []);
     setMessages(prev => [{ content, created_at: new Date().toISOString(), _localId: localId, _pending: true, _imgs: [], _priority: 'normal', _original: false }, ...prev]);
+    scrollToLatestAfterSend(localId);
     doSend(content, localId, [], 'normal', false);
   };
   // An example is an ordinary editable draft. Recheck refs at press time in case typing
