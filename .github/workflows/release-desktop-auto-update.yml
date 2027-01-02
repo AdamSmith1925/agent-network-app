@@ -649,6 +649,14 @@ jobs:
           releaseBody: |-
             ANet 桌面版有 macOS（Apple Silicon）与 Windows（x64）安装包；Ubuntu 24.04 在提供安装包的版本里才会出现。
 
+            What's new in 0.2.854:
+            - **任务甘特图与日历未设期限自动落位与快捷排期（#2671）**：甘特图与日历视图（桌面端与手机端）默认模式改为「全部」，未设预计完成的任务按创建 / 进行 / 完成时间自动落位显示且绝不误标逾期，并可随时切换回「仅设期限」；自动排期条以虚线与来源标签区分，桌面端拖动甘特条右端或将日历条目拖至目标日期格可直接设置预计完成日期，当前月/周无任务时提供一键跳转到最近任务。
+            - **Gantt & Calendar auto-placement for undated tasks and quick scheduling (#2671)**: Both Gantt and Calendar views (desktop and mobile) now default to "All", automatically placing tasks without a due date by created, active, or completed time without ever marking them overdue, with a toggle to switch back to "With due"; auto-placed items use dashed bars and source badges, desktop drag on a Gantt bar's right edge or onto a Calendar day sets a due date directly, and empty periods offer a one-click jump to the nearest task.
+            - **桌面独立设置窗严格绑定触发窗口账号（#2670）**：修复多窗口/多账号场景下从工作区窗口点左下角设置图标打开或复用独立设置窗时误显示「本机工作区」的问题；独立设置窗现在始终跟随触发窗口的登录账号并在切换触发窗口时立即切绑，绑定工作区窗时在设置窗内切号仅同步该触发窗口而不污染主窗口。多开窗口请保持与主窗口同版本（新版主窗口会拒绝其他工作区窗发出的无目标广播，防止跨窗串号）。
+            - **Desktop standalone Settings window bound to triggering window account (#2670)**: Fixed an issue in multi-window / multi-account sessions where opening or focusing the standalone Settings window from a workspace window showed Local Workspace instead of that window's signed-in account; Settings now stays bound to the triggering window's account, switches immediately when opened from another window, and isolates account switches to the bound workspace window. Keep multi-opened windows on the same version as the main window (the updated main window ignores untargeted broadcasts from other workspace windows to prevent cross-window bleed).
+            - **组织页成员行快捷「权限」入口（#2669）**：在「组织 → 部门 → 成员」（含全部成员根视图）中为有权限编辑的成员行新增「权限」入口（自动排除当前用户、网络所有者与未知角色），桌面端复用成员权限弹窗并保持底部操作栏固定可滚、手机端复用成员权限子页，保存后自动刷新成员、部门与组织树。
+            - **Quick "Permissions" action on Organization member rows (#2669)**: Added a Permissions entry directly on editable member rows under Organization → Department → People (including the all-members root, excluding the current user, network owners, and unknown roles), reusing the member permissions dialog on desktop (with a pinned footer while scrolling) and member permission subpages on mobile, and refreshing membership, department, and org views after saving.
+
             What's new in 0.2.853:
             - **手机选图预览页与预览进编辑入口（#2667）**：手机端聊天输入区「＋」面板新增独立的「选图预览」入口，选图后进入已选图片预览页，可左右浏览多张图片并切换「编辑」「原图」「发送(n)」，待发附件栏同时保留「预览(n)」与附件总数显示；预览页点「编辑」复用发送前图片编辑器（裁剪、90° 旋转、划线与大图防 OOM，编辑后按 JPEG 0.92、长边 ≤2048 px 导出），点击取消不发送并自动清理受管临时文件；原有「相册」「拍照」及桌面端多文件行为保持不变。
             - **Mobile photo selection preview & edit entry (#2667)**: Added a dedicated "Photo preview" entry in the mobile chat "+" panel that opens a selected-photos preview view with multi-photo navigation plus Edit, Original, and Send(n) actions, while the composer attachment bar displays both "Preview(n)" and total attachment count; tapping Edit reuses the pre-send editor (crop, 90° rotate, drawing, and OOM guard, exporting edited images at JPEG 0.92 with longest edge ≤2048 px), canceling skips sending and cleans up managed temp files, and existing Gallery, Camera, and desktop attachment flows remain unchanged.
@@ -1446,111 +1454,6 @@ jobs:
 
             - 密钥抽屉里有单独的部署入口，只发给这台节点，不进普通环境变量。
             - 还在核实、可用、降级、不支持是四种不同状态，没核实完不会显示成已同步。
-
-            What's new in 0.2.717:
-            OpenCode V2 重新检测版本时，不再因为精简状态缺版本而失败（#6180 / PR #2040）
-
-            - 点「重新检测」会去读这个节点自己的版本。
-            - 读不到时仍提示重试，不再把裁掉版本号的结果当成失败。
-
-            What's new in 0.2.716:
-            Grok 可以从聊天、信息卡和节点详情用设备码登录，并显示每周或每月额度（#6174、#6175、#6182 / PR #2032）
-
-            - 三个入口都能打开登录；关掉或登录成功后，焦点回到原来的位置。
-            - 手机从底部弹出，桌面是居中窗口，关闭键够大。
-            - 能看到这个账号的每周或每月额度。
-            - 改模型或思考档位时，没确认成功不会提前说失败；换了节点不会套用上一个的结果。
-
-            What's new in 0.2.715:
-            Agent 列表改成连续画布，搜索、分段和分组对齐，未读不再用实心红胶囊（#6179 / PR #2033）
-
-            - 搜索栏、分段、「需要你」和分组共用一条边，中间不再出现白带。
-            - 「需要你」收成一张内嵌卡；没有事项时不占位置。
-            - 未读数字跟在文字后面，不再单独做成实心胶囊。
-
-            OpenCode V2 节点升级提示改成紧凑对话框（#6180 / PR #2036）
-
-            - 标题下面直接显示节点名，右上角可以关掉。
-            - 手机和桌面都是短对话框，不再撑成整块大面板。
-
-            What's new in 0.2.714:
-            密钥库在切换或刷新网络后会重新拉目录，失败时能看到重试和能力说明（#6178 / PR #2037）
-
-            - 换了网络或点刷新后，密钥目录会重新加载。
-            - 失败时能看到怎么重试，以及这台节点支不支持。
-
-            What's new in 0.2.713:
-            - 手机上的表格按真表格排，列宽会适应，太宽可以横向滑动（#6181 / PR #2034）
-
-            What's new in 0.2.712:
-            新安装默认用暖光主题，已保存的主题不变（#6177 / PR #2026）
-
-            - 第一次打开会看到暖光主题。
-            - 已经选过主题的，还是原来的。
-
-            打开节点详情更快，模型列表会记住，没加载完时不假装已经有数据（#6176 / PR #2029、#2028）
-
-            客户端补了 Grok 登录接口；额度或模型列表不完整时，不再乱显示（#6174、#6175 / PR #2030）
-
-            What's new in 0.2.711:
-            桌面顶栏和信息卡显示 Codex 的 5 小时额度与每周额度（#5937 / PR #2024）
-
-            - 顶栏能看到这个账号还剩多少额度。
-            - 信息卡里能看到 5 小时额度和每周额度。
-
-            What's new in 0.2.710:
-            聊天信息卡显示 Codex 账号，聊天页可一键用设备码登录（#6173 / PR #2022）
-
-            - 信息卡里先看到 Codex 账号状态。
-            - 聊天页出现登录条，点一下用设备码登录。
-
-            模型列表跟当前账号对齐，推理档位可以当场改（#1997）
-
-            - 选模型时看到的是这个账号现在可用的列表。
-            - 推理强度可以在界面里直接切换。
-
-            用量改读各运行时通用的上下文用量，没有时回退到 OpenCode 用量（#1993）
-
-            What's new in 0.2.709:
-            切模型或代理后，选择层立刻关闭（#6164 / PR #2018）
-
-            - 选完模型或代理，面板马上收起，界面先显示新的选择。
-
-            What's new in 0.2.708:
-            快速创建页改成单列，聊天信息卡对齐（#6166 / #6165）
-
-            - 本地快速创建改成更干净的单列。
-            - 聊天信息里中间四张卡片的图标和分隔对齐，对比度也调过。
-
-            What's new in 0.2.707:
-            聊天头的用量入口统一，用量弹层重做（#6163 / PR #2014）
-
-            - 顶栏用量入口收成一处，不再分散。
-            - 「上下文与用量」弹层换了新样子，时间段页签可以用键盘切换。
-
-            What's new in 0.2.706:
-            Codex 运行时提前，旧 SDK 收进高级模式（#6162 / PR #2012）
-
-            - 选运行时时，codex-app-server 排到更前面。
-            - 旧的 codex-sdk 收进高级模式，日常不再挡在前面。
-
-            What's new in 0.2.705:
-            聊天里思考档位立刻回显，变体单独可选（#6159 / PR #2007）
-
-            - 切换思考档位后，界面马上显示当前档位。
-            - 变体选择独立出来；手机上的模型面板收成同一张表。
-            - 模型切换若还没确认成功，会明确提示，不再假装已经生效。
-
-            What's new in 0.2.704:
-            选主机改成一键分组列表（#6160 / PR #2009）
-
-            - 选主机的界面换成更紧凑的分组列表，点一下就能选，不用再展开多层。
-
-            What's new in 0.2.703:
-            「需要你」提醒条重做（#6158 / PR #2006）
-
-            - 顶栏「需要你」提醒条换了新样式，并可以按服务器类型过滤。
-            - 只显示你真正需要处理的那一类提醒，不再把所有类型混在一起。
           releaseDraft: true
           prerelease: false
           updaterJsonPreferNsis: true
