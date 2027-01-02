@@ -2146,7 +2146,39 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     });
   }, [messages, cfg.serverUrl, cfg.token, cfg.networkId, cfg.profileId]);
   // 更像微信·round-2: 长按气泡的动作菜单(引用/删除)。null = 未打开。
-  const [menuFor, setMenuFor] = useState<MessageSelection | null>(null);
+  const [menuFor, setMenuFor] = useState<(MessageSelection & { selectedRange?: Range }) | null>(null);
+  // 菜单接管焦点时 WebView 可能不再绘制原生选区。临时高亮跟随原文排版，不拆分文本节点。
+  useLayoutEffect(() => {
+    const range = menuFor?.selectedRange;
+    if (!range || range.collapsed) return;
+    // WebKit 回退字体有时能绘制字形，却没有选区行高，此时连 ::highlight 的底色也会丢失。
+    // 只在测不到选区时为这段文字补充具名字体，正常选区沿用原字体。
+    const node = range.commonAncestorContainer;
+    const host = node instanceof HTMLElement ? node : node.parentElement;
+    const fallback = host && !range.getClientRects().length ? host : null;
+    const originalFont = fallback?.style.fontFamily ?? '';
+    if (fallback) {
+      fallback.style.fontFamily = '"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "WenQuanYi Zen Hei", "DejaVu Sans", sans-serif';
+      if (!range.getClientRects().length) {
+        fallback.style.fontFamily = originalFont;
+        return;
+      }
+    }
+    const style = document.createElement('style');
+    const paint = 'background-color: #2563eb; color: white;';
+    // 旧版 WebView 仍可使用 ::selection。分开写，避免未知伪元素使整条规则失效。
+    style.textContent = `[data-message-key]::selection, [data-message-key] *::selection {${paint}}
+      ::highlight(anet-message-selection) {${paint}}`;
+    document.head.appendChild(style);
+    const registry = globalThis.CSS?.highlights;
+    const mark = registry && typeof Highlight === 'function' ? new Highlight(range) : null;
+    if (mark) registry.set('anet-message-selection', mark);
+    return () => {
+      if (fallback) fallback.style.fontFamily = originalFont;
+      if (mark && registry.get('anet-message-selection') === mark) registry.delete('anet-message-selection');
+      style.remove();
+    };
+  }, [menuFor?.selectedRange]);
   // 0.2.78 Vincent:「右键的效果和微信对齐」—— 桌面端菜单落在光标处(微信桌面端就是这样),
   // 触摸端仍是底部 action sheet。null = 用底部 sheet。
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
@@ -2524,8 +2556,10 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       const y = typeof event.clientY === 'number' ? event.clientY : null;
       setMenuAt(x !== null && y !== null ? { x, y } : null);
       // 我们的右键菜单替掉了浏览器自带的「复制」:拖选完再右键,要能只复制选中的那段。
-      const selectedText = selectedTextWithin(bubble, (globalThis as any).getSelection?.());
-      setMenuFor({ item, text, author, selectedText, kind: part === 'reply' ? 'reply' : 'sent' });
+      const selection = globalThis.getSelection?.();
+      const selectedText = selectedTextWithin(bubble, selection);
+      const selectedRange = selectedText && selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : undefined;
+      setMenuFor({ item, text, author, selectedText, selectedRange, kind: part === 'reply' ? 'reply' : 'sent' });
     };
     doc.addEventListener('contextmenu', handleMessageContextMenu, true);
     return () => doc.removeEventListener('contextmenu', handleMessageContextMenu, true);

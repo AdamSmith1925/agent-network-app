@@ -31,7 +31,8 @@
 //   D3 右键 → 菜单有「复制选中内容」和「复制」;点前者 → 剪贴板 = 拖选的那段
 // 打印一张 boundingBox 测量表。退出码 1 = 任何一条失败。
 import { mkdirSync } from 'node:fs';
-import { serveExport, initScript, findChromium } from '../test-layout-sweep/harness.mjs';
+import { PNG } from 'pngjs';
+import { serveExport, initScript, findChromium, TEST_LOCALE } from '../test-layout-sweep/harness.mjs';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const WEB = process.env.WEB_DIR;
@@ -141,7 +142,7 @@ const enterSelect = async (page) => {
 // ── 手机 ───────────────────────────────────────────────────────────────────
 {
   const tag = 'phone';
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: PHONE_UA, colorScheme: 'light', deviceScaleFactor: 1 });
+  const ctx = await browser.newContext({ locale: TEST_LOCALE, viewport: { width: 390, height: 844 }, userAgent: PHONE_UA, colorScheme: 'light', deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   page.on('pageerror', e => console.log('PAGEERROR', e.message.split('\n')[0]));
   try {
@@ -311,7 +312,7 @@ const handleGeometry = (tag, label, s, h) => {
 // ── 手机 · 比屏还高的消息(#551)─────────────────────────────────────────────
 {
   const tag = 'phone-tall';
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: PHONE_UA, colorScheme: 'dark', deviceScaleFactor: 1 });
+  const ctx = await browser.newContext({ locale: TEST_LOCALE, viewport: { width: 390, height: 844 }, userAgent: PHONE_UA, colorScheme: 'dark', deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   page.on('pageerror', e => console.log('PAGEERROR', e.message.split('\n')[0]));
   try {
@@ -383,7 +384,7 @@ const handleGeometry = (tag, label, s, h) => {
 // ── 桌面 ───────────────────────────────────────────────────────────────────
 {
   const tag = 'desktop';
-  const ctx = await browser.newContext({ viewport: { width: 1200, height: 850 }, colorScheme: 'light', deviceScaleFactor: 1 });
+  const ctx = await browser.newContext({ locale: TEST_LOCALE, viewport: { width: 1200, height: 850 }, colorScheme: 'light', deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   page.on('pageerror', e => console.log('PAGEERROR', e.message.split('\n')[0]));
   try {
@@ -402,33 +403,70 @@ const handleGeometry = (tag, label, s, h) => {
     await page.evaluate(() => window.getSelection()?.removeAllRanges());
 
     // D2 拖选:从文字第 2 个字符拖到第 10 个(按字符的 client rect 定位)
-    const pts = await page.evaluate((t) => {
-      const hit = [...document.querySelectorAll('div[dir="auto"], span')].find(e => e.textContent.trim() === t && e.getClientRects().length);
-      const node = [...hit.childNodes].find(n => n.nodeType === 3) || hit.firstChild;
-      const at = (i) => { const r = document.createRange(); r.setStart(node, i); r.setEnd(node, i + 1); const q = r.getBoundingClientRect(); return { x: q.left + 1, y: q.top + q.height / 2 }; };
+    const pts = await page.locator('[data-message-key]').filter({ hasText: BOTTOM }).first().evaluate((bubble, t) => {
+      const walker = document.createTreeWalker(bubble, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode()) && !node.data.includes(t)) {}
+      if (!node) throw new Error('missing reply text');
+      const at = (i) => {
+        const r = document.createRange();
+        r.setStart(node, i);
+        r.setEnd(node, i + 1);
+        const q = r.getBoundingClientRect();
+        if (q.height) return { x: q.left + 1, y: q.top + q.height / 2 };
+        // 部分 WebKit 无头环境返回空的字符矩形。示例是单行全角汉字，按实际字号定位。
+        const el = node.parentElement, box = el.getBoundingClientRect();
+        const size = parseFloat(getComputedStyle(el).fontSize);
+        return { x: box.left + i * size + 1, y: box.top + size / 2 };
+      };
       return { a: at(2), b: at(10) };
     }, BOTTOM);
-    await page.mouse.move(pts.a.x, pts.a.y);
-    await page.mouse.down();
-    await page.mouse.move(pts.b.x, pts.b.y, { steps: 8 });
-    await page.mouse.up();
-    await page.waitForTimeout(200);
+    const drag = async () => {
+      await page.mouse.move(pts.a.x, pts.a.y);
+      await page.mouse.down();
+      await page.mouse.move(pts.b.x, pts.b.y, { steps: 8 });
+      await page.mouse.up();
+      await page.waitForTimeout(200);
+    };
+    await drag();
     const selected = await page.evaluate(() => String(window.getSelection() || ''));
     ck(tag, 'D2 鼠标拖选在气泡里得到原生选区', selected.length >= 4 && BOTTOM.includes(selected), JSON.stringify(selected));
     s = await layerState(page);
     ck(tag, 'D2 拖选不触发手机选区层', !s.open);
 
-    // D3 右键菜单
-    await page.mouse.click(pts.b.x - 4, pts.b.y, { button: 'right' });
+    // D3 模拟菜单抢焦点后原生选区消失。取菜单左侧的文字截图，不能仅凭剪贴板或 DOM 判断蓝底。
+    const bluePixels = async () => {
+      const clip = { x: Math.ceil(pts.a.x), y: Math.floor(pts.a.y) - 7, width: Math.floor(pts.b.x - pts.a.x) - 24, height: 14 };
+      const { data } = PNG.sync.read(await page.screenshot({ clip }));
+      let blue = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 2] > 180 && data[i + 2] - data[i] > 90) blue++;
+      }
+      return blue / (data.length / 4);
+    };
+    const rightClick = () => page.mouse.click(pts.b.x - 4, pts.b.y, { button: 'right' });
+    await rightClick();
+    const copySelected = page.getByLabel('复制选中内容', { exact: true });
+    await copySelected.waitFor({ timeout: 4000 });
+    await page.evaluate(() => window.getSelection().removeAllRanges());
+    ck(tag, 'D3 原生选区消失后仍绘制蓝底', await bluePixels() > 0.35);
+    await page.keyboard.press('Escape');
+    await copySelected.waitFor({ state: 'hidden', timeout: 4000 });
+    ck(tag, 'D3 Esc 关闭菜单后清理高亮', await bluePixels() < 0.05);
+    await drag();
+    await rightClick();
     await page.waitForTimeout(400);
     const menuLabels = await page.evaluate(() => [...document.querySelectorAll('[aria-label]')].filter(e => e.getClientRects().length).map(e => e.getAttribute('aria-label')));
     ck(tag, 'D3 右键菜单有「复制选中内容」和「复制」', menuLabels.includes('复制选中内容') && menuLabels.includes('复制'), menuLabels.filter(l => /复制/.test(l)).join(' / '));
     if (OUT) { const f = `${OUT}/select-desktop-rightclick.png`; await page.screenshot({ path: f }); shots.push(f); }
     await page.evaluate(() => { window.__clip = []; });
-    await page.getByLabel('复制选中内容', { exact: true }).click();
+    await page.evaluate(() => window.getSelection().removeAllRanges());
+    await copySelected.click();
     await page.waitForTimeout(300);
     const c = await clip(page);
     ck(tag, 'D3 复制选中内容 → 剪贴板 = 拖选的那段', c.length === 1 && c[0] === selected, JSON.stringify(c));
+
+    ck(tag, 'D3 复制完成后清理高亮', await bluePixels() < 0.05);
 
     // D4(#650)右键 →「复制」整条:剪贴板 = 整条,出「已复制」,不出任何选区浮层 / 卡片
     await page.evaluate(() => window.getSelection()?.removeAllRanges());
