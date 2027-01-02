@@ -183,7 +183,7 @@ import {
 import UnreadBadgeFixtureScreen, { readWebFixture } from './src/UnreadBadgeFixtureScreen';
 import NotifySettingsFixtureScreen, { readNotifyFixture } from './src/NotifySettingsFixtureScreen';
 import UpdatePromptFixtureScreen, { readUpdatePromptFixture } from './src/UpdatePromptFixtureScreen';
-import { chooseAppLayout, isAndroidLike, isCompactListPaneWidth, LIST_PANE_DEFAULT_WIDTH, paneSelectionFor, resolveTwoPanePref, twoPaneListWidth, twoPaneOrientationBucket, withUpdatedTwoPanePref, type TwoPanePrefsByBucket } from './src/wide-layout';
+import { chooseAppLayout, isAndroidLike, isCompactListPaneWidth, LIST_PANE_DEFAULT_WIDTH, paneSelectionFor, resolveTwoPanePref, toggleAgentChatScreen, twoPaneListWidth, twoPaneOrientationBucket, withUpdatedTwoPanePref, type TwoPanePrefsByBucket } from './src/wide-layout';
 import TwoPaneDivider from './src/TwoPaneDivider';
 import { mobileGlowActive } from './src/glow-mode';
 import { GlassChromeProvider } from './src/glass-chrome';
@@ -1853,7 +1853,7 @@ function AppRoot() {
                       onEmptyScope={setEmptyScope}
                       filter={screen.name === 'agents' ? screen.filter : undefined}
                       selectedAlias={twoPaneSelection.selectedAlias}
-                      onOpenChat={(alias, networkId) => setScreen({ name: 'chat', alias, networkId })}
+                      onOpenChat={(alias, networkId) => setScreen(toggleAgentChatScreen(screen, alias, networkId))}
                       onOpenPerson={p => setScreen(dmScreenFor(p))}
                       selectedPerson={screen.name === 'dm' ? screen.alias : undefined}
                       onOpenGroup={g => setScreen(groupScreenFor(g))}
@@ -2602,7 +2602,7 @@ function DesktopWorkspace({ mainWindow, newUser, cfg, screen, setScreen, onSelec
             }
           }} />
         ) : (
-          <AgentsScreen cfg={cfg} compact onEmptyScope={setEmptyScope} onGuide={() => setScreen({ name: 'guidedSetup', preferTemplates: true })} selectedAlias={screen.name === 'chat' || screen.name === 'nodeInfo' ? screen.alias : undefined} pinnedAliases={pinnedAliases} onTogglePin={togglePin} mutedAliases={mutedAliases} onToggleMute={toggleMute} onOpenChatWindow={alias => { void openRememberedChatWindow(alias, cfg.profileId, cfg.username || maskedHubHost(cfg.serverUrl)); }} onOpenChat={(alias, networkId) => setScreen({ name: 'chat', alias, networkId })} onOpenPerson={p => setScreen(dmScreenFor(p))} selectedPerson={screen.name === 'dm' ? screen.alias : undefined} onOpenGroup={g => setScreen(groupScreenFor(g))} selectedGroup={screen.name === 'group' ? screen.alias : undefined} onOpenPicker={() => setScreen({ name: 'quickCreate' })} onOpenNodeDetail={alias => setScreen({ name: 'nodeDetail', alias })} onOpenCodexLoginNode={alias => setScreen({ name: 'nodeDetail', alias, focusCodexLogin: true })} onOpenSkillReview={() => setScreen({ name: 'hubSkills', tab: 'pending' })} />
+          <AgentsScreen cfg={cfg} compact onEmptyScope={setEmptyScope} onGuide={() => setScreen({ name: 'guidedSetup', preferTemplates: true })} selectedAlias={screen.name === 'chat' || screen.name === 'nodeInfo' ? screen.alias : undefined} pinnedAliases={pinnedAliases} onTogglePin={togglePin} mutedAliases={mutedAliases} onToggleMute={toggleMute} onOpenChatWindow={alias => { void openRememberedChatWindow(alias, cfg.profileId, cfg.username || maskedHubHost(cfg.serverUrl)); }} onOpenChat={(alias, networkId) => setScreen(toggleAgentChatScreen(screen, alias, networkId))} onOpenPerson={p => setScreen(dmScreenFor(p))} selectedPerson={screen.name === 'dm' ? screen.alias : undefined} onOpenGroup={g => setScreen(groupScreenFor(g))} selectedGroup={screen.name === 'group' ? screen.alias : undefined} onOpenPicker={() => setScreen({ name: 'quickCreate' })} onOpenNodeDetail={alias => setScreen({ name: 'nodeDetail', alias })} onOpenCodexLoginNode={alias => setScreen({ name: 'nodeDetail', alias, focusCodexLogin: true })} onOpenSkillReview={() => setScreen({ name: 'hubSkills', tab: 'pending' })} />
         )}
         {workspaceSidebar.handle}
       </View> : null}</>

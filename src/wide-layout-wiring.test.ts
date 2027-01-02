@@ -90,6 +90,10 @@ ck('shell → rail slot → content → (two-pane | phone screens), in that orde
 ck('rail slot renders null (not a different element) when hidden', /\{railShown \? \([\s\S]*?<MobileNavRail[\s\S]*?\/>\s*\) : null\}/.test(app.slice(shellStart, contentAt)));
 // Desktop untouched: its workspace never mounts the mobile rail.
 ck('desktop workspace does not mount MobileNavRail', !desk.includes('MobileNavRail'));
+ck('desktop and two-pane agent lists support single-click deselect via toggleAgentChatScreen',
+  desk.includes('onOpenChat={(alias, networkId) => setScreen(toggleAgentChatScreen(screen, alias, networkId))}')
+  && two.includes('onOpenChat={(alias, networkId) => setScreen(toggleAgentChatScreen(screen, alias, networkId))}')
+  && app.includes("onOpenChat={(alias, networkId) => setScreen({ name: 'chat', alias, networkId })}"));
 // iPad landscape / tablet wide org (admin 2026-11-28 screenshot): twoPane uses the full-width two-column OrgWorkspace
 // (phone={layout === 'phone'}), and phone mode drops the 760px cap so portrait iPads never show a right-side void.
 const orgScreen = readFileSync(new URL('./AgentOrgScreen.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
