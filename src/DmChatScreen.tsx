@@ -524,10 +524,15 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
   const galleryOf = (views: DmAttachmentView[]): ViewerImage[] =>
     views.map(a => viewerImageFor(a, viewerEnv)).filter((v): v is ViewerImage => !!v);
   const openViewer = (gallery: ViewerImage[], key: string, resolvedUri?: string) => {
-    const inApp = openGallery(gallery, key, resolvedUri);
-    if (imagePreviewSurface(viewerEnv) !== 'window' || gallery.some(g => g.editable)) { setViewer(inApp); return; }
+    const hasEditable = gallery.some(g => g.editable);
+    const conversation = hasEditable
+      ? []
+      : conversationGallery([...messages].reverse().map(m => galleryOf(viewsOf(m))));
+    const inAppGallery = !hasEditable && conversation.some(g => g.key === key) ? conversation : gallery;
+    const inApp = openGallery(inAppGallery, key, resolvedUri);
+    if (imagePreviewSurface(viewerEnv) !== 'window' || hasEditable) { setViewer(inApp); return; }
     const payload = imageWindowPayload({
-      conversation: conversationGallery([...messages].reverse().map(m => galleryOf(viewsOf(m)))),
+      conversation,
       message: gallery,
       tappedKey: key,
       profileId: cfg.profileId,

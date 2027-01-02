@@ -143,6 +143,12 @@ check(!m.isDoubleTap({ at: 1000, x: 10, y: 10 }, { at: 1100, x: 200, y: 10 }), '
   check(/useMemo\(\s*\(\)\s*=>\s*dismissY\.interpolate\(/.test(src), 'backdropOpacity interpolation is memoized by viewport height');
   check(/<Modal[^>]*presentationStyle="overFullScreen"/.test(src), 'transparent Modal sets explicit iOS presentationStyle="overFullScreen"');
   check(/<Image\s+key=\{uri\}/.test(src), 'ViewerPage keys Image by uri to drop stale Fabric load callbacks');
+  check(
+    src.includes('testID="image-viewer-prev"')
+    && src.includes('testID="image-viewer-next"')
+    && !src.includes("Platform.OS === 'web' && count > 1"),
+    'ImageViewer exposes left/right prev/next buttons across all platforms when count > 1',
+  );
 }
 
 console.log(`image viewer model: ${ck}/${ck} checks passed`);
