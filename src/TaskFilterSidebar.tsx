@@ -21,7 +21,7 @@ import { mobileGlowActive } from './glow-mode';
 import { personKey } from './requirement-people';
 import { abandonedShown, activeProjects, applyFilter, filterForScope, NO_PROJECT, projectCounts, projectFilterAfterPick, scopeOf, splitByCount, tagFilterAfterPick, type SidebarScope } from './task-board-model';
 import { archiveCount, archiveViews } from './task-list-archive';
-import { setArchiveView, setCreatingTag, setCreatingProject, setManagingProjects, setManagingTags, setSideMenu, setTaskFilter, setTaskSection, taskBoardState, useTaskBoard } from './task-board-store';
+import { openTaskArchive, setArchiveView, setCreatingTag, setCreatingProject, setManagingProjects, setManagingTags, setSideMenu, setTaskFilter, setTaskSection, taskBoardState, useTaskBoard } from './task-board-store';
 import { aggregateCounts, includeTagAncestors, projectRows, tagDepth, tagRows, tagWithDescendants } from './task-tree';
 import { commitSideRename, renameKey } from './task-side-menu';
 import TaskSideItemMenu from './TaskSideItemMenu';
@@ -40,7 +40,8 @@ export default function TaskFilterSidebar({ onNavigate, compact = false }: { onN
   const filter = useTaskBoard(s => s.filter);
   const section = useTaskBoard(s => s.section);
   const archiveView = useTaskBoard(s => s.archiveView);
-  const listArchive = useTaskBoard(s => s.section === 'list' && s.capabilities.includes('archived'));
+  const archiveCapable = useTaskBoard(s => s.capabilities.includes('archived'));
+  const listArchive = section === 'list' && archiveCapable;
   const snapshot = useTaskBoard(s => s.section === 'list' ? s.listSnapshot : null);
   const twoRoles = useTaskBoard(s => s.twoRoles === true);
   const projects = useTaskBoard(s => s.projects);
@@ -208,7 +209,7 @@ export default function TaskFilterSidebar({ onNavigate, compact = false }: { onN
     // 只换负责人 / 参与人,优先级筛选保留(负责人那格与头部「负责人」筛选同一个动作)。
     setTaskFilter(filterForScope(filter, scope, meId));
   };
-  const row = (scope: SidebarScope | 'dispatch', label: string, lead: ReactNode, count: number | string | null, disabled = false) => {
+  const row = (scope: SidebarScope | 'dispatch' | 'archived', label: string, lead: ReactNode, count: number | string | null, disabled = false) => {
     const on = scope === 'dispatch' ? section === 'dispatch' : active === scope;
     return (
       <Pressable
@@ -218,12 +219,18 @@ export default function TaskFilterSidebar({ onNavigate, compact = false }: { onN
         accessibilityLabel={label}
         {...a11yState({ selected: on, disabled })}
         disabled={disabled}
-        onPress={() => { if (scope === 'dispatch') setTaskSection('dispatch'); else pick(scope); onNavigate?.(); }}
+        onPress={() => {
+          if (scope === 'dispatch') setTaskSection('dispatch');
+          else if (scope === 'archived') openTaskArchive();
+          else pick(scope);
+          onNavigate?.();
+        }}
         style={state => [styles.item, ((state as { hovered?: boolean }).hovered || state.pressed) && { backgroundColor: colors.rowHover }, on && { backgroundColor: colors.rowActive }, disabled && { opacity: 0.5 }]}
       >
         <View style={styles.icon}>{lead}</View>
         <Text style={[styles.itemText, { color: on ? colors.text : colors.textSecondary }, on && { fontWeight: weight.strong }]} numberOfLines={1}>{label}</Text>
         {count !== null ? <Text style={[styles.count, { color: colors.textMuted }]}>{count}</Text> : null}
+        {scope === 'archived' ? <Ionicons name="chevron-forward" size={14} color={colors.textMuted} /> : null}
       </Pressable>
     );
   };
@@ -375,6 +382,7 @@ export default function TaskFilterSidebar({ onNavigate, compact = false }: { onN
         ) : null}
         <View style={[styles.divider, { backgroundColor: colors.border }]} />
         {row('all', tr(listArchive ? 'taskList.people' : 'tasks.copy.192'), icon('albums-outline'), inProject.length)}
+        {archiveCapable && !listArchive ? row('archived', tr('taskList.archived'), icon('archive-outline'), null) : null}
         {row('mine', tr('tasks.copy.193'), icon('person-outline'), meKey ? applyFilter(inProject, { owners: [meKey], priorities: [], showAbandoned: true }).length : null, !meId)}
         {row('participating', tr('tasks.participating'), icon('people-outline'), meKey ? applyFilter(inProject, { owners: [], priorities: [], participant: meKey, showAbandoned: true }).length : null, !meId)}
         {row('unassigned', tr('tasks.copy.6'), icon('help-circle-outline'), countOf('none'))}

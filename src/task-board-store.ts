@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react';
 import type { Requirement, RequirementProject } from './requirements-model';
 import type { TagCatalog, TagOp } from './task-tag-catalog';
 import type { RequirementPerson } from './requirement-people';
-import { EMPTY_FILTER, type BoardFilter } from './task-board-model';
+import { EMPTY_FILTER, filterForScope, type BoardFilter } from './task-board-model';
 import type { ArchiveView, TaskListSnapshot } from './task-list-archive';
 import { EMPTY_SEARCH, type TaskSearch } from './task-search';
 
@@ -92,6 +92,14 @@ export function updateTaskItems(scope: string, fn: (items: Requirement[]) => Req
   if (items === state.items) return;
   state = { ...state, items };
   emit();
+}
+
+/** Sidebar shortcut replaces the current assignee shortcut, keeping project, tags and search. */
+export function openTaskArchive(): void {
+  if (!state.capabilities.includes('archived')) return;
+  patchTaskBoard(state.scope, {
+    section: 'list', archiveView: 'archived', filter: filterForScope(state.filter, 'all', state.meId),
+  });
 }
 
 export const setArchiveView = (archiveView: ArchiveView) => patchTaskBoard(state.scope, { archiveView });

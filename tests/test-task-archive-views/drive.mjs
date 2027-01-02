@@ -121,11 +121,37 @@ async function check(mobile) {
     await counts(24, 23, 1, 23);
     if (!mobile) {
       await id('tasks-view-board').click();
+      const shortcut = id('task-side-archived');
+      await shortcut.waitFor();
+      assert.match(await shortcut.innerText(), /已归档/);
+      if (out) await id('archive-undo').waitFor({ state: 'hidden', timeout: 15000 });
+      await shot('shortcut');
+      await id('task-side-project-project').click();
+      await id('task-side-unassigned').click();
+      assert.equal(await id('task-side-unassigned').getAttribute('aria-selected'), 'true');
+      await shot('unassigned');
+      await shortcut.click();
+      await counts(20, 19, 1, 1);
+      assert.equal(await id('task-archive-archived').getAttribute('aria-selected'), 'true');
+      assert.equal(await id('task-side-project-project').getAttribute('aria-selected'), 'true');
+      assert.equal(await id('task-side-all').getAttribute('aria-selected'), 'true');
+      assert.equal(await shortcut.count(), 0);
+      await id('req-row-r24').waitFor();
+      await shot('shortcut-result');
+      await choose('active');
+      await id('task-side-project-all').click();
+      await id('tasks-view-board').click();
       await page.evaluate(() => { window.archiveFault = true; });
       await id('tasks-view-list').click();
       await id('task-list-retry').waitFor();
       assert.match(await id('task-archive-archived').innerText(), /—/);
-      await page.evaluate(() => { window.archiveFault = false; window.multiPage = true; });
+      // Keep polling from recovering the fixture before the user clicks Retry.
+      await id('task-list-retry').evaluate(button => {
+        button.addEventListener('click', () => {
+          window.archiveFault = false;
+          window.multiPage = true;
+        }, { once: true, capture: true });
+      });
       await id('task-list-retry').click();
       await counts(75, 23, 52, 23);
       await choose('archived');
