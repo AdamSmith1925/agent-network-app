@@ -18,6 +18,7 @@ import { colors, onThemeChange, radius, spacing } from './theme';
 import { HttpAddressHint } from './HttpAddressHint';
 import { elevated } from './elevation';
 import { useModalSafePadding } from './safe-area-runtime';
+import { WEB_DEFAULT_CURSOR_STYLE, WEB_NON_INTERACTIVE_PRESSABLE_PROPS } from './web-cursor';
 import { appFetch } from './app-fetch';
 import { ACCOUNT_NICKNAME_MAX_LEN, accountNicknameFor, hubNicknameFor, saveAccountLabels } from './account-nicknames';
 import { accountLabelForSettings, settingsHubCaption } from './account-groups';
@@ -89,7 +90,7 @@ export function AccountMoreMenu({ anchor, profile, items, onSelect, onClose }: {
   const top = below ? anchor.y + anchor.h + 4 : Math.max(minY, anchor.y - 4 - h);
   return (
     <Modal visible transparent animationType="none" onRequestClose={onClose}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel={tr('accounts.close')} testID="account-menu-scrim" />
+      <Pressable {...WEB_NON_INTERACTIVE_PRESSABLE_PROPS} style={[StyleSheet.absoluteFill, WEB_DEFAULT_CURSOR_STYLE]} onPress={onClose} accessibilityLabel={tr('accounts.close')} testID="account-menu-scrim" />
       <View style={[styles.menu, { left, top, width: MENU_W }]} testID="account-menu" accessibilityRole="menu" accessibilityLabel={accountLabelForSettings(profile) || accountName(profile)}>
         {items.map(item => (
           <View key={item}>
@@ -129,8 +130,8 @@ export function AccountActionSheet({ visible, profile, actions, current, onSelec
   if (!profile) return null;
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.sheetBackdrop} onPress={onClose} accessibilityLabel={tr('accounts.cancel')} testID="account-sheet-backdrop">
-        <Pressable style={[styles.sheet, { paddingBottom: Math.max(safe.paddingBottom ?? 0, spacing.sm) }]} onPress={() => {}} testID="account-sheet">
+      <Pressable {...WEB_NON_INTERACTIVE_PRESSABLE_PROPS} style={[styles.sheetBackdrop, WEB_DEFAULT_CURSOR_STYLE]} onPress={onClose} accessibilityLabel={tr('accounts.cancel')} testID="account-sheet-backdrop">
+        <Pressable {...WEB_NON_INTERACTIVE_PRESSABLE_PROPS} style={[styles.sheet, WEB_DEFAULT_CURSOR_STYLE, { paddingBottom: Math.max(safe.paddingBottom ?? 0, spacing.sm) }]} onPress={() => {}} testID="account-sheet">
           <View style={styles.sheetHead}>
             <Text style={styles.sheetTitle} numberOfLines={1}>{accountLabelForSettings(profile) || accountName(profile)}{current ? tr('settings.copy.13') : ''}</Text>
             <Text style={styles.sheetSub} numberOfLines={1}>{[profile.username, settingsHubCaption(profile)].filter(Boolean).join(' · ')}</Text>

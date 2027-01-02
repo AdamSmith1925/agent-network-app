@@ -21,7 +21,8 @@ import {
 import ChatReceiptCheck from './ChatReceiptCheck';
 import { taskExecutionState } from './task-execution';
 import ModalKeyboardAvoider from './ModalKeyboardAvoider';
-import { PanResponder, ActivityIndicator, Alert, AppState, BackHandler, FlatList, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { PanResponder, ActivityIndicator, Alert, AppState, BackHandler, FlatList, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
+import { WEB_DEFAULT_CURSOR_STYLE, WEB_NON_INTERACTIVE_PRESSABLE_PROPS } from './web-cursor';
 import { isHarmonyShell, registerHarmonyBackHandler } from './harmony-bridge';
 import {
   activateLocalNodesScope,
@@ -815,6 +816,48 @@ export const trimChatConversationCache = (keepConversations = 6): void => {
     if (now - v.at >= MENTION_CACHE_TTL_MS) mentionAgentsCache.delete(k);
   }
 };
+
+/**
+ * Message bubble wrapper: on desktop (`pointer=true`), renders a plain `<View>` so
+ * bubbles stay selectable text/default-cursor containers instead of inheriting RN Web's
+ * Pressable `cursor: pointer`, bogus `tabindex="0"`, and press-opacity flicker.
+ * On touch devices (`pointer=false`), preserves `<Pressable onLongPress>` selection.
+ */
+function MessageBubbleHost({
+  pointer,
+  desktopProps,
+  onLongPress,
+  accessible,
+  style,
+  pressedStyle,
+  children,
+}: {
+  pointer: boolean;
+  desktopProps: Record<string, unknown>;
+  onLongPress?: () => void;
+  accessible?: boolean;
+  style: StyleProp<ViewStyle>;
+  pressedStyle?: StyleProp<ViewStyle>;
+  children: ReactNode;
+}) {
+  if (pointer) {
+    return (
+      <View {...(desktopProps as any)} accessible={accessible} style={style}>
+        {children}
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      onLongPress={pointer ? undefined : onLongPress}
+      delayLongPress={300}
+      accessible={accessible}
+      style={pressedStyle ? ({ pressed }) => [style, pressed && pressedStyle] : style}
+    >
+      {children}
+    </Pressable>
+  );
+}
 
 export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, desktop = false, studioDocked = false, onOpenNodeSettings, initialInfoOpen = false, pinned = false, onTogglePin, muted = false, onToggleMute, hideBack = false, listPaneCollapsed = false, onToggleListPane, estimatedPaneWidth, onOpenVoiceSettings, focusTaskId, focusSilent = false, windowChrome = null, onOpenTask, onCreateNode, onOpenManagedChat, onOpenSenderChat, daemonMgmt = false, onOpenHubProviders }: Props) {
   const { colors, mode: chatMode } = useChatTheme();
@@ -8008,11 +8051,12 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
                   <View style={[styles.messageContent, styles.sentContent, bubbleCap]}>
                     <ChatMetaLine name={sentAuthor} time={item.created_at ? formatChatHeader(item.created_at) : ''} label={taskPhase} textStyle={styles.messageAuthor} style={styles.authorRow} testID="chat-author-sent" />
                     {sentUnwrapped.unwrapped && federatedOrigin ? <FederatedOriginBadge origin={federatedOrigin} testID="chat-federated-badge-sent" /> : null}
-                    <Pressable
-                      {...(pointer ? ({ dataSet: { messageKey: msgKey(item), messagePart: 'sent', primaryRequested: rawSentText !== item.content ? '1' : undefined }, onMouseEnter: () => setHoverKey(`${msgKey(item)}:sent`), onMouseLeave: () => setHoverKey(null) } as any) : {})}
+                    <MessageBubbleHost
+                      pointer={pointer}
+                      desktopProps={{ dataSet: { messageKey: msgKey(item), messagePart: 'sent', primaryRequested: rawSentText !== item.content ? '1' : undefined }, onMouseEnter: () => setHoverKey(`${msgKey(item)}:sent`), onMouseLeave: () => setHoverKey(null) }}
                       onLongPress={pointer ? undefined : () => openSelect(`${msgKey(item)}:sent`, { item, text: sentText ?? '', author: sentAuthor }, 'sent')}
-                      delayLongPress={300}
-                      style={({ pressed }) => [styles.bubblePressable, pressed && { opacity: 0.7 }]}
+                      style={styles.bubblePressable}
+                      pressedStyle={{ opacity: 0.7 }}
                     >
                       {/* admin 2026-11-17「UI/UX 更好一点」：本 agent 发给别的节点的长消息也用实底蓝，整屏一片蓝，
                           而且看着像是你自己说的。实底蓝只留给你本人发的；agent 发出的用浅色底 + 正常字色，位置仍在发送侧。 */}
@@ -8032,7 +8076,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
                           <Text style={styles.quoteChipText} numberOfLines={1}>{quoteLabel(sentQuoted.quote)}</Text>
                         </View>
                       ) : null}
-                    </Pressable>
+                    </MessageBubbleHost>
                     {plugin?.features.skill && !selectionMode && !secretCard && item.content ? (
                       <DecisionAction key={plugin.revision + alias + msgKey(item)} cfg={cfg} active={plugin} scene="skill" text={item.content}
                         useCandidate={choice => { setDraft(('/' + choice.label + ' ' + draftRef.current)); mainComposerRef.current?.focus?.(); }} />
@@ -8054,10 +8098,10 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
                   <View style={[styles.messageContent, bubbleCap]}>
                     <ChatMetaLine name={`${sender.alias} → ${alias}`} time={item.created_at ? formatChatHeader(item.created_at) : ''} textStyle={styles.messageAuthor} style={styles.authorRow} testID="chat-author-foreign" />
                     {federatedOrigin ? <FederatedOriginBadge origin={federatedOrigin} testID="chat-federated-badge-foreign" /> : null}
-                    <Pressable
-                      {...(pointer ? ({ dataSet: { messageKey: msgKey(item), messagePart: 'sent' }, onMouseEnter: () => setHoverKey(`${msgKey(item)}:sent`), onMouseLeave: () => setHoverKey(null) } as any) : {})}
+                    <MessageBubbleHost
+                      pointer={pointer}
+                      desktopProps={{ dataSet: { messageKey: msgKey(item), messagePart: 'sent' }, onMouseEnter: () => setHoverKey(`${msgKey(item)}:sent`), onMouseLeave: () => setHoverKey(null) }}
                       onLongPress={pointer ? undefined : () => openSelect(`${msgKey(item)}:sent`, { item, text: sentText ?? '', part: 'sent', author: sender.alias }, 'reply')}
-                      delayLongPress={300}
                       style={styles.replyPressable}
                     >
                       {(() => { const foreignBody = stripRenderedAttachmentBoilerplate(hideGridImageLines(cleanAttachmentDebugText(sentQuoted.body || (sentQuoted.quote ? '' : '—')), sentGridNames), sentRenderedNames) || (sentQuoted.quote || sentRenderedNames.length > 0 ? '' : '—'); return (
@@ -8076,7 +8120,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
                           <Text style={styles.quoteChipText} numberOfLines={1}>{quoteLabel(sentQuoted.quote)}</Text>
                         </View>
                       ) : null}
-                    </Pressable>
+                    </MessageBubbleHost>
                   </View>
                 </View>
                 ))
@@ -8111,10 +8155,10 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
                           : null;
                         return doneProcess ? <ChatProcessPanel turn={doneProcess} /> : null;
                       })()}
-                      <Pressable
-                        {...(pointer ? ({ dataSet: { messageKey: msgKey(item), messagePart: 'reply' }, onMouseEnter: () => setHoverKey(`${msgKey(item)}:reply`), onMouseLeave: () => setHoverKey(null) } as any) : {})}
+                      <MessageBubbleHost
+                        pointer={pointer}
+                        desktopProps={{ dataSet: { messageKey: msgKey(item), messagePart: 'reply' }, onMouseEnter: () => setHoverKey(`${msgKey(item)}:reply`), onMouseLeave: () => setHoverKey(null) }}
                         onLongPress={pointer ? undefined : () => openSelect(`${msgKey(item)}:reply`, { item, text: replyText, kind: 'reply', author: alias }, 'reply')}
-                        delayLongPress={300}
                         accessible={providerDiag ? false : undefined}
                         style={styles.replyPressable}
                       >
@@ -8192,7 +8236,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
                             <Text style={styles.quoteChipText} numberOfLines={1}>{quoteLabel(replyQuote)}</Text>
                           </Pressable>
                         ) : null}
-                      </Pressable>
+                      </MessageBubbleHost>
                       {plugin?.features.review && !selectionMode && !secretCard && !replyOutgoing && !item._proactive && (item.result || item.reply) ? (
                         <DecisionAction key={plugin.revision + alias + msgKey(item)} cfg={cfg} active={plugin} scene="review"
                           exclude={alias} text={item.content || ''} evidence={item.result || item.reply || ''} />
@@ -8609,7 +8653,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
       {/* 0.2.78 Vincent:和微信对齐 —— 分组 + 分隔线,删除单独一组,没有「取消」行(Esc/点空白关)。
           桌面端落在光标处;触摸端仍是底部 action sheet。 */}
       <Modal visible={!!menuFor} transparent animationType="fade" onRequestClose={() => setMenuFor(null)}>
-        <Pressable style={pointer && menuAt ? styles.menuBackdropAnchored : styles.menuBackdrop} onPress={() => setMenuFor(null)}>
+        <Pressable {...WEB_NON_INTERACTIVE_PRESSABLE_PROPS} style={[pointer && menuAt ? styles.menuBackdropAnchored : styles.menuBackdrop, WEB_DEFAULT_CURSOR_STYLE]} onPress={() => setMenuFor(null)}>
           <View
             style={pointer && menuAt
               ? [styles.actionMenuDesktop, { left: Math.max(8, Math.min(menuAt.x, menuWindowWidth - 188)), top: Math.max(8, Math.min(menuAt.y, menuWindowHeight - 340)), maxHeight: menuWindowHeight - 16 }]
@@ -8644,8 +8688,8 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
 
       {/* 放大阅读:单条消息的全屏视图。气泡里读不完的长代码块用这个。 */}
       <Modal visible={!!expandFor} transparent animationType="fade" onRequestClose={() => setExpandFor(null)}>
-        <Pressable style={[styles.expandBackdrop, withBasePadding(dialogSafe, spacing.lg)]} onPress={() => setExpandFor(null)}>
-          <Pressable style={styles.expandPanel} onPress={() => {}} accessibilityLabel={t('chat.expand')}>
+        <Pressable {...WEB_NON_INTERACTIVE_PRESSABLE_PROPS} style={[styles.expandBackdrop, WEB_DEFAULT_CURSOR_STYLE, withBasePadding(dialogSafe, spacing.lg)]} onPress={() => setExpandFor(null)}>
+          <Pressable {...WEB_NON_INTERACTIVE_PRESSABLE_PROPS} style={[styles.expandPanel, WEB_DEFAULT_CURSOR_STYLE]} onPress={() => {}} accessibilityLabel={t('chat.expand')}>
             <View style={styles.expandHeader}>
               <Text style={styles.expandTitle} numberOfLines={1}>{expandFor?.author ?? ''}</Text>
               <Pressable accessibilityLabel={t('chat.closeExpand')} hitSlop={8} onPress={() => setExpandFor(null)}>
@@ -8681,8 +8725,8 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
 
       <Modal visible={!!forwardFor && forwardUiOwner === conversationKeyFor} transparent animationType="fade" onRequestClose={() => setForwardFor(null)}>
         <ModalKeyboardAvoider scrim="rgba(0,0,0,0.38)">
-        <Pressable style={[styles.forwardBackdrop, withBasePadding(dialogSafe, spacing.xl)]} onPress={() => setForwardFor(null)}>
-          <Pressable style={styles.forwardPanel} onPress={() => {}}>
+        <Pressable {...WEB_NON_INTERACTIVE_PRESSABLE_PROPS} style={[styles.forwardBackdrop, WEB_DEFAULT_CURSOR_STYLE, withBasePadding(dialogSafe, spacing.xl)]} onPress={() => setForwardFor(null)}>
+          <Pressable {...WEB_NON_INTERACTIVE_PRESSABLE_PROPS} style={[styles.forwardPanel, WEB_DEFAULT_CURSOR_STYLE]} onPress={() => {}}>
             <Text style={styles.forwardTitle}>{forwardBatch ? t('chat.forwardCount', { count: forwardBatch.length }) : t('chat.forwardTo')}</Text>
             {forwardProgress ? <Text style={styles.forwardEmpty}>{forwardProgress}</Text> : null}
             {forwardAmbiguous ? <Text style={styles.forwardEmpty}>{t('chat.noRepeat')}</Text> : null}

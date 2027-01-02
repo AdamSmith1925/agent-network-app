@@ -32,6 +32,7 @@ import ModalKeyboardAvoider from './ModalKeyboardAvoider';
 import { colors as appColors, onThemeChange, spacing, radius } from './theme';
 import { createSideThreadScopeGate } from './side-thread-scope-gate';
 import { elevated, buttonStyle, buttonTextStyle } from './elevation';
+import { WEB_DEFAULT_CURSOR_STYLE, WEB_NON_INTERACTIVE_PRESSABLE_PROPS } from './web-cursor';
 
 export interface SideThreadLaunch {
   id: number;
@@ -342,14 +343,16 @@ export default function SideThreadDrawer({ cfg, alias, desktop, launch, scope, r
     >
       {/* Same KAV rules as every modal (keyboard-visibility.ts); the scrim is painted outside it so it never shrinks. */}
       <ModalKeyboardAvoider scrim="rgba(0,0,0,0.48)">
-      <Pressable style={[styles.backdrop, desktop && styles.desktopBackdrop]} onPress={closeDrawer}>
+      <Pressable {...WEB_NON_INTERACTIVE_PRESSABLE_PROPS} style={[styles.backdrop, desktop && styles.desktopBackdrop, WEB_DEFAULT_CURSOR_STYLE]} onPress={closeDrawer}>
         <Pressable
+          {...WEB_NON_INTERACTIVE_PRESSABLE_PROPS}
           role="dialog"
           accessibilityViewIsModal
           accessibilityLabel="BTW 旁路线程"
           style={[
             styles.panel,
             desktop ? styles.desktopPanel : styles.mobilePanel,
+            WEB_DEFAULT_CURSOR_STYLE,
             { paddingBottom: Math.max(safe.paddingBottom, spacing.sm), paddingLeft: safe.paddingLeft, paddingRight: safe.paddingRight },
           ]}
           onPress={() => {}}
