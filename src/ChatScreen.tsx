@@ -8404,9 +8404,12 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
         <View style={styles.draftStrip} testID="composer-draft-strip">
           <View style={styles.draftStripHeader}>
             {album.available && draftImageCount(attached) > 0 ? (
-              <Pressable accessibilityRole="button" onPress={album.openDraft} hitSlop={8} testID="composer-draft-preview">
-                <Text style={styles.draftHeaderEditText}>{t('album.preview', { count: draftImageCount(attached) })}</Text>
-              </Pressable>
+              <View style={styles.albumSummary}>
+                <Text style={styles.draftCount} testID="composer-draft-count">{t('album.total', { count: attached.length })}</Text>
+                <Pressable accessibilityRole="button" onPress={album.openDraft} hitSlop={8} testID="composer-draft-preview">
+                  <Text style={styles.draftHeaderEditText}>{t('album.preview', { count: draftImageCount(attached) })}</Text>
+                </Pressable>
+              </View>
             ) : <Text style={styles.draftCount} testID="composer-draft-count">{draftCountLabel(attached)}</Text>}
             {draftImageCount(attached) ? (
               <View style={styles.draftStripActions}>
@@ -9907,6 +9910,7 @@ const makeStyles = (colors = appColors, mode = themeMode(), B = bubbleLayout()) 
   // 多图草稿条(微信式):计数 + 原图开关一行,下面横向缩略图,每张右上 ✕、左下序号。
   draftStrip: { paddingTop: spacing.xs, paddingHorizontal: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   draftStripHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
+  albumSummary: { flexDirection: 'row', flexWrap: 'wrap', flexShrink: 1, alignItems: 'center', columnGap: 10 },
   draftStripActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   draftHeaderEditBtn: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: colors.tonalBg },
   draftHeaderEditText: { color: colors.accent, fontSize: 12, fontWeight: '600' },

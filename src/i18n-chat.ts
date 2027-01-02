@@ -695,6 +695,7 @@ export const chatTranslations = {
   'chat.selection.delete': ['删除（{count}）', 'Delete ({count})'],
   'chat.plus.albumPreview': ['选图预览', 'Preview & edit'],
   'chat.plusHint.albumPreview': ['选图后预览、逐张编辑再发送', 'Preview and edit each photo before sending'],
+  'album.total': ['共 {count} 项', 'Total {count}'],
   'album.preview': ['预览({count})', 'Preview ({count})'],
   'album.selected': ['已选 {count} 张', '{count} selected'],
   'album.view': ['预览第 {index} 张', 'Preview photo {index}'],

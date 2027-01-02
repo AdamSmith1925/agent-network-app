@@ -91,6 +91,7 @@ try {
 
     await choose(prefix, prefix === 'dm' ? 'album' : 'albumPreview');
     if (prefix === 'composer') await click('album-confirm');
+    assert.match(await id(prefix + '-draft-count').innerText(), /2/);
     await click(prefix + '-draft-preview');
     await click('album-next');
     await rotate();
@@ -117,6 +118,16 @@ try {
       [[120, 64], prefix === 'composer' ? [64, 96] : [96, 64]]);
     console.log('PASS preview, back, confirm, draft, rotate and send', prefix);
   }
+  await click('composer-plus');
+  const [mixed] = await Promise.all([page.waitForEvent('filechooser'), click('dm-plus-album')]);
+  await mixed.setFiles([files[0], { name: 'clip.mp4', mimeType: 'video/mp4', buffer: Buffer.from('fixture') }]);
+  assert.match(await id('dm-draft-count').innerText(), /2/);
+  assert.match(await id('dm-draft-preview').innerText(), /\(1\)/);
+  await click('dm-draft-preview');
+  assert.equal(await id('album-position').innerText(), '1 / 1');
+  assert.match(await id('album-send').innerText(), /\(2\)/);
+  await click('album-back');
+  assert.equal(await page.evaluate(() => window.sent), sends);
   await page.setViewportSize({ width: 1280, height: 850 });
   await id('dm-desktop-plus').waitFor();
   assert.equal(await id('dm-plus-albumPreview').count(), 0);

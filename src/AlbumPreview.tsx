@@ -12,6 +12,7 @@ export interface AlbumControls {
   index: number;
   count: number;
   original: boolean;
+  sendCount: number;
   withDraft: boolean;
   move: (by: number) => void;
   toggleOriginal: () => void;
@@ -78,7 +79,7 @@ export default function AlbumPreview({ controls, uri, error, notice, back }: {
         </Pressable>
         <Pressable testID="album-send" style={[s.action, s.send, s.accent, !ready && s.dim]}
           accessibilityRole="button" disabled={!ready} onPress={send}>
-          <Text style={[s.title, s.onAccent]}>{t('album.send', { count })}</Text>
+          <Text style={[s.title, s.onAccent]}>{t('album.send', { count: controls.sendCount })}</Text>
         </Pressable>
       </View>
     </View>

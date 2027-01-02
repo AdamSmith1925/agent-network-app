@@ -118,6 +118,7 @@ export function useAlbumPreview({ scope, enabled, desktop, attached, attachedRef
   } : undefined;
   const preview: AlbumControls | undefined = state?.page === 'preview' ? {
     index: state.index, count: state.session.count, original: state.original,
+    sendCount: attached.length + (state.session.fromPicker ? state.session.count : 0),
     withDraft: hasText || attached.length > (state.session.fromPicker ? 0 : state.session.count),
     move: by => setState(prev => prev && prev.session === state.session
       ? { ...prev, index: Math.max(0, Math.min(prev.session.count - 1, prev.index + by)) } : prev),
@@ -128,6 +129,7 @@ export function useAlbumPreview({ scope, enabled, desktop, attached, attachedRef
   return {
     available, pick, openDraft: () => open(null),
     modal: state ? {
+      mode: 'draft' as const,
       preview, selection,
       image: selection ? null : state.session.photo(state.index),
       onClose: back,

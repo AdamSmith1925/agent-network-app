@@ -729,9 +729,12 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
         <View style={styles.draftStrip} testID="dm-draft-strip">
           <View style={styles.draftStripHeader}>
             {album.available && draftImageCount(attached) > 0 ? (
-              <Pressable accessibilityRole="button" onPress={album.openDraft} hitSlop={8} testID="dm-draft-preview">
-                <Text style={styles.draftHeaderEditText}>{t('album.preview', { count: draftImageCount(attached) })}</Text>
-              </Pressable>
+              <View style={styles.albumSummary}>
+                <Text style={styles.draftCount} testID="dm-draft-count">{t('album.total', { count: attached.length })}</Text>
+                <Pressable accessibilityRole="button" onPress={album.openDraft} hitSlop={8} testID="dm-draft-preview">
+                  <Text style={styles.draftHeaderEditText}>{t('album.preview', { count: draftImageCount(attached) })}</Text>
+                </Pressable>
+              </View>
             ) : <Text style={styles.draftCount} testID="dm-draft-count">{draftCountLabel(attached)}</Text>}
             {draftImageCount(attached) ? (
               <View style={styles.draftStripActions}>
@@ -1028,6 +1031,7 @@ const makeStyles = (B = bubbleLayout()) => StyleSheet.create({
   gridOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
   draftStrip: { paddingTop: spacing.xs, paddingHorizontal: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   draftStripHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
+  albumSummary: { flexDirection: 'row', flexWrap: 'wrap', flexShrink: 1, alignItems: 'center', columnGap: 10 },
   draftStripActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   draftHeaderEditBtn: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: colors.tonalBg },
   draftHeaderEditText: { color: colors.accent, fontSize: 12, fontWeight: '600' },
