@@ -225,6 +225,7 @@ async function openPopoverViaInfo(page, triggerTestId = 'chat-header-more') {
   await page.keyboard.press('Enter');
   await page.locator(tid('chat-info-panel')).first().waitFor({ state: 'visible', timeout: 6000 });
   await page.waitForTimeout(300);
+  await page.getByTestId('chat-info-usage-toggle').press('Enter');
   const detailsBtn = page.locator(tid('chat-info-context-details')).first();
   await detailsBtn.focus();
   await page.keyboard.press('Enter');
@@ -551,6 +552,7 @@ async function inspectPopoverGeometry(page) {
     await lPage.keyboard.press('Enter');
     await lPage.locator(tid('chat-info-panel')).first().waitFor({ state: 'visible', timeout: 6000 });
     await lPage.waitForTimeout(250);
+    await lPage.getByTestId('chat-info-usage-toggle').click();
     await lPage.locator(tid('chat-info-context-details')).first().click();
     await lPage.locator(tid('chat-context-popover-loading')).first().waitFor({ state: 'visible', timeout: 5000 });
     const loadingText = (await lPage.locator(tid('chat-context-popover-loading')).first().textContent())?.trim();

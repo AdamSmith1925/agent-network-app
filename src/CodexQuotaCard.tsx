@@ -274,7 +274,7 @@ export default function CodexQuotaCard({
   quota: ParsedCodexQuota | CodexQuotaSnapshot | null | undefined;
   /** Provider exclusivity: hidden whenever an active `agy_quota` snapshot is present. */
   agyQuota?: AgyQuotaSnapshot | null;
-  variant?: 'card' | 'panel';
+  variant?: 'card' | 'panel' | 'inline';
   compactSummary?: boolean;
   panelWidth?: number;
   /** When true (opened by clicking desktop header capsule), expands the panel card automatically. */
@@ -564,6 +564,7 @@ export default function CodexQuotaCard({
       testID={testID}
       style={[
         styles.card,
+        variant === 'inline' ? styles.inlineSection : styles.cardFrame,
         {
           backgroundColor: colors.card,
           borderColor: colors.border,
@@ -731,9 +732,9 @@ const makeStyles = () => StyleSheet.create({
     gap: 16,
   },
   // Standalone card for NodeDetailScreen
+  inlineSection: { borderTopWidth: StyleSheet.hairlineWidth },
+  cardFrame: { borderRadius: radius.surface, borderWidth: StyleSheet.hairlineWidth },
   card: {
-    borderRadius: radius.surface,
-    borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: spacing.md + 2,
     paddingVertical: spacing.sm + 4,
     gap: 12,

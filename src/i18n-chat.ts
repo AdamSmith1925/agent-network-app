@@ -632,6 +632,8 @@ export const chatTranslations = {
   'agy.quota.switchAccount': ['切换账号', 'Switch account'],
   'agy.quota.unavailable': ['暂时无法获取额度（本机或 CLI 未就绪，或 agy 版本较旧）。', 'Quota temporarily unavailable (CLI not ready or older agy version).'],
   'agy.quota.emptyBuckets': ['已连接，暂未上报分组额度详情。', 'Connected; no quota bucket details reported yet.'],
+  'chat.info.quotaUsage': ['额度与Token用量', 'Quota & token usage'],
+  'chat.info.quotaPaused': ['官方额度暂不消耗', 'Official quota paused'],
   'token.usage.title': ['Token 用量', 'Token usage'],
   'token.usage.togglePanel': ['展开或收起 Token 用量详情', 'Toggle Token usage details'],
   'token.usage.total': ['总用量', 'Total'],

@@ -186,7 +186,7 @@ export default function GrokQuotaCard({
   quota: ParsedGrokQuota | GrokQuotaSnapshot | null | undefined;
   agyQuota?: AgyQuotaSnapshot | null;
   codexQuota?: ParsedCodexQuota | CodexQuotaSnapshot | null;
-  variant?: 'card' | 'panel';
+  variant?: 'card' | 'panel' | 'inline';
   compactSummary?: boolean;
   panelWidth?: number;
   autoExpand?: boolean;
@@ -480,6 +480,7 @@ export default function GrokQuotaCard({
       testID={testID}
       style={[
         styles.card,
+        variant === 'inline' ? styles.inlineSection : styles.cardFrame,
         {
           backgroundColor: colors.card,
           borderColor: colors.border,
@@ -623,9 +624,9 @@ const makeStyles = () => StyleSheet.create({
     paddingHorizontal: spacing.md + 2,
     paddingVertical: 12,
   },
+  inlineSection: { borderTopWidth: StyleSheet.hairlineWidth },
+  cardFrame: { borderRadius: radius.surface, borderWidth: StyleSheet.hairlineWidth },
   card: {
-    borderRadius: radius.surface,
-    borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
     gap: spacing.sm,
