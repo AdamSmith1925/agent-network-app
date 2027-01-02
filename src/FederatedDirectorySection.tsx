@@ -19,7 +19,7 @@ import {
 
 function dotColorForTone(tone: FederatedNodeStatusTone): string {
   if (tone === 'working') return statusColor('working', true);
-  if (tone === 'online') return statusColor('online', true);
+  if (tone === 'online') return statusColor('idle', true);
   if (tone === 'error') return statusColor('error', true);
   return colors.rest;
 }
@@ -30,6 +30,7 @@ export interface FederatedDirectorySectionProps {
   selectedAlias?: string;
   compact?: boolean;
   isNarrow?: boolean;
+  showStatusLabel?: boolean;
   cardMarginH?: number;
   listChromeBg?: string;
   collapsedGroups?: readonly string[];
@@ -51,6 +52,7 @@ export default function FederatedDirectorySection({
   selectedAlias,
   compact = false,
   isNarrow = false,
+  showStatusLabel = false,
   cardMarginH = 0,
   listChromeBg,
   collapsedGroups = [],
@@ -211,6 +213,10 @@ export default function FederatedDirectorySection({
                           </View>
                         ) : null}
                       </View>
+                      {showStatusLabel ? (
+                        <Text testID={`fed-dir-status-label-${node.qualified_alias}`} numberOfLines={1}
+                          style={{ color: colors.textMuted, fontSize: typeScale.caption }}>{statusLabel}</Text>
+                      ) : null}
                     </View>
                   </Pressable>
                 </View>

@@ -205,6 +205,7 @@ registerTranslations({
   'federation.nodeLoadFailed': ['无法加载跨 Hub 联邦列表，请重试', 'Could not load federated Hubs. Please retry.'],
 
   // Remote federated directory & direct human chat (RFC-044 Phase 2 PR3 / #88)
+  'federation.orgDirectory': ['外部网络 / 联邦节点', 'External networks / Federated agents'],
   'federation.directoryGroupHeader': ['跨 Hub · {peer}', 'Cross-Hub · {peer}'],
   'federation.directoryUnavailable': ['暂时无法获取对方节点目录', 'Remote directory temporarily unavailable'],
   'federation.directoryRetry': ['重试', 'Retry'],

@@ -50,6 +50,7 @@ type Props = { cfg: HubConfig; networkId?: string; networkName?: string; phone: 
   /** #6991: 桌面端「组织」页顶栏「独立窗口打开」入口（移动端/Web/独立窗内不传）。 */
   onPopOut?: () => void;
   /** 一级栏整页 / 手机组织页:有权管成员时,侧栏或首页卡片多一项「账号与权限」,打开这个(代替原来的两个页签)。 */
+  federation?: ReactNode;
   renderMembers?: (onBack?: () => void) => ReactNode;
   /** 一级栏整页:部门详情的「成员」页签画什么(人在这个部门里的管理;管理员 2026-11-15「这个 UI/UX 体验非常不好」)。 */
   renderPeople?: (deptId: string | null, onSelect: (id: string | null) => void, onOpenAccounts?: () => void) => ReactNode;
@@ -78,7 +79,7 @@ export default function AgentOrgScreen(p: Props) {
     <AgentOrgErrorActionsContext.Provider value={errorActions}>
       <View testID="agent-org-page" style={[styles.page, p.fullWidth && styles.pageFill, p.phone && styles.pagePhone]}>
         {p.networkId
-          ? <OrgBody key={JSON.stringify([p.cfg.serverUrl, p.cfg.profileId, p.cfg.username, p.cfg.token, p.networkId])} cfg={scopedCfg} networkId={p.networkId} networkName={p.networkName} phone={p.phone} canManageStructure={!!p.canManageStructure} fill={!!p.fullWidth && !p.phone} onOpenAgent={p.onOpenAgent} onOpenChat={p.onOpenChat} onScrollTop={p.onScrollTop} phoneHeader={p.phoneHeader} title={p.title} onPopOut={p.onPopOut} renderMembers={p.renderMembers} renderPeople={p.renderPeople} />
+          ? <OrgBody key={JSON.stringify([p.cfg.serverUrl, p.cfg.profileId, p.cfg.username, p.cfg.token, p.networkId])} cfg={scopedCfg} networkId={p.networkId} networkName={p.networkName} phone={p.phone} canManageStructure={!!p.canManageStructure} fill={!!p.fullWidth && !p.phone} onOpenAgent={p.onOpenAgent} onOpenChat={p.onOpenChat} onScrollTop={p.onScrollTop} phoneHeader={p.phoneHeader} title={p.title} onPopOut={p.onPopOut} federation={p.federation} renderMembers={p.renderMembers} renderPeople={p.renderPeople} />
           : <>{p.phoneHeader}<NoNetwork /></>}
       </View>
     </AgentOrgErrorActionsContext.Provider>
@@ -117,7 +118,7 @@ function firstOrgFrame(cfg: HubConfig, networkId: string): OrgPhase {
   return data ? { kind: 'ready', data } : { kind: 'loading', departments: peekAgentDepartments(cfg, networkId) };
 }
 
-function OrgBody(p: { cfg: HubConfig; networkId: string; networkName?: string; phone: boolean; canManageStructure: boolean; fill?: boolean; onOpenAgent?: (alias: string) => void; onOpenChat?: (alias: string) => void; phoneHeader?: ReactNode; onScrollTop?: () => void; title?: string; onPopOut?: () => void; renderMembers?: (onBack?: () => void) => ReactNode; renderPeople?: (deptId: string | null, onSelect: (id: string | null) => void, onOpenAccounts?: () => void) => ReactNode }) {
+function OrgBody(p: { cfg: HubConfig; networkId: string; networkName?: string; phone: boolean; canManageStructure: boolean; fill?: boolean; onOpenAgent?: (alias: string) => void; onOpenChat?: (alias: string) => void; phoneHeader?: ReactNode; onScrollTop?: () => void; title?: string; onPopOut?: () => void; federation?: ReactNode; renderMembers?: (onBack?: () => void) => ReactNode; renderPeople?: (deptId: string | null, onSelect: (id: string | null) => void, onOpenAccounts?: () => void) => ReactNode }) {
   const { t } = useTranslation();
   const win = useWindowDimensions();
   const [columnsWidth, setColumnsWidth] = useState<number | null>(null);
@@ -441,6 +442,7 @@ function OrgBody(p: { cfg: HubConfig; networkId: string; networkName?: string; p
             <View testID="agent-org-navigation" style={!p.phone ? [styles.navigation, p.fill && styles.navigationFill, narrowFill && { width: 216 }, p.fill && mobileGlowActive() && { backgroundColor: 'transparent', borderRightColor: colors.border + '66' }, orgSidebar.style] : undefined}>
               {p.fill ? <>
                 <DepartmentTree fill networkName={p.networkName} onOpenAgent={p.onOpenAgent} onSelectAgent={selectDirectoryAgent} title={p.title} data={navigation} pending={!!preview} placed={placed} focus={view !== 'dept' ? undefined : focus} onFocus={focusDept} collapsed={collapsed} onToggle={toggleCollapsed}
+                  federation={data ? p.federation : null}
                   nav={preview ? [] : [
                     // 管理员 2026-11-15「组织架构图做好看一点，还需要有那种宣传效果」:侧栏第一项「架构图」。
                     { key: 'chart', label: t('agentOrg.showcase.nav'), icon: 'git-network-outline', selected: view === 'chart', onPress: () => setView('chart') },
@@ -468,6 +470,7 @@ function OrgBody(p: { cfg: HubConfig; networkId: string; networkName?: string; p
                 <PhoneDepartmentList data={navigation} networkName={p.networkName} pending={!data} placed={placed} statusByAlias={statusByAlias} onOpenAgent={p.onOpenAgent} onOpenChat={p.onOpenChat} onFocus={setFocus}
                   hint={!!data && canEditAnyDepartment(data.departments, p.canManageStructure, treeApi)}
                   onMenu={data ? (dept, x, y) => { openDeptMenu(dept, x, y, true); } : undefined} />
+                {data ? p.federation : null}
               </> : <DepartmentTree networkName={p.networkName} pending={!data} data={navigation} placed={placed} focus={focus} onFocus={setFocus}
                 onMenu={data ? (dept, x, y) => { openDeptMenu(dept, x, y, true); } : undefined} />}
               {!p.phone ? orgSidebar.handle : null}
@@ -770,6 +773,7 @@ function DepartmentEditor(p: { cfg: HubConfig; networkId: string; data: AgentOrg
 
 function DepartmentTree(p: { data: Pick<AgentOrgData, 'departments'>; networkName?: string; pending?: boolean; placed: PlacedAgent[]; focus: string | null | undefined; onFocus: (id: string | null) => void; onMenu?: (dept: Department | null, x: number, y: number) => void;
   /** 一级栏整页:列头带统计 / 新建,整个组织（全部）置顶,未归属其后,可折叠,行更紧,树撑满列高。 */
+  federation?: ReactNode;
   fill?: boolean; onOpenAgent?: (alias: string) => void; onSelectAgent?: (agent: PlacedAgent) => void; collapsed?: ReadonlySet<string>; onToggle?: (id: string) => void; summary?: string; onCreateRoot?: () => void;
   title?: string; onPopOut?: () => void; nav?: { key: string; label: string; icon: 'git-network-outline' | 'people-outline'; selected: boolean; onPress: () => void }[] }) {
   const { t } = useTranslation();
@@ -905,6 +909,7 @@ function DepartmentTree(p: { data: Pick<AgentOrgData, 'departments'>; networkNam
           {unassignedRow}
           <View style={styles.treeDivider} />
           {deptRows}
+          {p.federation}
         </ScrollView>
       )}
     </View>

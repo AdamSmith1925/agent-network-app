@@ -12,6 +12,7 @@ import { useTranslation } from './i18n-react';
 import { t } from './i18n';
 import type { HubConfig } from './api';
 import AgentOrgScreen from './AgentOrgScreen';
+import { useOrgFederationDirectory } from './OrgFederationDirectory';
 import UserManagementPanel from './UserManagementPanel';
 import OrgDeptPeople from './OrgDeptPeople';
 import type { SettingsHeaderOverride } from './settings-model';
@@ -59,6 +60,7 @@ function OrgScope({ cfg, phone = false, onOpenStudio, onOpenScheduled, onOpenAge
   }, [cfg, session, networkId, authMe?.user?.user_id]);
   const canManage = canManageUsers(authMe, networkId);
   const openChat = onOpenAgentChat ? (alias: string) => onOpenAgentChat({ alias, networkId }) : undefined;
+  const federation = useOrgFederationDirectory(cfg, authMe, networkId, phone, openChat);
   const scope = `${cfg.serverUrl}|${authMe?.user?.user_id ?? ''}|${networkId ?? ''}`;
   const networkDisplayName = currentNetworkRow(authMe, networkId)?.network_name?.trim() || undefined;
   const networkName = networkDisplayName || networkId || '';
@@ -80,6 +82,7 @@ function OrgScope({ cfg, phone = false, onOpenStudio, onOpenScheduled, onOpenAge
           <ScrollView ref={phoneScroll} testID="org-workspace-phone" style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: spacing.md }} keyboardShouldPersistTaps="handled">
             {/* 和「任务」「定时任务」一样:左上一个大标题,卡片里不再重复「组织管理」。 */}
             <AgentOrgScreen cfg={cfg} networkId={networkId} networkName={networkDisplayName} phone canManageStructure={canManage} onOpenAgent={setOpenAlias} onOpenChat={openChat} onScrollTop={scrollPhoneTop} title={t('nav.org')}
+              federation={federation}
               renderMembers={canManage ? onBack => <PhoneOrgMembersView key={scope} cfg={cfg} me={authMe} networkId={networkId} onChangePassword={onChangePassword} onBack={onBack} scrollTop={scrollPhoneTop} /> : undefined}
               renderPeople={canManage && networkId ? (deptId, onSelect, onOpenAccounts) => <OrgDeptPeople key={scope} cfg={cfg} me={authMe} networkId={networkId} networkName={networkName} deptId={deptId} onSelect={onSelect} canManage={canManage} phone onOpenAccounts={canManage ? onOpenAccounts : undefined} /> : undefined}
               phoneHeader={
@@ -98,6 +101,7 @@ function OrgScope({ cfg, phone = false, onOpenStudio, onOpenScheduled, onOpenAge
         ) : (
         <AgentOrgScreen cfg={cfg} networkId={networkId} networkName={networkDisplayName} phone={false} canManageStructure={canManage} fullWidth onOpenAgent={setOpenAlias} onOpenChat={openChat}
           title={t('nav.org')}
+          federation={federation}
           onPopOut={handlePopOut}
           renderMembers={canManage ? () => <UserManagementPanel key={scope} cfg={cfg} me={authMe} networkId={networkId} hideOrg onChangePassword={onChangePassword} /> : undefined}
           renderPeople={canManage && networkId ? (deptId, onSelect, onOpenAccounts) => <OrgDeptPeople key={scope} cfg={cfg} me={authMe} networkId={networkId} networkName={networkName} deptId={deptId} onSelect={onSelect} canManage={canManage} onOpenAccounts={canManage ? onOpenAccounts : undefined} /> : undefined} />
