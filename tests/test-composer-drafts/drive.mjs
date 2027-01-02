@@ -14,6 +14,7 @@
 //   7  私信发失败:输入框清空(气泡标未送达),离开再回来字还在,列表显示 [草稿]
 //   8  清空输入框 = 删草稿
 //   9  选了还没发的图:切走再回来还在(不串到别的会话;只在本次运行内,刷新 / 重启不保留)
+//   桌面:Agent / 私信选表情后不再点击输入框，检查连续输入、换行与 Enter 发送。
 // 退出码 1 = 任何一条失败。改动前的导出跑它必须红。
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -65,6 +66,7 @@ const initScript = ({ theme }) => {
     return ok({ ok: true });
   };
   let rid = 0; const reqs = new Map(); const bodies = new Map();
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: 'main' }, currentWebview: { windowLabel: 'main', label: 'main' } },
     transformCallback: (cb) => { const id = Math.floor(Math.random() * 1e9); window[`_${id}`] = cb; return id; },
@@ -123,6 +125,40 @@ async function run(tag, viewport, ua, phone) {
   const send = async (input) => {
     if (phone) await page.locator(tid('composer-send')).first().click();
     else { await input.click(); await page.keyboard.press('Enter'); }
+  };
+  const checkEmoji = async (input, trigger, path) => {
+    const pick = async (category = 'gestures') => {
+      await page.locator(tid(trigger)).click();
+      await page.locator(tid(`emoji-tab-${category}`)).click();
+      await page.locator(tid('emoji-picker-grid')).getByRole('button', { name: '👍', exact: true }).click();
+      await page.locator(tid('composer-emoji-picker')).waitFor({ state: 'hidden' });
+    };
+    await input.fill('A选区B');
+    await input.evaluate(el => el.setSelectionRange(1, 3));
+    await pick();
+    ck(tag, `${trigger} 替换选区后焦点和光标紧跟表情`, await input.evaluate(el =>
+      document.activeElement === el && el.value === 'A👍B' && el.selectionStart === 3 && el.selectionEnd === 3));
+    await page.keyboard.type('x');
+    ck(tag, `${trigger} 继续输入不会跳到末尾`, await input.inputValue() === 'A👍xB');
+    await page.locator(tid(trigger)).click();
+    await page.keyboard.press('Escape');
+    await page.locator(tid('composer-emoji-picker')).waitFor({ state: 'hidden' });
+    ck(tag, `${trigger} 取消时不改草稿也不抢焦点`, await input.evaluate(el =>
+      el.value === 'A👍xB' && document.activeElement !== el));
+    await input.fill('');
+    await page.evaluate(() => { window.__posts = []; });
+    await pick();
+    await pick('recent');
+    await page.keyboard.press('Shift+Enter');
+    ck(tag, `${trigger} 连选两个表情后 Shift+Enter 只换行`,
+      await input.inputValue() === '👍👍\n' && !(await page.evaluate(p => window.__posts.some(r => r.path === p), path)));
+    await input.fill('');
+    await pick('recent');
+    // 不用 input.press 或 click，避免 Playwright 帮忙把焦点放回输入框。
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(p => window.__posts.some(r => r.path === p), path, { timeout: 3000 }).catch(() => {});
+    const sent = await page.evaluate(p => window.__posts.filter(r => r.path === p), path);
+    ck(tag, `${trigger} 选 👍 后直接 Enter 只发送一次`, sent.length === 1 && sent[0].body.includes('👍'));
   };
   const draftLine = async (id) => {
     const loc = page.locator(tid(id)).first();
@@ -199,6 +235,7 @@ async function run(tag, viewport, ua, phone) {
   await sleep(1200);
   await open(A);
   ck(tag, '6 发送后刷新再进 A:输入框是空的', (await composer(A).inputValue()) === '');
+  if (!phone) await checkEmoji(composer(A), 'composer-desktop-emoji', '/api/task');
   await back();
 
   // 7 私信发失败 → 不清
@@ -213,7 +250,7 @@ async function run(tag, viewport, ua, phone) {
   const hasPerson = await person.waitFor({ timeout: 10000 }).then(() => true, () => false);
   ck(tag, '7 人员行在(私信用例的前提)', hasPerson);
   if (hasPerson) {
-    const dmInput = page.locator(`textarea[placeholder*="${PEER}"]`).first();
+    const dmInput = page.locator(tid('dm-input')).first();
     await person.click();
     await dmInput.waitFor({ timeout: 15000 });
     await dmInput.click();
@@ -237,6 +274,11 @@ async function run(tag, viewport, ua, phone) {
     await sleep(500);
     if (phone) { await back(); } else { await open(B); }
     ck(tag, '8 清空输入框后列表不再显示 [草稿]', !(await draftLine(`draft-preview-person-${PEER}`)));
+    if (!phone) {
+      await person.click();
+      await dmInput.waitFor();
+      await checkEmoji(dmInput, 'dm-desktop-emoji', '/api/dm');
+    }
   }
 
   // 9 选了还没发的图:切走再回来还在(本次运行内;重启不保留,PR 里写明)

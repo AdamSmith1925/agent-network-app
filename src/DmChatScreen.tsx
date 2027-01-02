@@ -45,7 +45,7 @@ import { openGallery, viewerImageFor, type ViewerImage, type ViewerState } from 
 import { conversationGallery, imagePreviewSurface, imageWindowPayload } from './image-window-model';
 import { openImageWindow } from './image-window';
 import { dmAttachmentViews, localAttachmentViews, type DmAttachmentView } from './dm-attachment-model';
-import ComposerEmojiPicker from './ComposerEmojiPicker';
+import ComposerEmojiPicker, { useComposerEmojiPicker } from './ComposerEmojiPicker';
 import { insertEmojiAtSelection } from './composer-emoji-model';
 import { hostSelection, type TextSelection } from './voice-insert-model';
 import { usePoll } from './usePoll';
@@ -158,7 +158,7 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
   draftRef.current = draft;
   const dmInputRef = useRef<any>(null);
   const dmSelectionRef = useRef<TextSelection | null>(null);
-  const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
+  const { emojiPickerOpen, setEmojiPickerOpen, finishEmojiPick } = useComposerEmojiPicker(dmInputRef);
   const [desktopEmojiAnchor, setDesktopEmojiAnchor] = useState<{ left: number; bottom: number } | null>(null);
   // #632 草稿(微信同款):按 账号 + Hub + 网络 + 会话(私信对方 / 群)存在本机;发成功才删,发失败留着(composer-drafts.ts)。
   const composerDraftKey = conversationDraftKey({ ...cfg, networkId }, isGroup ? { kind: 'group', groupId } : { kind: 'dm', userId: peer.user_id || peer.username });
@@ -185,9 +185,8 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
     draftRef.current = inserted.value;
     setDraft(inserted.value);
     dmSelectionRef.current = { start: inserted.cursor, end: inserted.cursor };
-    setEmojiPickerOpen(false);
-    dmInputRef.current?.focus?.();
-  }, [setDraft]);
+    finishEmojiPick(inserted.cursor);
+  }, [setDraft, finishEmojiPick]);
   const [attached, setAttached] = useState<PickedImage[]>([]);
   const [sending, setSending] = useState(false);
   const [paneWidth, setPaneWidth] = useState(0);
