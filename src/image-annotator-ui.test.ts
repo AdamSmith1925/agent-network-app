@@ -322,6 +322,32 @@ console.log('\n7. Component & screen wiring invariants');
     modalSrc.includes("useModalSafePadding('fullScreen')") && modalSrc.includes("touchAction: 'none'") && modalSrc.includes('isPointInContainRect('));
   ck('ImageAnnotatorModal skips export when no annotations or crop were added',
     modalSrc.includes('!shouldExportAnnotatedImage(committed)'));
+  ck('ImageAnnotatorModal exposes crop aspect ratio pills and 90° rotation button',
+    modalSrc.includes('CROP_ASPECT_PRESETS.map')
+      && modalSrc.includes('testID="annotator-rotate-90"')
+      && modalSrc.includes("rotate90(cur, 'cw')")
+      && modalSrc.includes('setCropAspect(cur, preset, effectiveImageSize)'));
+  ck('ImageAnnotatorModal probes metadata before decode, enforces OOM guard, and fails closed when metadata is unavailable',
+    modalSrc.includes('probeNativeImageMeta(image)')
+      && modalSrc.includes('evaluateImageEditGuard(')
+      && modalSrc.includes('downsampleNativeWorkingCopy(')
+      && modalSrc.includes("t('annotator.loadFailed')")
+      && modalSrc.includes('testID="annotator-blocked"')
+      && modalSrc.includes('testID="annotator-notice"'));
+  ck('ImageAnnotatorModal manages temp files per session, cleans up on cancel, and exports HD without 390pt collapse',
+    modalSrc.includes('createEditorTempSession()')
+      && modalSrc.includes('adoptManagedImageTempFile(')
+      && modalSrc.includes('discardAll()')
+      && modalSrc.includes('commitOutput(')
+      && modalSrc.includes('computeNativeExportSize('));
+  ck('ImageAnnotatorModal terminates in-progress strokes on AppState background/inactive and supports presend mode props',
+    modalSrc.includes("AppState.addEventListener?.('change'")
+      && modalSrc.includes('mode?: AnnotatorModalMode')
+      && modalSrc.includes('primaryActionLabel?: string')
+      && modalSrc.includes('onSend?:')
+      && modalSrc.includes('resolveAnnotatorPrimaryAction(committed, mode)'));
+  ck('ImageAnnotatorModal logs zero image paths or payloads via console.*',
+    !/\bconsole\./.test(modalSrc));
   ck('ImageViewer exposes prominent bottom edit button for editable draft images',
     viewerSrc.includes('testID="image-viewer-edit"') && viewerSrc.includes('current?.editable && onEdit'));
   ck('ChatScreen wires ImageAnnotatorModal, header & thumb edit entry, viewer edit handoff, order-preserving replace, and blob revoke',
