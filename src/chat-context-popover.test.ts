@@ -92,19 +92,21 @@ const agyOnly: AgyQuotaSnapshot = {
   const ctxOnly = buildChatHeaderUsageEntry({ opencodeUsage: ctx38, tokenUsage: null, compact: false, lang: 'zh' });
   const compactEntry = buildChatHeaderUsageEntry({ opencodeUsage: ctx38, tokenUsage: usageBoth, compact: true, lang: 'zh' });
   const empty = buildChatHeaderUsageEntry({ opencodeUsage: null, tokenUsage: null, compact: false, lang: 'zh' });
-  const agyOnlyEntry = buildChatHeaderUsageEntry({ opencodeUsage: null, tokenUsage: usageBoth, agyQuota: agyOnly, compact: false, lang: 'zh' });
+  const agyOnlyNoUsage = buildChatHeaderUsageEntry({ opencodeUsage: null, tokenUsage: null, agyQuota: agyOnly, compact: false, lang: 'zh' });
+  const agyWithUsage = buildChatHeaderUsageEntry({ opencodeUsage: null, tokenUsage: usageBoth, agyQuota: agyOnly, compact: false, lang: 'zh' });
 
-  ck('桌面统一入口：有占比+累计显示「上下文 38% · 24h 7M · 7d 18M」，仅累计显示「24h 7M · 7d 18M」，仅占比显示「上下文 38%」',
+  ck('桌面统一入口：有占比+累计显示「上下文 38% · 24h 7M · 7d 18M」，仅累计（含 AGY 节点）显示「24h 7M · 7d 18M」，仅占比显示「上下文 38%」',
     full?.label === '上下文 38% · 24h 7M · 7d 18M'
     && usageOnly?.label === '24h 7M · 7d 18M'
+    && agyWithUsage?.label === '24h 7M · 7d 18M'
     && ctxOnly?.label === '上下文 38%',
-    { full: full?.label, usageOnly: usageOnly?.label, ctxOnly: ctxOnly?.label });
+    { full: full?.label, usageOnly: usageOnly?.label, agyWithUsage: agyWithUsage?.label, ctxOnly: ctxOnly?.label });
 
-  ck('桌面空间紧时收为「用量」；全无数据与仅 AGY 配额时返回 null 零占位',
+  ck('桌面空间紧时收为「用量」；全无数据与仅 AGY 配额无用量时返回 null 零占位',
     compactEntry?.label === '用量'
     && empty === null
-    && agyOnlyEntry === null,
-    { compact: compactEntry?.label, empty, agyOnlyEntry });
+    && agyOnlyNoUsage === null,
+    { compact: compactEntry?.label, empty, agyOnlyNoUsage });
 
   ck('读屏标签包含未缩写精确数字与明确周期',
     !!full?.a11yLabel.includes('48,640')
@@ -121,14 +123,21 @@ const agyOnly: AgyQuotaSnapshot = {
   const m38 = resolveChatContextPopoverModel({ opencodeUsage: ctx38, tokenUsage: null, seriesStatus: 'ready' });
   const mBad = resolveChatContextPopoverModel({ opencodeUsage: ctxBadDenom, tokenUsage: null, seriesStatus: 'ready' });
   const mAgy = resolveChatContextPopoverModel({ opencodeUsage: null, tokenUsage: null, agyQuota: agyOnly, seriesStatus: 'ready' });
+  const mAgyWithUsage = resolveChatContextPopoverModel({
+    opencodeUsage: null,
+    tokenUsage: { node_id: 'n_agy', alias: 'agy', h24: mkWin(6_483_000, 517_000, 444_000_000), d7: mkWin(16_200_000, 1_800_000, 900_000_000) },
+    agyQuota: agyOnly,
+    seriesStatus: 'ready',
+  });
   const mLoad = resolveChatContextPopoverModel({ opencodeUsage: null, tokenUsage: null, seriesStatus: 'loading' });
   const mErr = resolveChatContextPopoverModel({ opencodeUsage: null, tokenUsage: null, seriesStatus: 'error' });
 
-  ck('0% 与 38% 输出精确 ratio（0 与 0.38）与 panelState=content；未知/非法分母与仅 AGY 无占比无轨道',
+  ck('0% 与 38% 输出精确 ratio（0 与 0.38）与 panelState=content；未知/非法分母与仅 AGY 无占比无轨道；AGY 有真实用量时正常展示用量',
     m0.panelState === 'content' && m0.context?.pct === 0 && m0.context?.ratio === 0 && !m0.hasAnyUsage
     && m38.panelState === 'content' && m38.context?.pct === 38 && Math.abs((m38.context?.ratio ?? 0) - 0.38) < 0.001
     && mBad.panelState === 'empty_all' && mBad.context === null
-    && mAgy.panelState === 'empty_all' && mAgy.context === null);
+    && mAgy.panelState === 'empty_all' && mAgy.context === null
+    && mAgyWithUsage.panelState === 'content' && mAgyWithUsage.context === null && mAgyWithUsage.hasAnyUsage && mAgyWithUsage.activeStats?.totalText === '7M');
 
   ck('loading / error / empty_all 三态严格分离且已知数值不因趋势失败而消失',
     mLoad.panelState === 'loading'

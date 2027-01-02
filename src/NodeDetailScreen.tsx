@@ -1651,8 +1651,8 @@ export default function NodeDetailScreen({
         <CodexQuotaCard quota={codexQuota} agyQuota={agyQuota} variant="card" onRefreshQuota={() => { void load(); }} testID="node-overview-codex-quota" />
         {/* #6174 —— Grok 诚实额度卡片（同槽位于 Token 用量上方，无数据静默不占位）。 */}
         <GrokQuotaCard quota={grokQuota} agyQuota={agyQuota} codexQuota={codexQuota} variant="card" onRefreshQuota={() => { void load(); }} testID="node-overview-grok-quota" />
-        {/* #6045 / #6054 —— OpenCode V2 / 通用 Token 用量卡片（紧接职责/额度卡，无数据时静默不占位）。 */}
-        <TokenUsageCard usage={nodeTokenUsage} opencodeUsage={nodeOpencodeUsage} agyQuota={agyQuota} cfg={effectiveCfg} nodeId={node?.node_id ?? s?.node_id ?? null} networkId={effectiveNetworkId ?? s?.network_id ?? cfg.networkId ?? null} testID="node-overview-token-usage" />
+        {/* #6045 / #6054 —— 全模型通用 Token 用量卡片（紧接职责/额度卡，空态亦可展开查看）。 */}
+        <TokenUsageCard usage={nodeTokenUsage} opencodeUsage={nodeOpencodeUsage} agyQuota={agyQuota} cfg={effectiveCfg} nodeId={node?.node_id ?? s?.node_id ?? null} networkId={effectiveNetworkId ?? s?.network_id ?? cfg.networkId ?? null} showWhenEmpty={Boolean(node?.node_id ?? s?.node_id)} testID="node-overview-token-usage" />
         {/* #6138 —— Codex 脱敏账号与一键 Device Code 登录卡（非 Codex 或老节点无数据时静默不占位）。 */}
         <CodexLoginCard
           projection={codexProjection}
@@ -2015,8 +2015,8 @@ export default function NodeDetailScreen({
           highlighted={highlightCodexLogin}
           testID="node-model-codex-login"
         />
-        {/* #6045 / #6054 —— 模型与运行时 Tab 复用极简 Token 用量卡片与微图表。 */}
-        <TokenUsageCard usage={nodeTokenUsage} opencodeUsage={nodeOpencodeUsage} agyQuota={agyQuota} cfg={effectiveCfg} nodeId={node?.node_id ?? s?.node_id ?? null} networkId={effectiveNetworkId ?? s?.network_id ?? cfg.networkId ?? null} testID="node-model-token-usage" />
+        {/* #6045 / #6054 —— 模型与运行时 Tab 复用极简 Token 用量卡片与微图表（全模型可见）。 */}
+        <TokenUsageCard usage={nodeTokenUsage} opencodeUsage={nodeOpencodeUsage} agyQuota={agyQuota} cfg={effectiveCfg} nodeId={node?.node_id ?? s?.node_id ?? null} networkId={effectiveNetworkId ?? s?.network_id ?? cfg.networkId ?? null} showWhenEmpty={Boolean(node?.node_id ?? s?.node_id)} testID="node-model-token-usage" />
         {showModelInfo && node && daemonProviderNodeRuntime(node.runtime) ? (
           <NodeDaemonProviderSection cfg={effectiveCfg} node={node} onManageBinding={() => setActiveSection('overview')} />
         ) : null}

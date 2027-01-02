@@ -641,6 +641,7 @@ export const chatTranslations = {
   'token.usage.cacheRead': ['缓存命中', 'Cache read'],
   'token.usage.cost': ['费用', 'Cost'],
   'token.usage.emptyWindow': ['该时间窗口暂无用量', 'No usage in this window'],
+  'token.usage.emptyShort': ['暂无用量', 'No usage'],
   'token.usage.windowUnavailable': ['该时间窗口暂未获取到数据', 'Window data unavailable'],
   'chat.info.search': ['查找聊天内容', 'Search chat'],
   'chat.info.btw': ['BTW 旁路提问', 'BTW side question'],

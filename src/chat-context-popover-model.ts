@@ -16,7 +16,6 @@ import type { GrokQuotaViewModel } from './grok-quota-model';
 import type { AgyQuotaSnapshot } from './agy-quota-model';
 import {
   formatTokenCount,
-  hasActiveAgyQuota,
   type NodeTokenUsageSummary,
   type OpencodeUsageSnapshot,
   type TokenUsageWindow,
@@ -166,10 +165,11 @@ export function buildChatHeaderUsageEntry(params: {
   const ring = computeContextRingState(params.opencodeUsage);
   const context = ring.hasData ? ring : null;
 
-  // AGY quota is independent and suppresses cumulative token usage badge on AGY nodes.
-  const suppressUsage = hasActiveAgyQuota(params.agyQuota);
-  const h24 = suppressUsage ? null : computeWindowArithmetic('h24', params.tokenUsage?.h24);
-  const d7 = suppressUsage ? null : computeWindowArithmetic('d7', params.tokenUsage?.d7);
+  // AGY quota is independent and never impersonates context, but real cumulative token usage
+  // is shown for all models (including Antigravity / Gemini / Claude nodes).
+  void params.agyQuota;
+  const h24 = computeWindowArithmetic('h24', params.tokenUsage?.h24);
+  const d7 = computeWindowArithmetic('d7', params.tokenUsage?.d7);
   const hasH24 = !!h24 && h24.totalRaw > 0;
   const hasD7 = !!d7 && d7.totalRaw > 0;
 
@@ -245,9 +245,9 @@ export function resolveChatContextPopoverModel(params: {
   const ring = computeContextRingState(params.opencodeUsage);
   const context = ring.hasData ? ring : null;
 
-  const suppressUsage = hasActiveAgyQuota(params.agyQuota);
-  const rawH24 = suppressUsage ? null : (params.series?.h24 ?? params.tokenUsage?.h24 ?? null);
-  const rawD7 = suppressUsage ? null : (params.series?.d7 ?? params.tokenUsage?.d7 ?? null);
+  void params.agyQuota;
+  const rawH24 = params.series?.h24 ?? params.tokenUsage?.h24 ?? null;
+  const rawD7 = params.series?.d7 ?? params.tokenUsage?.d7 ?? null;
   const h24 = computeWindowArithmetic('h24', rawH24);
   const d7 = computeWindowArithmetic('d7', rawD7);
 
@@ -264,7 +264,7 @@ export function resolveChatContextPopoverModel(params: {
 
   // Same-period trend strictly: missing series hides the chart, NEVER cross-fills the other period.
   let trend: ChatContextPopoverModel['trend'] = null;
-  if (hasAnyUsage && !suppressUsage) {
+  if (hasAnyUsage) {
     if (activePeriod === 'h24' && (params.series?.hourly_24h?.length ?? 0) > 0) {
       trend = { kind: 'h24', points: params.series!.hourly_24h! };
     } else if (activePeriod === 'd7' && (params.series?.daily_30d?.length ?? 0) > 0) {

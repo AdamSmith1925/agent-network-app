@@ -1,8 +1,10 @@
 // #6045 (parent #5338, PR1) — Minimalist Apple/WeChat-style Token Usage card & compact badge
-// for OpenCode V2 (and any runtime reporting Hub `/api/token-usage` counters).
+// for all runtimes/models reporting Hub `/api/token-usage` counters (GPT/Codex, Antigravity/Gemini,
+// Claude, Grok, OpenCode, etc.).
 //
-// Visually mirrors `AgyQuotaCard` / `AgyQuotaBadge` while staying strictly mutually exclusive
-// with active `agy_quota` snapshots so Antigravity nodes keep their exact existing UI.
+// Visually mirrors `AgyQuotaCard` / `AgyQuotaBadge`. Compact row pills (`TokenUsageBadge`) keep
+// AGY suppression so narrow agent rows avoid double badges, while `TokenUsageCard` renders across
+// all models so every node has a consistent Token Usage button/card.
 import { useEffect, useState } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from './ui-text';
@@ -109,6 +111,7 @@ export default function TokenUsageCard({
   variant = 'card',
   compactSummary = false,
   panelWidth,
+  showWhenEmpty = false,
   testID = 'token-usage-card',
 }: {
   usage: NodeTokenUsageSummary | null | undefined;
@@ -123,6 +126,8 @@ export default function TokenUsageCard({
   compactSummary?: boolean;
   /** Optional ChatInfoPanel effective width used to avoid squeezing title/summary/chevron. */
   panelWidth?: number;
+  /** Keep the Token Usage entry visible even when 24h/7d usage is currently empty. */
+  showWhenEmpty?: boolean;
   testID?: string;
 }) {
   const { t, language } = useTranslation();
@@ -132,15 +137,36 @@ export default function TokenUsageCard({
   const [focusedTab, setFocusedTab] = useState<TokenUsageWindowKey | null>(null);
   useEffect(() => onThemeChange(() => setThemeTick(v => v + 1)), []);
 
-  const renderable = hasRenderableTokenUsage(usage, opencodeUsage, agyQuota);
+  const initialRenderable = hasRenderableTokenUsage(usage, opencodeUsage, agyQuota);
   const resolvedNodeId = nodeId ?? usage?.node_id ?? null;
   const resolvedNetworkId = networkId ?? usage?.network_id ?? cfg?.networkId ?? null;
-  const seriesEnabled = renderable && (variant === 'panel' ? panelExpanded : true);
+  const seriesEnabled = (initialRenderable || showWhenEmpty) && (variant === 'panel' ? panelExpanded : true);
   const series = useNodeTokenUsageSeries(cfg, resolvedNodeId, resolvedNetworkId, seriesEnabled, usage?.alias ?? null);
 
-  const defaultWin: TokenUsageWindowKey = (usage?.h24?.total_tokens ?? 0) > 0
+  const effectiveUsage: NodeTokenUsageSummary | null | undefined =
+    usage && (usage.h24 || usage.d7)
+      ? {
+          ...usage,
+          h24: usage.h24 ?? series?.h24 ?? null,
+          d7: usage.d7 ?? series?.d7 ?? null,
+        }
+      : series && (series.h24 || series.d7)
+        ? {
+            node_id: resolvedNodeId,
+            alias: usage?.alias ?? null,
+            network_id: resolvedNetworkId,
+            h24: series.h24,
+            d7: series.d7,
+            h24Ready: true,
+            d7Ready: true,
+          }
+        : usage;
+
+  const renderable = hasRenderableTokenUsage(effectiveUsage, opencodeUsage, agyQuota);
+
+  const defaultWin: TokenUsageWindowKey = (effectiveUsage?.h24?.total_tokens ?? 0) > 0
     ? '24h'
-    : (usage?.d7?.total_tokens ?? 0) > 0 ? '7d' : '24h';
+    : (effectiveUsage?.d7?.total_tokens ?? 0) > 0 ? '7d' : '24h';
   const [windowKey, setWindowKey] = useState<TokenUsageWindowKey>(defaultWin);
 
   // If 24h has no data when first arriving while 7d does, pick 7d automatically once.
@@ -149,10 +175,10 @@ export default function TokenUsageCard({
     if (!userPicked) setWindowKey(defaultWin);
   }, [defaultWin, userPicked]);
 
-  if (!renderable) return null;
+  if (!renderable && !showWhenEmpty) return null;
 
-  const activeWindow = windowKey === '24h' ? usage?.h24 ?? null : usage?.d7 ?? null;
-  const activeWindowReady = windowKey === '24h' ? usage?.h24Ready !== false : usage?.d7Ready !== false;
+  const activeWindow = windowKey === '24h' ? effectiveUsage?.h24 ?? null : effectiveUsage?.d7 ?? null;
+  const activeWindowReady = windowKey === '24h' ? effectiveUsage?.h24Ready !== false : effectiveUsage?.d7Ready !== false;
   const ctx = formatOpencodeContext(opencodeUsage, language);
   const costText = formatCostUsd(activeWindow?.cost_usd);
 
@@ -162,7 +188,7 @@ export default function TokenUsageCard({
   };
 
   const isPanel = variant === 'panel';
-  const windowSwitcher = usage && (usage.h24 || usage.d7) ? (
+  const windowSwitcher = effectiveUsage && (effectiveUsage.h24 || effectiveUsage.d7) ? (
     <View
       style={[
         styles.segWrap,
@@ -283,7 +309,7 @@ export default function TokenUsageCard({
           {t('token.usage.unit')}
         </Text>
       </View>
-    ) : usage && (usage.h24 || usage.d7) ? (
+    ) : (effectiveUsage && (effectiveUsage.h24 || effectiveUsage.d7)) || (!ctx && showWhenEmpty) ? (
       <Text style={[styles.emptyWindow, { color: colors.textMuted }]} numberOfLines={1} testID={`${testID}-empty-window`}>
         {activeWindowReady ? t('token.usage.emptyWindow') : t('token.usage.windowUnavailable')}
       </Text>
@@ -349,8 +375,8 @@ export default function TokenUsageCard({
   // #6145 / #6165 — Inset rounded collapsible card in ChatInfoPanel (pixel-aligned with ChatInfoPanel.styles.groupCard/row).
   if (variant === 'panel') {
     const titleText = t('token.usage.title');
-    const summaryBadge = formatTokenUsageBadge(usage, { compact: compactSummary, agyQuota, lang: language });
-    const summaryText = summaryBadge?.text ?? ctx?.label ?? null;
+    const summaryBadge = formatTokenUsageBadge(effectiveUsage, { compact: compactSummary, lang: language });
+    const summaryText = summaryBadge?.text ?? ctx?.label ?? (showWhenEmpty ? t('token.usage.emptyShort') : null);
     const summaryDot = summaryBadge ? badgeDotColor() : (ctx ? panelContextDotColor(ctx.tone) : null);
     const stackSummary = shouldStackPanelSummary({
       panelWidth,

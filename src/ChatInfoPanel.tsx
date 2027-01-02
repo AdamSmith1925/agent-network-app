@@ -173,7 +173,7 @@ export default function ChatInfoPanel({
   autoExpandGrokQuota?: boolean;
   onGrokQuotaAutoExpanded?: () => void;
   onRefreshGrokQuota?: () => void;
-  /** #6045 — optional Hub token usage & OpenCode V2 context snapshot (hidden when agyQuota is active). */
+  /** #6045 — optional Hub token usage & context snapshot (available across all models). */
   tokenUsage?: NodeTokenUsageSummary | null;
   opencodeUsage?: OpencodeUsageSnapshot | null;
   /** #6149 — runtime identifier used to distinguish "暂无上下文读数" vs "不支持". */
@@ -324,6 +324,7 @@ export default function ChatInfoPanel({
         variant="panel"
         compactSummary={compactPanelSummary}
         panelWidth={effectivePanelWidth}
+        showWhenEmpty={Boolean(nodeId)}
         testID="chat-info-token-usage"
       />
       {onOpenContextDetails ? (
