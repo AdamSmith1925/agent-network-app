@@ -64,7 +64,7 @@ import './i18n-users';
 import { localizedChatHeader as formatChatHeader } from './i18n-chat-time';
 import { ChatMetaLine, ChatTimePill } from './ChatTimeText';
 import { shouldShowTimeHeader } from './time';
-import { canSend, shouldSendOnEnter } from './chat-actions';
+import { canSend, createLatestScrollScheduler, shouldSendOnEnter, type LatestScrollScheduler } from './chat-actions';
 import { sendKeyPref, subscribeShortcuts } from './shortcuts-store';
 import { ComposerRightSlot } from './ComposerRowParts';
 import { COMPOSER_INPUT_BORDER, COMPOSER_LINE_HEIGHT, composerControlSize, composerInputPadY, composerLineCount, composerRightSlot, composerRowAlign } from './composer-row-layout';
@@ -454,6 +454,13 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
       return false;
     }
   };
+  const listRef = useRef<FlatList<LocalDm>>(null);
+  const latestScrollRef = useRef<LatestScrollScheduler | null>(null);
+  if (!latestScrollRef.current) {
+    latestScrollRef.current = createLatestScrollScheduler(() => listRef.current);
+  }
+  useEffect(() => () => { latestScrollRef.current?.cancel(); }, [networkId, peer?.user_id, group?.group_id]);
+
   const submit = async () => {
     if (!canSend(draft, attached.length > 0, sending)) return;
     const hubMaxBytes = effectiveHubUploadMaxBytes(getHubStorageSnapshot());
@@ -473,6 +480,7 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
     setAttached([]);
     const optimistic: LocalDm = { message_id: clientId, content: text, direction: 'out', created_at: new Date().toISOString(), pending: true, _files: files, _original: original };
     setMessages(prev => mergeDm(prev, [optimistic]));
+    latestScrollRef.current?.schedule(true);
     try {
       draftSettled(await deliver(clientId, text, files, original));
     } finally {
@@ -647,6 +655,7 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
         <View style={styles.center}><ActivityIndicator color={colors.accent} /></View>
       ) : (
         <FlatList
+          ref={listRef}
           inverted
           data={data}
           keyExtractor={m => m.message_id}

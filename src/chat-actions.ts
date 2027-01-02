@@ -69,6 +69,60 @@ export const shouldShowJumpPill = (offsetY: number, threshold = 200): boolean =>
 export const nextUnread = (current: number, atBottom: boolean, incoming = 0): number =>
   atBottom ? 0 : current + incoming;
 
+// 刚插入的本地乐观发送消息（带 _localId）属于当前用户自发，不应把「回到最新」未读角标 +1。
+export const shouldCountIncomingUnread = (
+  newest: { _localId?: string; task_id?: string } | null | undefined,
+  prevKey: string | undefined,
+): boolean => {
+  if (!newest || newest._localId) return false;
+  const key = msgKey(newest);
+  return prevKey !== undefined && key !== '' && key !== prevKey;
+};
+
+export interface ScrollableChatList {
+  scrollToOffset: (params: { offset: number; animated?: boolean }) => void;
+}
+
+export interface LatestScrollScheduler {
+  /** 立即请求滚到 inverted 列表底部(offset: 0)，并在下一帧（乐观消息渲染 + 输入框高度收敛后）补齐一次。 */
+  schedule: (animated?: boolean) => void;
+  /** 取消挂起的补帧回调（会话切换或组件卸载时调用，避免跨会话误滚）。 */
+  cancel: () => void;
+}
+
+export function createLatestScrollScheduler(
+  getList: () => ScrollableChatList | null | undefined,
+  timers?: {
+    requestFrame?: (cb: () => void) => number;
+    cancelFrame?: (id: number) => void;
+  },
+): LatestScrollScheduler {
+  const raf = timers?.requestFrame
+    ?? (typeof requestAnimationFrame === 'function'
+      ? requestAnimationFrame
+      : (cb: () => void) => setTimeout(cb, 0) as unknown as number);
+  const caf = timers?.cancelFrame
+    ?? (typeof cancelAnimationFrame === 'function'
+      ? cancelAnimationFrame
+      : (id: number) => clearTimeout(id as unknown as ReturnType<typeof setTimeout>));
+  let frameId: number | null = null;
+  const cancel = () => {
+    if (frameId !== null) {
+      caf(frameId);
+      frameId = null;
+    }
+  };
+  const schedule = (animated = true) => {
+    cancel();
+    getList()?.scrollToOffset({ offset: 0, animated });
+    frameId = raf(() => {
+      frameId = null;
+      getList()?.scrollToOffset({ offset: 0, animated });
+    });
+  };
+  return { schedule, cancel };
+}
+
 // pill 文案:有未读显条数,否则纯「回到最新」。
 export const jumpPillLabel = (unread: number): string =>
   unread > 0 ? `${unread} 条新消息` : '回到最新';
