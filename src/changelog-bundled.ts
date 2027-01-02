@@ -5,6 +5,10 @@
 export const BUNDLED_RELEASE_BODY: string = [
   "ANet 桌面版有 macOS（Apple Silicon）与 Windows（x64）安装包；Ubuntu 24.04 在提供安装包的版本里才会出现。",
   "",
+  "What's new in 0.2.853:",
+  "- **手机选图预览页与预览进编辑入口（#2667）**：手机端聊天输入区「＋」面板新增独立的「选图预览」入口，选图后进入已选图片预览页，可左右浏览多张图片并切换「编辑」「原图」「发送(n)」，待发附件栏同时保留「预览(n)」与附件总数显示；预览页点「编辑」复用发送前图片编辑器（裁剪、90° 旋转、划线与大图防 OOM，编辑后按 JPEG 0.92、长边 ≤2048 px 导出），点击取消不发送并自动清理受管临时文件；原有「相册」「拍照」及桌面端多文件行为保持不变。",
+  "- **Mobile photo selection preview & edit entry (#2667)**: Added a dedicated \"Photo preview\" entry in the mobile chat \"+\" panel that opens a selected-photos preview view with multi-photo navigation plus Edit, Original, and Send(n) actions, while the composer attachment bar displays both \"Preview(n)\" and total attachment count; tapping Edit reuses the pre-send editor (crop, 90° rotate, drawing, and OOM guard, exporting edited images at JPEG 0.92 with longest edge ≤2048 px), canceling skips sending and cleans up managed temp files, and existing Gallery, Camera, and desktop attachment flows remain unchanged.",
+  "",
   "What's new in 0.2.852:",
   "- **手机选图直达发送前编辑与权限提示（#2665）**：手机端聊天输入区「＋ → 相册 / 拍照」选图后可直接进入发送前编辑页，支持未编辑一键发送原图或裁剪/划线后直接发送，取消不发送且自动清理临时文件；相册、相机与只读权限被拒或读取异常时给出清晰的中英文提示与前往系统设置引导，编辑产物保留字节质量避免二次压缩失真；桌面端保持多文件直入附件栏习惯不变。",
   "- **Mobile pre-send photo editing flow & bilingual permission prompts (#2665)**: Picking or taking a photo from the mobile chat \"+\" panel now opens the pre-send editor directly, letting you send the original immediately or send after cropping/drawing while discarding temp files on cancel; denied photo/camera/read-only permissions and picker failures now show clear bilingual prompts with Settings guidance, and edited outputs preserve quality without double-compression while desktop keeps its multi-file attachment bar flow.",
@@ -3753,6 +3757,7 @@ export const BUNDLED_RELEASE_BODY: string = [
 
 /** Release date (published_at) per version, as far as it was known when this file was generated. */
 export const BUNDLED_RELEASE_DATES: Record<string, string> = {
+  "0.2.852": "2027-01-02T02:25:59Z",
   "0.2.851": "2027-01-01T17:02:26Z",
   "0.2.850": "2027-01-01T14:33:36Z",
   "0.2.849": "2027-01-01T12:46:15Z",
