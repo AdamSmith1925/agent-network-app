@@ -539,6 +539,7 @@ interface SessionScopeCache {
 interface PendingNodeRead {
   scope: string;
   owners?: Map<string, string | null>;
+  avatars?: Map<string, string | null>;
 }
 const pendingNodeReads = new Set<PendingNodeRead>();
 const hubNodeCaches = new Map<string, HubNodeScopeCache>();
@@ -1010,6 +1011,10 @@ export interface FetchHubNodesOptions {
   alias?: string;
 }
 
+export function nodeDirectoryDenied(error: unknown): boolean {
+  return error instanceof Error && /^HTTP (401|403)$/.test(error.message);
+}
+
 export function hubNodesPath(cfg: Pick<HubConfig, 'networkId'>, opts?: FetchHubNodesOptions): string {
   const params = new URLSearchParams();
   const nodeId = opts?.nodeId?.trim();
@@ -1033,6 +1038,15 @@ export const fetchHubNodes = async (cfg: HubConfig, opts?: FetchHubNodesOptions)
   try {
     let res = await get<{ nodes: HubNode[] }>(cfg, hubNodesPath(cfg, opts), { reuseParsed: reuseNodesSnapshot });
     if (!pendingNodeReads.has(read)) return res; // account caches cleared during this request
+    const avatars = read.avatars;
+    if (avatars && Array.isArray(res?.nodes)) {
+      const scope = hubNodeCaches.get(read.scope);
+      res = { ...res, nodes: res.nodes.map(node => {
+        if (!avatars.has(node?.node_id)) return node;
+        const latest = scope?.byId.get(node.node_id)?.node.avatar_url;
+        return { ...node, avatar_url: latest === undefined ? avatars.get(node.node_id) : latest };
+      }) };
+    }
     const owners = read.owners;
     if (owners && Array.isArray(res?.nodes)) {
       const scope = hubNodeCaches.get(read.scope);
@@ -1686,7 +1700,7 @@ export const putNodeAvatar = async (
 ): Promise<PutAvatarResult> => {
   try {
     const res = await withTimeout(signal =>
-      appFetch(`${cfg.serverUrl}/api/nodes/${encodeURIComponent(ref)}/avatar`, {
+      appFetch(`${cfg.serverUrl}/api/nodes/${encodeURIComponent(ref)}/avatar${cfg.networkId ? '?network_id=' + encodeURIComponent(cfg.networkId) : ''}`, {
         method: 'PUT',
         headers: headers(cfg),
         signal,
@@ -1697,11 +1711,24 @@ export const putNodeAvatar = async (
     if (!res.ok || body?.ok === false) {
       return { ok: false, error: body?.error || `HTTP ${res.status}`, reason: body?.reason, status: res.status };
     }
-    return { ok: true, avatar_url: (body?.avatar_url ?? avatarUrl) as string | null };
+    if (body.ok !== true || body.avatar_url !== avatarUrl || (body.node_id && body.node_id !== ref)) {
+      return { ok: false, error: 'avatar_receipt_mismatch' };
+    }
+    return { ok: true, avatar_url: avatarUrl };
   } catch (e) {
     return { ok: false, error: (e as Error)?.message || '网络错误' };
   }
 };
+
+// Like owner changes, protect the synchronous detail snapshot and any already pending reads.
+export function rememberSavedNodeAvatar(cfg: HubConfig, nodeId: string, avatar_url: string | null) {
+  const scope = hubNodeScopeKey(cfg);
+  const entry = hubNodeCaches.get(scope)?.byId.get(nodeId);
+  if (entry) entry.node = { ...entry.node, avatar_url };
+  for (const read of pendingNodeReads) {
+    if (read.scope === scope) (read.avatars ??= new Map()).set(nodeId, avatar_url);
+  }
+}
 
 export type PutNodeAttrsResult =
   | { ok: true; description: string | null; attrs_revision: number }

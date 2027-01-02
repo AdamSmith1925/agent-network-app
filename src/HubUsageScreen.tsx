@@ -4,7 +4,7 @@ import Svg, { Circle, Path } from 'react-native-svg';
 import { fetchHubNodes, type HubConfig } from './api';
 import { colors, mixHex, onThemeChange, radius, spacing, themeMode, type, weight } from './theme';
 import AliasAvatar from './AliasAvatar';
-import { hydrateHubAvatars } from './lib/avatars';
+import { beginAvatarRead } from './lib/avatars';
 import { Text, TextInput } from './ui-text';
 import { uiScale } from './ui-scale';
 import { useTranslation } from './i18n-react';
@@ -114,6 +114,7 @@ function UsagePage({ cfg, onBack, desktop }: Props) {
   useEffect(() => {
     if (!network) return;
     let active = true;
+    const hydrateHubAvatars = beginAvatarRead({ ...cfg, networkId: network });
     void fetchHubNodes({ ...cfg, networkId: network }, { light: true }).then(result => {
       if (!active) return;
       if (Array.isArray(result.nodes)) {

@@ -57,7 +57,8 @@ import {
   type AuthProvidersInfo,
 } from './src/auth-providers-api';
 import { loginFailureCopy, normalizeServerUrl, showPhoneLoopbackHint, type LoginFailureKind } from './src/login-flow';
-import { hydrateHubAvatars, initLocalAvatars } from './src/lib/avatars';
+import { nodeDirectoryDenied } from './src/api';
+import { beginAvatarRead, bindAvatarHub, initLocalAvatars } from './src/lib/avatars';
 import { hydrateNodeRoles, isHostSupervisorAlias, nodeRolesVersion, subscribeNodeRoles } from './src/daemon-node';
 import { refreshHubVoiceConfig, setActiveHubVoiceConfig } from './src/hub-voice';
 import { refreshHubStorageConfig, setActiveHubStorageConfig } from './src/hub-storage';
@@ -1319,6 +1320,7 @@ function AppRoot() {
     });
   }, [initialChat, borrowedProfile, initialWorkspaceProfile, initialSettingsProfile, initialSettingsOwnerWindow, settingsWindow, tauriDesktop, trayWindow]);
 
+  useLayoutEffect(() => bindAvatarHub(cfg), [cfg]);
   // R1 avatar (通信龙 07-31): hydrate the hub avatar layer from GET /api/nodes
   // so node-backed aliases render their cross-device avatar_url (Vincent changed
   // an avatar on web → phone should match, not the old pool image). Best-effort:
@@ -1330,12 +1332,16 @@ function AppRoot() {
     if (!cfg) return;
     let alive = true;
     // #692:同一份 /api/nodes 也告诉我们谁是守护节点(host_supervisor)—— 会话页换掉输入框、列表不画红点。
-    fetchHubNodes(cfg, { light: true }).then(r => { if (alive) { hydrateHubAvatars(r.nodes); hydrateNodeRoles(r.nodes); } }).catch(() => {});
+    const accept = beginAvatarRead(cfg);
+    fetchHubNodes(cfg, { light: true }).then(r => { if (alive) { accept(r.nodes); hydrateNodeRoles(r.nodes); } })
+      .catch(error => { if (alive && nodeDirectoryDenied(error)) accept([]); });
     return () => { alive = false; };
   }, [cfg]);
   usePoll(() => {
     if (cfg) {
-      fetchHubNodes(cfg, { light: true }).then(r => { hydrateHubAvatars(r.nodes); hydrateNodeRoles(r.nodes); }).catch(() => {});
+      const accept = beginAvatarRead(cfg);
+      fetchHubNodes(cfg, { light: true }).then(r => { accept(r.nodes); hydrateNodeRoles(r.nodes); })
+        .catch(error => { if (nodeDirectoryDenied(error)) accept([]); });
       void refreshHubVoiceConfig(cfg);
       void refreshHubStorageConfig(cfg);
     }

@@ -1,3 +1,4 @@
+import { avatarNetworkQuery, nodeAvatarPath } from './node-avatar';
 import type { HubConfig } from './api';
 import { MAX_USER_AVATAR_BYTES, USER_AVATAR_EDGE, userAvatarPath } from './user-avatar-upload';
 
@@ -7,14 +8,16 @@ const inflight = new Map<string, Promise<SharedResource>>();
 
 /** Only pending authorizations are shared. A later mount always goes back to the Hub. */
 export async function acquireUserAvatarWith(cfg: Pick<HubConfig, 'serverUrl' | 'token'>, value: string,
-  load: (url: string, token: string) => Promise<AvatarResource>): Promise<{ uri: string; release: () => void }> {
-  const avatar = userAvatarPath(value);
-  if (!avatar || !cfg.token) throw new Error('avatar_authorization_required');
+  load: (url: string, token: string) => Promise<AvatarResource>,
+  node?: { nodeId: string; networkId?: string }): Promise<{ uri: string; release: () => void }> {
+  const path = node ? nodeAvatarPath(value, node.nodeId) : userAvatarPath(value)?.path;
+  if (!path || !cfg.token) throw new Error('avatar_authorization_required');
   const base = cfg.serverUrl.replace(/\/+$/, '');
-  const key = JSON.stringify([base, cfg.token, avatar.path]);
+  const relative = path + avatarNetworkQuery(node?.networkId);
+  const key = JSON.stringify([base, cfg.token, relative]);
   let pending = inflight.get(key);
   if (!pending) {
-    pending = Promise.resolve().then(() => load(`${base}${avatar.path}`, cfg.token)).then(resource => ({ ...resource, refs: 0 }));
+    pending = Promise.resolve().then(() => load(base + relative, cfg.token)).then(resource => ({ ...resource, refs: 0 }));
     inflight.set(key, pending);
     const remove = () => { if (inflight.get(key) === pending) inflight.delete(key); };
     void pending.then(remove, remove);

@@ -17,6 +17,8 @@
  */
 
 import { useSyncExternalStore } from 'react';
+import type { HubConfig } from '../api';
+import { nodeAvatarPath, type AvatarTarget } from '../node-avatar';
 import type { ImageSourcePropType } from 'react-native';
 
 import {
@@ -68,6 +70,50 @@ AVATAR_POOL.forEach((src, i) => {
 });
 
 // ── Hub layer store — hydrated from GET /api/nodes ───────────────────────────
+let activeHub: HubConfig | null = null;
+let hubNodeIds = new Map<string, string>();
+let generation = 0;
+
+function matches(cfg: HubConfig) {
+  return activeHub && cfg.serverUrl === activeHub.serverUrl && cfg.token === activeHub.token
+    && cfg.profileId === activeHub.profileId && cfg.networkId === activeHub.networkId;
+}
+
+export function bindAvatarHub(cfg: HubConfig | null) {
+  if (cfg && matches(cfg)) return;
+  // Network correction may mutate the live config before React receives its replacement.
+  activeHub = cfg ? { ...cfg } : null;
+  generation++;
+  hydrateHubAvatars([]);
+}
+
+// Capture before a read. Ignore responses from a prior account, network or pre-save request.
+export function beginAvatarRead(cfg: HubConfig) {
+  const request = generation;
+  const scope = { ...cfg };
+  return (nodes: AvatarTarget[]) => {
+    if (request === generation && matches(scope)) hydrateHubAvatars(nodes);
+  };
+}
+
+export function applyNodeAvatar(cfg: HubConfig, node: AvatarTarget, value: string | null) {
+  if (!matches(cfg)) return;
+  const id = hubNodeIds.get(node.alias);
+  if (id && id !== node.node_id) return;
+  generation++;
+  hubMapKey = '';
+  hubNodeIds.set(node.alias, node.node_id);
+  hubNodeAliases.add(node.alias);
+  hubMap[node.alias] = value || '';
+  emitAvatarsChanged();
+}
+
+export function protectedAvatar(alias: string) {
+  const nodeId = hubNodeIds.get(alias);
+  const value = hubMap[alias];
+  return activeHub && nodeId && nodeAvatarPath(value, nodeId) ? { cfg: activeHub, nodeId, value } : null;
+}
+
 let hubMap: Record<string, string> = {}; // alias → non-empty avatar_url
 let hubNodeAliases = new Set<string>(); // aliases that HAVE a nodes row (node-backed)
 let hubMapKey = ''; // change detector — avoid re-render storms on every poll
@@ -106,20 +152,23 @@ export function setLocalAvatarEcho(alias: string, url: string | null): void {
 /** Feed GET /api/nodes rows into the resolution chain (layer 1). Cheap to call
  *  on every poll: only bumps the version (→ re-render) when content changed. */
 export function hydrateHubAvatars(
-  nodes: Array<{ alias?: string; avatar_url?: string | null }> | undefined,
+  nodes: Array<{ alias?: string; node_id?: string; avatar_url?: string | null }> | undefined,
 ): void {
   if (!nodes) return;
-  const nextMap: Record<string, string> = {};
+  const nextMap: Record<string, string> = Object.create(null);
+  const ids = new Map<string, string>();
   const nextAliases = new Set<string>();
   for (const n of nodes) {
     if (!n || !n.alias) continue;
     nextAliases.add(n.alias);
+    if (n.node_id) ids.set(n.alias, n.node_id);
     if (typeof n.avatar_url === 'string' && n.avatar_url) nextMap[n.alias] = n.avatar_url;
   }
-  const key = JSON.stringify(nextMap) + '|' + [...nextAliases].sort().join(',');
+  const key = JSON.stringify([nextMap, [...ids], [...nextAliases]]);
   if (key === hubMapKey) return;
   hubMapKey = key;
   hubMap = nextMap;
+  hubNodeIds = ids;
   hubNodeAliases = nextAliases;
   emitAvatarsChanged();
 }
@@ -166,8 +215,10 @@ function remoteSourceFor(uri: string): { uri: string } {
  * pill). Materialises the pure plan from planAvatarFile against the current
  * hub store — see avatar-resolve.ts for the chain semantics.
  */
-export function getAvatarSource(alias?: string | null): ImageSourcePropType | null {
-  const plan = planAvatarFile(alias, { nodeAliases: hubNodeAliases, map: hubMap }, localMap);
+export function getAvatarSource(alias?: string | null, explicit?: string | null): ImageSourcePropType | null {
+  const plan = explicit !== undefined && alias
+    ? planAvatarFile(alias, { nodeAliases: new Set([alias]), map: { [alias]: explicit || '' } })
+    : planAvatarFile(alias, { nodeAliases: hubNodeAliases, map: hubMap }, localMap);
   if (plan === 'none') return null;
   if (plan.startsWith('remote:')) return remoteSourceFor(plan.slice('remote:'.length));
   return BUNDLED_BY_FILENAME[plan.slice('file:'.length)] ?? null;
@@ -191,6 +242,9 @@ export { poolIndexForAlias, poolFileNameForAlias };
 
 /** Test-only: reset hub state between cases. */
 export function __resetHubAvatarsForTest(): void {
+  activeHub = null;
+  hubNodeIds.clear();
+  generation++;
   hubMap = {};
   hubNodeAliases = new Set<string>();
   hubMapKey = '';

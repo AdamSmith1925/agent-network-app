@@ -2,7 +2,10 @@ import { memo, useCallback, useEffect, useState } from 'react';
 import { Image, Platform, View } from 'react-native';
 import { Text } from './ui-text';
 
-import { getAvatarSource, useAvatarsVersion } from './lib/avatars';
+import type { HubConfig } from './api';
+import { nodeAvatarPath, type AvatarTarget } from './node-avatar';
+import UserAvatarImage from './UserAvatarImage';
+import { getAvatarSource, protectedAvatar, useAvatarsVersion } from './lib/avatars';
 import { ds } from './ui-scale';
 import { avatarRadius } from './theme';
 
@@ -66,7 +69,7 @@ export const aliasInitial = (alias?: string): string => {
   }
 };
 
-const AliasAvatar = memo(function AliasAvatar({ alias, size: baseSize = 32, fixedSize = false, borderless = false }: { alias: string; size?: number; fixedSize?: boolean; borderless?: boolean }) {
+const AliasAvatar = memo(function AliasAvatar({ alias, target, size: baseSize = 32, fixedSize = false, borderless = false }: { alias: string; target?: { cfg: HubConfig; node: AvatarTarget }; size?: number; fixedSize?: boolean; borderless?: boolean }) {
   // 界面密度 (src/ui-scale.ts): every avatar scales here, so callers keep passing the design size.
   // A container sized to the avatar must use ds() on the same number — or pass an already resolved
   // size with `fixedSize` (the agent list rows: agentRowGeometry has its own 更紧凑 table).
@@ -75,12 +78,16 @@ const AliasAvatar = memo(function AliasAvatar({ alias, size: baseSize = 32, fixe
   // Subscribe to hub-avatar hydration so a cross-device avatar change (or its
   // arrival after the first paint) re-resolves this avatar. Re-render on bump.
   const version = useAvatarsVersion();
-  const source = getAvatarSource(alias);
+  const explicit = target ? target.node.avatar_url ?? null : undefined;
+  const protectedImage = target
+    ? nodeAvatarPath(explicit, target.node.node_id) && { cfg: target.cfg, nodeId: target.node.node_id, value: explicit! }
+    : protectedAvatar(alias);
+  const source = getAvatarSource(alias, explicit);
   const [errored, setErrored] = useState(false);
   const handleError = useCallback(() => setErrored(true), []);
   // A new alias, or a hub hydration that swaps the source, must clear a prior
   // image error so we retry the (possibly now-valid) illustration.
-  useEffect(() => { setErrored(false); }, [alias, version]);
+  useEffect(() => { setErrored(false); }, [alias, version, explicit]);
   const showImage = source !== null && !errored;
 
   // Letter pill — always rendered as the base layer. When an illustration
@@ -104,7 +111,11 @@ const AliasAvatar = memo(function AliasAvatar({ alias, size: baseSize = 32, fixe
       <Text fixedSize style={{ color: c.text, fontSize: Math.max(10, Math.round(size * 0.42)), fontWeight: '600' }}>
         {aliasInitial(alias)}
       </Text>
-      {showImage ? (
+      {protectedImage ? (
+        <UserAvatarImage value={protectedImage.value} nodeId={protectedImage.nodeId}
+          hubUrl={protectedImage.cfg.serverUrl} token={protectedImage.cfg.token} networkId={protectedImage.cfg.networkId}
+          testID="node-avatar-photo" style={{ position: 'absolute', width: size, height: size, borderRadius: avatarRadius(size) }} />
+      ) : showImage ? (
         <Image
           source={source!}
           onError={handleError}
