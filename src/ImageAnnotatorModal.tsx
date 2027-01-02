@@ -14,11 +14,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Image,
   Modal,
   PanResponder,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   View,
   type GestureResponderEvent,
@@ -38,6 +40,7 @@ import {
   ANNOTATOR_COLORS,
   ANNOTATOR_STROKE_SIZES,
   ANNOTATOR_TOOLS,
+  CROP_ASPECT_PRESETS,
   MOSAIC_FALLBACK_COLORS,
   beginStroke,
   canRedo,
@@ -52,6 +55,8 @@ import {
   getRenderableAnnotations,
   hasAnnotations,
   hasCrop,
+  hasEdits,
+  hasRotation,
   isPointInContainRect,
   moveStroke,
   normalizeRect,
@@ -60,7 +65,10 @@ import {
   resetCrop,
   resolvePixelCropRect,
   resolveStrokeWidthPx,
+  rotate90,
+  rotatedDimensions,
   setColor,
+  setCropAspect,
   setStrokeSize,
   setTool,
   undo,
@@ -70,6 +78,8 @@ import {
   type AnnotatorState,
   type AnnotatorStrokeSize,
   type AnnotatorTool,
+  type CropAspectPreset,
+  type ImageRotationDeg,
   type NormalizedRect,
   type Size2D,
   type ViewportRect,
@@ -80,14 +90,35 @@ import {
   computeAnnotatorStageBox,
   exportAnnotatedImageWeb,
   resolveAnnotatorKeyAction,
+  resolveAnnotatorPrimaryAction,
   sanitizeAnnotatorColor,
   shouldExportAnnotatedImage,
+  type AnnotatorModalMode,
 } from './image-annotator-ui-model';
+import {
+  IMAGE_EDIT_EXPORT_MAX_EDGE,
+  IMAGE_EDIT_JPEG_QUALITY,
+  IMAGE_EDIT_WORKING_MAX_EDGE,
+  computeNativeExportSize,
+  evaluateImageEditGuard,
+  fitDimensionsWithinEdge,
+} from './image-editor-limits';
+import {
+  adoptManagedImageTempFile,
+  cleanupManagedImageTempUri,
+  createEditorTempSession,
+} from './image-temp-files';
 
 export interface ImageAnnotatorModalProps {
   image: PickedImage | null;
   onClose: () => void;
   onSave: (originalUri: string, annotated: PickedImage) => void;
+  /** Optional mobile WeChat-style pre-send entry mode (`'presend'`); defaults to `'draft'`. */
+  mode?: AnnotatorModalMode;
+  /** Optional custom label for the primary action button (defaults to Send in presend, Done in draft). */
+  primaryActionLabel?: string;
+  /** Invoked in `'presend'` mode when user taps Send (original untouched when `edited === false`). */
+  onSend?: (originalUri: string, result: PickedImage, edited: boolean) => void;
 }
 
 const TOOL_META: Readonly<Record<AnnotatorTool, { icon: 'brush-outline' | 'arrow-up-outline' | 'square-outline' | 'ellipse-outline' | 'grid-outline' | 'crop-outline'; labelKey: string }>> = {
@@ -247,6 +278,36 @@ const makeStyles = () => {
       fontSize: typeScale.small,
       textAlign: 'center',
     },
+    noticeBanner: {
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.xs,
+      borderRadius: radius.item,
+      backgroundColor: colors.tonalBg,
+      marginBottom: spacing.xs,
+    },
+    noticeText: {
+      color: colors.textSecondary,
+      fontSize: typeScale.caption,
+      textAlign: 'center',
+    },
+    blockedWrap: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: spacing.xl,
+      gap: spacing.md,
+    },
+    blockedText: {
+      color: colors.text,
+      fontSize: typeScale.body,
+      textAlign: 'center',
+      lineHeight: 22,
+    },
+    preparingText: {
+      color: colors.textSecondary,
+      fontSize: typeScale.small,
+      marginTop: spacing.sm,
+    },
     subRow: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -315,22 +376,59 @@ const makeStyles = () => {
       backgroundColor: colors.accent,
     },
     cropBar: {
+      width: '100%',
+      paddingHorizontal: spacing.xs,
+      gap: spacing.xs,
+    },
+    aspectScroll: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+      paddingVertical: 2,
+    },
+    aspectPill: {
+      minHeight: 32,
+      minWidth: 44,
+      paddingHorizontal: spacing.sm,
+      borderRadius: radius.pill,
+      backgroundColor: colors.subtleFill,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    aspectPillOn: {
+      backgroundColor: colors.tonalBg,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.accent,
+    },
+    aspectPillText: {
+      color: colors.textSecondary,
+      fontSize: typeScale.caption,
+      fontWeight: weight.medium,
+    },
+    aspectPillTextOn: {
+      color: colors.accent,
+      fontWeight: weight.strong,
+    },
+    cropActionRow: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      width: '100%',
-      paddingHorizontal: spacing.sm,
       gap: spacing.sm,
-      minHeight: 44,
+      minHeight: 40,
     },
     cropHintText: {
       flex: 1,
       color: colors.textSecondary,
       fontSize: typeScale.small,
     },
+    cropActionBtns: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+    },
     cropResetBtn: {
       minHeight: 34,
-      paddingHorizontal: spacing.md,
+      paddingHorizontal: spacing.sm,
       borderRadius: radius.pill,
       backgroundColor: colors.tonalBg,
       borderWidth: StyleSheet.hairlineWidth,
@@ -546,41 +644,131 @@ function computeCropHitRadius(rect: ViewportRect): { rx: number; ry: number } {
 }
 
 /**
- * Losslessly crop a local file URI on iOS / Android using `expo-image-manipulator`.
- * Releases both `ImageRef` and `ImageManipulatorContext` deterministically to avoid
- * native bitmap retention or iOS SharedRef crashes (see attach.ts).
+ * Lightweight header/stat probe on iOS / Android BEFORE decoding full image bitmaps,
+ * closing the fail-open gap when picker metadata omits `fileSize` or `width`/`height`.
  */
-async function cropNativeImageUri(
+async function probeNativeImageMeta(
+  image: PickedImage,
+): Promise<{ width?: number; height?: number; fileSize?: number }> {
+  let fileSize = typeof image.fileSize === 'number' && image.fileSize > 0 ? image.fileSize : undefined;
+  let width = typeof image.width === 'number' && image.width > 0 ? image.width : undefined;
+  let height = typeof image.height === 'number' && image.height > 0 ? image.height : undefined;
+
+  if (fileSize === undefined) {
+    try {
+      const info = await FileSystem.getInfoAsync(image.uri);
+      if (info.exists && typeof (info as any).size === 'number' && (info as any).size > 0) {
+        fileSize = (info as any).size as number;
+      }
+    } catch {}
+  }
+
+  if ((width === undefined || height === undefined) && typeof Image.getSize === 'function') {
+    await new Promise<void>(resolve => {
+      Image.getSize(
+        image.uri,
+        (w, h) => {
+          if (w > 0 && h > 0) {
+            width = w;
+            height = h;
+          }
+          resolve();
+        },
+        () => resolve(),
+      );
+    });
+  }
+
+  return { width, height, fileSize };
+}
+
+/**
+ * Downsample an oversized native image (`>= 10 MB` or `>= 8000 px`) into a bounded working copy
+ * inside `anet-img-edit/` using strictly URI-only `ImageManipulator.manipulate(uri)`.
+ */
+async function downsampleNativeWorkingCopy(
   uri: string,
-  crop: NormalizedRect,
+  targetWidth?: number,
+  targetHeight?: number,
 ): Promise<{ uri: string; width: number; height: number }> {
   const { ImageManipulator, SaveFormat } = await import('expo-image-manipulator');
-  let natW = 0;
-  let natH = 0;
-  const probeCtx = ImageManipulator.manipulate(uri);
+  const resizeAction = targetWidth && targetHeight
+    ? { width: targetWidth, height: targetHeight }
+    : { width: IMAGE_EDIT_WORKING_MAX_EDGE };
+  const ctx = ImageManipulator.manipulate(uri).resize(resizeAction);
   try {
-    const probeRef = await probeCtx.renderAsync();
+    const ref = await ctx.renderAsync();
     try {
-      natW = probeRef.width;
-      natH = probeRef.height;
+      const saved = await ref.saveAsync({ compress: IMAGE_EDIT_JPEG_QUALITY, format: SaveFormat.JPEG });
+      const managedUri = await adoptManagedImageTempFile(saved.uri, 'jpg');
+      return { uri: managedUri, width: saved.width, height: saved.height };
     } finally {
-      probeRef.release();
+      ref.release();
     }
   } finally {
-    probeCtx.release();
+    ctx.release();
   }
-  const pxCrop = resolvePixelCropRect(crop, natW, natH);
-  const cropCtx = ImageManipulator.manipulate(uri).crop(pxCrop);
-  try {
-    const croppedRef = await cropCtx.renderAsync();
+}
+
+/**
+ * Rotate and/or crop a local file URI on iOS / Android using `expo-image-manipulator`,
+ * capping output long edge to `maxEdge` (2048px) and encoding crisp JPEG (`0.92`) to avoid
+ * PNG bloat and prevent `prepareForUpload` from applying a second lossy re-compression.
+ * Strictly URI-only (`ImageManipulator.manipulate(uri)`), releasing both `ImageRef` and context.
+ */
+async function transformNativeImageUri(
+  uri: string,
+  rotation: ImageRotationDeg,
+  crop: NormalizedRect | null,
+  knownSize?: Size2D | null,
+  maxEdge: number = IMAGE_EDIT_EXPORT_MAX_EDGE,
+): Promise<{ uri: string; width: number; height: number }> {
+  const { ImageManipulator, SaveFormat } = await import('expo-image-manipulator');
+  let natW = knownSize && knownSize.width > 0 ? knownSize.width : 0;
+  let natH = knownSize && knownSize.height > 0 ? knownSize.height : 0;
+  if (!(natW > 0 && natH > 0)) {
+    const probeCtx = ImageManipulator.manipulate(uri);
     try {
-      const saved = await croppedRef.saveAsync({ compress: 1, format: SaveFormat.PNG });
-      return { uri: saved.uri, width: saved.width, height: saved.height };
+      const probeRef = await probeCtx.renderAsync();
+      try {
+        natW = probeRef.width;
+        natH = probeRef.height;
+      } finally {
+        probeRef.release();
+      }
     } finally {
-      croppedRef.release();
+      probeCtx.release();
+    }
+  }
+
+  const rotSize = rotatedDimensions({ width: natW, height: natH }, rotation);
+  let ctx = ImageManipulator.manipulate(uri);
+  if (rotation !== 0) {
+    ctx = ctx.rotate(rotation);
+  }
+  let outW = rotSize.width;
+  let outH = rotSize.height;
+  if (crop) {
+    const pxCrop = resolvePixelCropRect(crop, rotSize.width, rotSize.height);
+    ctx = ctx.crop(pxCrop);
+    outW = pxCrop.width;
+    outH = pxCrop.height;
+  }
+  if (Math.max(outW, outH) > maxEdge) {
+    const fitted = fitDimensionsWithinEdge({ width: outW, height: outH }, maxEdge);
+    ctx = ctx.resize({ width: fitted.width, height: fitted.height });
+  }
+  try {
+    const ref = await ctx.renderAsync();
+    try {
+      const saved = await ref.saveAsync({ compress: IMAGE_EDIT_JPEG_QUALITY, format: SaveFormat.JPEG });
+      const managedUri = await adoptManagedImageTempFile(saved.uri, 'jpg');
+      return { uri: managedUri, width: saved.width, height: saved.height };
+    } finally {
+      ref.release();
     }
   } finally {
-    cropCtx.release();
+    ctx.release();
   }
 }
 
@@ -654,13 +842,24 @@ function renderCropOverlaySvg(
   );
 }
 
-export default function ImageAnnotatorModal({ image, onClose, onSave }: ImageAnnotatorModalProps) {
+export default function ImageAnnotatorModal({
+  image,
+  onClose,
+  onSave,
+  mode = 'draft',
+  primaryActionLabel,
+  onSend,
+}: ImageAnnotatorModalProps) {
   const { t } = useTranslation();
   const s = useAnnotatorStyles();
   const safe = useModalSafePadding('fullScreen');
   const [state, setState] = useState<AnnotatorState>(() => createAnnotatorState());
   const [stageSize, setStageSize] = useState<Size2D>({ width: 0, height: 0 });
   const [imageSize, setImageSize] = useState<Size2D | null>(null);
+  const [workingUri, setWorkingUri] = useState<string | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  const [blockedError, setBlockedError] = useState<string | null>(null);
+  const [limitNotice, setLimitNotice] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [capturingNative, setCapturingNative] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -669,53 +868,149 @@ export default function ImageAnnotatorModal({ image, onClose, onSave }: ImageAnn
   const gestureLayerRef = useRef<View | null>(null);
   const drawingPointerIdRef = useRef<number | null>(null);
   const drawingActiveRef = useRef(false);
+  const tempSessionRef = useRef(createEditorTempSession());
 
-  // Reset editor state whenever a new image is opened.
+  // Reset editor state, probe metadata BEFORE full decode, enforce OOM guard, and clean up session temp files on close.
   useEffect(() => {
-    if (!image) return;
+    const previousSession = tempSessionRef.current;
+    void previousSession.discardAll();
+    const session = createEditorTempSession();
+    tempSessionRef.current = session;
+
+    if (!image) {
+      setWorkingUri(null);
+      setImageSize(null);
+      setPreparing(false);
+      setBlockedError(null);
+      setLimitNotice(null);
+      return;
+    }
+
     setState(createAnnotatorState());
     setExporting(false);
     setCapturingNative(false);
     setExportError(null);
+    setBlockedError(null);
+    setLimitNotice(null);
+    setWorkingUri(null);
+    setPreparing(true);
     drawingPointerIdRef.current = null;
     drawingActiveRef.current = false;
-    if (image.width && image.height && image.width > 0 && image.height > 0) {
-      setImageSize({ width: image.width, height: image.height });
-    } else {
-      setImageSize(null);
-    }
 
     let cancelled = false;
-    if (Platform.OS === 'web' && typeof (globalThis as any).Image === 'function') {
-      const probe = new (globalThis as any).Image();
-      probe.onload = () => {
+
+    const prepareImage = async () => {
+      try {
+        if (Platform.OS === 'web') {
+          let w = image.width && image.width > 0 ? image.width : undefined;
+          let h = image.height && image.height > 0 ? image.height : undefined;
+          const fileSize = image.fileSize ?? image.webFile?.size;
+
+          if ((w === undefined || h === undefined) && typeof (globalThis as any).Image === 'function') {
+            await new Promise<void>(resolve => {
+              const probe = new (globalThis as any).Image();
+              probe.onload = () => {
+                const nw = Number(probe.naturalWidth || probe.width || 0);
+                const nh = Number(probe.naturalHeight || probe.height || 0);
+                if (nw > 0 && nh > 0) {
+                  w = nw;
+                  h = nh;
+                }
+                resolve();
+              };
+              probe.onerror = () => resolve();
+              probe.src = image.uri;
+            });
+          }
+          if (cancelled) return;
+
+          const guard = evaluateImageEditGuard({ width: w, height: h, fileSize });
+          if (guard.kind === 'reject') {
+            setBlockedError(t(guard.errorKey));
+            setPreparing(false);
+            return;
+          }
+          if (guard.kind === 'downsample') {
+            setLimitNotice(t(guard.noticeKey));
+          }
+          if (w && h) setImageSize({ width: w, height: h });
+          setWorkingUri(image.uri);
+          setPreparing(false);
+          return;
+        }
+
+        // Native iOS / Android: probe lightweight file stat + image header BEFORE decoding full bitmap.
+        const meta = await probeNativeImageMeta(image);
         if (cancelled) return;
-        const w = Number(probe.naturalWidth || probe.width || 0);
-        const h = Number(probe.naturalHeight || probe.height || 0);
-        if (w > 0 && h > 0) setImageSize({ width: w, height: h });
-      };
-      probe.src = image.uri;
-    } else if (typeof Image.getSize === 'function') {
-      Image.getSize(
-        image.uri,
-        (w, h) => {
-          if (!cancelled && w > 0 && h > 0) setImageSize({ width: w, height: h });
-        },
-        () => {},
-      );
-    }
+
+        // Close fail-open gap: if neither dimensions nor file size could be read, refuse blind full decode.
+        if (meta.fileSize === undefined && (meta.width === undefined || meta.height === undefined)) {
+          setBlockedError(t('annotator.loadFailed'));
+          setPreparing(false);
+          return;
+        }
+
+        const guard = evaluateImageEditGuard(meta);
+        if (guard.kind === 'reject') {
+          setBlockedError(t(guard.errorKey));
+          setPreparing(false);
+          return;
+        }
+
+        if (guard.kind === 'downsample') {
+          const working = await downsampleNativeWorkingCopy(
+            image.uri,
+            guard.targetWidth,
+            guard.targetHeight,
+          );
+          if (cancelled) {
+            void cleanupManagedImageTempUri(working.uri);
+            return;
+          }
+          session.track(working.uri);
+          setWorkingUri(working.uri);
+          setImageSize({ width: working.width, height: working.height });
+          setLimitNotice(t(guard.noticeKey));
+          setPreparing(false);
+          return;
+        }
+
+        if (meta.width && meta.height) {
+          setImageSize({ width: meta.width, height: meta.height });
+        }
+        setWorkingUri(image.uri);
+        setPreparing(false);
+      } catch {
+        if (!cancelled) {
+          setBlockedError(t('annotator.loadFailed'));
+          setPreparing(false);
+        }
+      }
+    };
+
+    void prepareImage();
+
     return () => {
       cancelled = true;
+      void session.discardAll();
     };
-  }, [image]);
+  }, [image, t]);
+
+  const effectiveImageSize = useMemo<Size2D | null>(
+    () => (imageSize ? rotatedDimensions(imageSize, state.rotation) : null),
+    [imageSize, state.rotation],
+  );
 
   const containRect = useMemo(
-    () => computeAnnotatorStageBox(stageSize, imageSize),
-    [stageSize, imageSize],
+    () => computeAnnotatorStageBox(stageSize, effectiveImageSize),
+    [stageSize, effectiveImageSize],
   );
 
   const handleCancel = useCallback(() => {
     if (exporting) return;
+    drawingActiveRef.current = false;
+    drawingPointerIdRef.current = null;
+    void tempSessionRef.current.discardAll();
     onClose();
   }, [exporting, onClose]);
 
@@ -727,6 +1022,21 @@ export default function ImageAnnotatorModal({ image, onClose, onSave }: ImageAnn
       return true;
     });
   }, [image, handleCancel]);
+
+  // Background / inactive lifecycle guard: safely terminate in-progress strokes so returning never locks gestures.
+  useEffect(() => {
+    if (!image || Platform.OS === 'web') return;
+    const sub = AppState.addEventListener?.('change', nextState => {
+      if (nextState === 'background' || nextState === 'inactive') {
+        drawingActiveRef.current = false;
+        drawingPointerIdRef.current = null;
+        setState(cur => cancelStroke(cur));
+      }
+    });
+    return () => {
+      sub?.remove?.();
+    };
+  }, [image]);
 
   // Desktop keyboard shortcuts: Escape to cancel, Ctrl/Cmd+Z to undo, Ctrl/Cmd+Shift+Z / Ctrl+Y to redo.
   useEffect(() => {
@@ -747,9 +1057,21 @@ export default function ImageAnnotatorModal({ image, onClose, onSave }: ImageAnn
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [image, handleCancel]);
 
-  // Keep latest containRect, exporting flag, and active tool accessible to long-lived gesture handlers.
-  const liveRef = useRef({ containRect, exporting, tool: state.tool });
-  liveRef.current = { containRect, exporting, tool: state.tool };
+  // Keep latest containRect, effectiveImageSize, exporting/guard flags, and active tool accessible to gesture handlers.
+  const liveRef = useRef({
+    containRect,
+    effectiveImageSize,
+    exporting,
+    blocked: !!blockedError || preparing,
+    tool: state.tool,
+  });
+  liveRef.current = {
+    containRect,
+    effectiveImageSize,
+    exporting,
+    blocked: !!blockedError || preparing,
+    tool: state.tool,
+  };
 
   // Web / Desktop pointer events (supports mouse drag, touch, and stylus; blocks drag-select & scroll).
   useEffect(() => {
@@ -763,7 +1085,7 @@ export default function ImageAnnotatorModal({ image, onClose, onSave }: ImageAnn
     };
 
     const onPointerDown = (e: PointerEvent) => {
-      if (liveRef.current.exporting) return;
+      if (liveRef.current.exporting || liveRef.current.blocked) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       if (drawingPointerIdRef.current !== null) return;
       const pt = toStagePoint(e);
@@ -778,7 +1100,8 @@ export default function ImageAnnotatorModal({ image, onClose, onSave }: ImageAnn
         el.setPointerCapture?.(e.pointerId);
       } catch {}
       const cropHitRadius = computeCropHitRadius(rect);
-      setState(cur => beginStroke(cur, norm, { cropHitRadius }));
+      const imgSize = liveRef.current.effectiveImageSize;
+      setState(cur => beginStroke(cur, norm, { cropHitRadius, imageSize: imgSize }));
     };
 
     const onPointerMove = (e: PointerEvent) => {
@@ -823,7 +1146,7 @@ export default function ImageAnnotatorModal({ image, onClose, onSave }: ImageAnn
     () =>
       PanResponder.create({
         onStartShouldSetPanResponder: (evt: GestureResponderEvent) => {
-          if (Platform.OS === 'web' || liveRef.current.exporting) return false;
+          if (Platform.OS === 'web' || liveRef.current.exporting || liveRef.current.blocked) return false;
           const touches = (evt.nativeEvent as any).touches;
           if (Array.isArray(touches) && touches.length > 1) return false;
           const pt = { x: evt.nativeEvent.locationX, y: evt.nativeEvent.locationY };
@@ -833,7 +1156,7 @@ export default function ImageAnnotatorModal({ image, onClose, onSave }: ImageAnn
             : isPointInContainRect(pt, rect);
         },
         onMoveShouldSetPanResponder: (evt: GestureResponderEvent) => {
-          if (Platform.OS === 'web' || liveRef.current.exporting) return false;
+          if (Platform.OS === 'web' || liveRef.current.exporting || liveRef.current.blocked) return false;
           return drawingActiveRef.current && evt.nativeEvent.touches.length <= 1;
         },
         onPanResponderTerminationRequest: () => false,
@@ -845,7 +1168,8 @@ export default function ImageAnnotatorModal({ image, onClose, onSave }: ImageAnn
           if (!norm) return;
           drawingActiveRef.current = true;
           const cropHitRadius = computeCropHitRadius(rect);
-          setState(cur => beginStroke(cur, norm, { cropHitRadius }));
+          const imgSize = liveRef.current.effectiveImageSize;
+          setState(cur => beginStroke(cur, norm, { cropHitRadius, imageSize: imgSize }));
         },
         onPanResponderMove: (evt: GestureResponderEvent) => {
           if (!drawingActiveRef.current) return;
@@ -889,40 +1213,80 @@ export default function ImageAnnotatorModal({ image, onClose, onSave }: ImageAnn
     }
   }, []);
 
+  const deliverEditedResult = useCallback(
+    (originalUri: string, nextDraft: PickedImage, action: 'export_and_save' | 'export_and_send') => {
+      if (action === 'export_and_send' && onSend) {
+        onSend(originalUri, nextDraft, true);
+      } else {
+        onSave(originalUri, nextDraft);
+      }
+      onClose();
+    },
+    [onSend, onSave, onClose],
+  );
+
   const handleDone = useCallback(async () => {
-    if (!image || exporting) return;
+    if (!image || exporting || preparing) return;
+    if (blockedError) {
+      if (mode === 'presend') {
+        void tempSessionRef.current.discardAll();
+        if (onSend) onSend(image.uri, image, false);
+        else onSave(image.uri, image);
+        onClose();
+      }
+      return;
+    }
+
     const committed = state.active || state.activeCrop ? commitStroke(state) : state;
+    const primaryAction = resolveAnnotatorPrimaryAction(committed, mode);
     if (!shouldExportAnnotatedImage(committed)) {
+      void tempSessionRef.current.discardAll();
+      if (primaryAction === 'send_original') {
+        if (onSend) onSend(image.uri, image, false);
+        else onSave(image.uri, image);
+      }
       onClose();
       return;
     }
+
+    const activeSourceUri = workingUri ?? image.uri;
+    const deliveryAction: 'export_and_save' | 'export_and_send' =
+      primaryAction === 'export_and_send' ? 'export_and_send' : 'export_and_save';
 
     setExporting(true);
     setExportError(null);
     try {
       if (Platform.OS === 'web') {
         const result = await exportAnnotatedImageWeb(
-          image.uri,
+          activeSourceUri,
           committed.items,
           image.fileName,
           undefined,
           committed.crop,
+          { rotation: committed.rotation },
         );
         const nextDraft = buildWebAnnotatedDraft(image, result.blob, {
           width: result.width,
           height: result.height,
         });
-        onSave(image.uri, nextDraft);
-        onClose();
+        deliverEditedResult(image.uri, nextDraft, deliveryAction);
         return;
       }
 
       const annotated = hasAnnotations(committed);
       const cropped = hasCrop(committed);
+      const rotated = hasRotation(committed);
 
-      // Pure crop on iOS / Android: slice directly at full original pixel resolution.
-      if (!annotated && cropped) {
-        const out = await cropNativeImageUri(image.uri, committed.crop);
+      // Pure crop and/or 90° rotation on iOS / Android: transform directly at high resolution via expo-image-manipulator.
+      if (!annotated && (cropped || rotated)) {
+        const out = await transformNativeImageUri(
+          activeSourceUri,
+          committed.rotation,
+          cropped ? committed.crop : null,
+          imageSize,
+          IMAGE_EDIT_EXPORT_MAX_EDGE,
+        );
+        tempSessionRef.current.track(out.uri);
         let fileSize: number | undefined;
         try {
           const info = await FileSystem.getInfoAsync(out.uri);
@@ -930,39 +1294,57 @@ export default function ImageAnnotatorModal({ image, onClose, onSave }: ImageAnn
             fileSize = (info as any).size;
           }
         } catch {}
+        await tempSessionRef.current.commitOutput(out.uri);
         const nextDraft = buildNativeAnnotatedDraft(image, out.uri, {
           width: out.width,
           height: out.height,
           fileSize,
+          mimeType: 'image/jpeg',
         });
-        onSave(image.uri, nextDraft);
-        onClose();
+        deliverEditedResult(image.uri, nextDraft, deliveryAction);
         return;
       }
 
-      // iOS / Android native export: render opaque mosaic tiles and capture strictly the image box.
+      // iOS / Android native export with strokes/annotations: capture at bounded HD resolution (up to 2048px)
+      // instead of collapsing to the phone's 390pt logical width, then crop & adopt into anet-img-edit/.
       setCapturingNative(true);
       await waitAnimationFrames(2);
       const target = captureViewRef.current;
       if (!target) throw new Error('Capture target unavailable');
+      const exportDims = computeNativeExportSize(effectiveImageSize, containRect, IMAGE_EDIT_EXPORT_MAX_EDGE);
       const { captureRef } = await import('react-native-view-shot');
-      let finalUri = await captureRef(target, {
-        format: 'png',
-        quality: 1,
+      const rawCaptureUri = await captureRef(target, {
+        format: cropped ? 'png' : 'jpg',
+        quality: cropped ? 1 : IMAGE_EDIT_JPEG_QUALITY,
+        width: exportDims.width,
+        height: exportDims.height,
         result: 'tmpfile',
       });
-      let outWidth = imageSize?.width ?? Math.round(containRect.width);
-      let outHeight = imageSize?.height ?? Math.round(containRect.height);
+
+      let finalUri: string;
+      let outWidth = exportDims.width;
+      let outHeight = exportDims.height;
 
       if (cropped) {
-        const intermediateUri = finalUri;
-        const out = await cropNativeImageUri(intermediateUri, committed.crop);
-        finalUri = out.uri;
-        outWidth = out.width;
-        outHeight = out.height;
-        void FileSystem.deleteAsync(intermediateUri, { idempotent: true }).catch(() => {});
+        try {
+          const out = await transformNativeImageUri(
+            rawCaptureUri,
+            0,
+            committed.crop,
+            exportDims,
+            IMAGE_EDIT_EXPORT_MAX_EDGE,
+          );
+          finalUri = out.uri;
+          outWidth = out.width;
+          outHeight = out.height;
+        } finally {
+          void FileSystem.deleteAsync(rawCaptureUri, { idempotent: true }).catch(() => {});
+        }
+      } else {
+        finalUri = await adoptManagedImageTempFile(rawCaptureUri, 'jpg');
       }
 
+      tempSessionRef.current.track(finalUri);
       let fileSize: number | undefined;
       try {
         const info = await FileSystem.getInfoAsync(finalUri);
@@ -970,20 +1352,37 @@ export default function ImageAnnotatorModal({ image, onClose, onSave }: ImageAnn
           fileSize = (info as any).size;
         }
       } catch {}
+      await tempSessionRef.current.commitOutput(finalUri);
       const nextDraft = buildNativeAnnotatedDraft(image, finalUri, {
         width: outWidth,
         height: outHeight,
         fileSize,
+        mimeType: 'image/jpeg',
       });
-      onSave(image.uri, nextDraft);
-      onClose();
+      deliverEditedResult(image.uri, nextDraft, deliveryAction);
     } catch {
       setExportError(t('annotator.exportFailed'));
     } finally {
       setCapturingNative(false);
       setExporting(false);
     }
-  }, [image, exporting, state, imageSize, containRect, onSave, onClose, t]);
+  }, [
+    image,
+    exporting,
+    preparing,
+    blockedError,
+    mode,
+    state,
+    workingUri,
+    imageSize,
+    effectiveImageSize,
+    containRect,
+    onSend,
+    onSave,
+    onClose,
+    deliverEditedResult,
+    t,
+  ]);
 
   if (!image) return null;
 
@@ -991,9 +1390,12 @@ export default function ImageAnnotatorModal({ image, onClose, onSave }: ImageAnn
   const cropped = hasCrop(state);
   const cropToolActive = state.tool === 'crop';
   const showCropOverlay = cropToolActive || cropped;
-  const undoEnabled = canUndo(state) && !exporting;
-  const redoEnabled = canRedo(state) && !exporting;
-  const clearEnabled = (hasAnnotations(state) || cropped) && !exporting;
+  const controlsDisabled = exporting || preparing || !!blockedError;
+  const undoEnabled = canUndo(state) && !controlsDisabled;
+  const redoEnabled = canRedo(state) && !controlsDisabled;
+  const clearEnabled = hasEdits(state) && !controlsDisabled;
+  const primaryBtnDisabled = exporting || preparing || (!!blockedError && mode !== 'presend');
+  const primaryLabel = primaryActionLabel ?? t(mode === 'presend' ? 'annotator.send' : 'annotator.done');
   const activeColor = sanitizeAnnotatorColor(state.color);
   const showColorRow = state.tool !== 'mosaic' && !cropToolActive;
 
@@ -1012,6 +1414,25 @@ export default function ImageAnnotatorModal({ image, onClose, onSave }: ImageAnn
   const webOverlayStyle = Platform.OS === 'web'
     ? ({ touchAction: 'none', userSelect: 'none', cursor: 'crosshair' } as any)
     : null;
+
+  const isQuarterTurn = state.rotation === 90 || state.rotation === 270;
+  const rotatedImageStyle = isQuarterTurn
+    ? {
+        position: 'absolute' as const,
+        width: containRect.height,
+        height: containRect.width,
+        left: (containRect.width - containRect.height) / 2,
+        top: (containRect.height - containRect.width) / 2,
+        transform: [{ rotate: `${state.rotation}deg` }],
+      }
+    : {
+        width: containRect.width,
+        height: containRect.height,
+        transform: state.rotation ? [{ rotate: `${state.rotation}deg` }] : undefined,
+      };
+
+  const aspectLabel = (preset: CropAspectPreset) =>
+    preset === 'free' ? t('annotator.aspect.free') : preset;
 
   return (
     <Modal
@@ -1085,19 +1506,19 @@ export default function ImageAnnotatorModal({ image, onClose, onSave }: ImageAnn
           <View style={s.topSideRight}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={t('annotator.done')}
+              accessibilityLabel={primaryLabel}
               testID="annotator-done"
-              disabled={exporting}
+              disabled={primaryBtnDisabled}
               onPress={handleDone}
               style={({ pressed }) => [
                 s.doneBtn,
-                (exporting || pressed) && s.doneBtnDisabled,
+                (primaryBtnDisabled || pressed) && s.doneBtnDisabled,
               ]}
             >
               {exporting ? (
                 <ActivityIndicator size="small" color={colors.onAccent} />
               ) : (
-                <Text style={s.doneText}>{t('annotator.done')}</Text>
+                <Text style={s.doneText}>{primaryLabel}</Text>
               )}
             </Pressable>
           </View>
@@ -1105,7 +1526,12 @@ export default function ImageAnnotatorModal({ image, onClose, onSave }: ImageAnn
 
         {/* Center canvas stage */}
         <View style={s.stageWrap} onLayout={handleStageLayout} testID="annotator-stage">
-          {containRect.width > 0 && containRect.height > 0 ? (
+          {blockedError ? (
+            <View style={s.blockedWrap} testID="annotator-blocked">
+              <Ionicons name="alert-circle-outline" size={40} color={colors.failed} />
+              <Text style={s.blockedText}>{blockedError}</Text>
+            </View>
+          ) : !preparing && workingUri && containRect.width > 0 && containRect.height > 0 ? (
             <>
               <View
                 ref={captureViewRef}
@@ -1122,8 +1548,8 @@ export default function ImageAnnotatorModal({ image, onClose, onSave }: ImageAnn
                 }}
               >
                 <Image
-                  source={{ uri: image.uri }}
-                  style={{ width: containRect.width, height: containRect.height }}
+                  source={{ uri: workingUri }}
+                  style={rotatedImageStyle}
                   resizeMode="stretch"
                   onLoad={handleImageLoad}
                 />
@@ -1156,13 +1582,16 @@ export default function ImageAnnotatorModal({ image, onClose, onSave }: ImageAnn
             </>
           ) : (
             <>
-              <Image
-                source={{ uri: image.uri }}
-                style={s.hiddenProbe}
-                onLoad={handleImageLoad}
-              />
-              <View style={s.stageLoading} pointerEvents="none">
+              {!preparing && workingUri ? (
+                <Image
+                  source={{ uri: workingUri }}
+                  style={s.hiddenProbe}
+                  onLoad={handleImageLoad}
+                />
+              ) : null}
+              <View style={s.stageLoading} pointerEvents="none" testID="annotator-preparing">
                 <ActivityIndicator size="small" color={colors.accent} />
+                {preparing ? <Text style={s.preparingText}>{t('annotator.preparing')}</Text> : null}
               </View>
             </>
           )}
@@ -1179,30 +1608,78 @@ export default function ImageAnnotatorModal({ image, onClose, onSave }: ImageAnn
         {/* Bottom tool dock */}
         <View style={[s.dock, bottomPad]}>
           <View style={s.dockInner}>
+            {limitNotice && !exportError ? (
+              <View style={s.noticeBanner} testID="annotator-notice">
+                <Text style={s.noticeText}>{limitNotice}</Text>
+              </View>
+            ) : null}
             {exportError ? (
               <View style={s.errorBanner} testID="annotator-error">
                 <Text style={s.errorText}>{exportError}</Text>
               </View>
             ) : null}
 
-            {/* Color swatches + 3 stroke sizes, or crop controls when crop tool is active */}
+            {/* Color swatches + 3 stroke sizes, or crop aspect + 90° rotate controls when crop tool is active */}
             {cropToolActive ? (
               <View style={s.cropBar} testID="annotator-crop-bar">
-                <Text style={s.cropHintText} numberOfLines={1}>{t('annotator.cropHint')}</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t('annotator.cropReset')}
-                  testID="annotator-crop-reset"
-                  disabled={!cropped || exporting}
-                  onPress={() => setState(cur => resetCrop(cur))}
-                  style={({ pressed }) => [
-                    s.cropResetBtn,
-                    (!cropped || exporting || pressed) && s.cropResetBtnDisabled,
-                  ]}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={s.aspectScroll}
                 >
-                  <Ionicons name="refresh-outline" size={15} color={colors.accent} />
-                  <Text style={s.cropResetText}>{t('annotator.cropReset')}</Text>
-                </Pressable>
+                  {CROP_ASPECT_PRESETS.map(preset => {
+                    const selected = state.cropAspect === preset;
+                    return (
+                      <Pressable
+                        key={preset}
+                        accessibilityRole="button"
+                        accessibilityLabel={aspectLabel(preset)}
+                        accessibilityState={{ selected }}
+                        testID={`annotator-aspect-${preset.replace(':', '-')}`}
+                        disabled={controlsDisabled}
+                        onPress={() => setState(cur => setCropAspect(cur, preset, effectiveImageSize))}
+                        style={[s.aspectPill, selected && s.aspectPillOn]}
+                      >
+                        <Text style={[s.aspectPillText, selected && s.aspectPillTextOn]}>
+                          {aspectLabel(preset)}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+                <View style={s.cropActionRow}>
+                  <Text style={s.cropHintText} numberOfLines={1}>{t('annotator.cropHint')}</Text>
+                  <View style={s.cropActionBtns}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t('annotator.rotate90')}
+                      testID="annotator-rotate-90"
+                      disabled={controlsDisabled}
+                      onPress={() => setState(cur => rotate90(cur, 'cw'))}
+                      style={({ pressed }) => [
+                        s.cropResetBtn,
+                        (controlsDisabled || pressed) && s.cropResetBtnDisabled,
+                      ]}
+                    >
+                      <Ionicons name="sync-outline" size={15} color={colors.accent} />
+                      <Text style={s.cropResetText}>{t('annotator.rotate90')}</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t('annotator.cropReset')}
+                      testID="annotator-crop-reset"
+                      disabled={!cropped || controlsDisabled}
+                      onPress={() => setState(cur => resetCrop(cur))}
+                      style={({ pressed }) => [
+                        s.cropResetBtn,
+                        (!cropped || controlsDisabled || pressed) && s.cropResetBtnDisabled,
+                      ]}
+                    >
+                      <Ionicons name="refresh-outline" size={15} color={colors.accent} />
+                      <Text style={s.cropResetText}>{t('annotator.cropReset')}</Text>
+                    </Pressable>
+                  </View>
+                </View>
               </View>
             ) : (
               <View style={s.subRow}>
@@ -1218,6 +1695,7 @@ export default function ImageAnnotatorModal({ image, onClose, onSave }: ImageAnn
                             accessibilityLabel={t(COLOR_LABEL_KEY[swatch])}
                             accessibilityState={{ selected }}
                             testID={`annotator-color-${swatch.slice(1).toLowerCase()}`}
+                            disabled={controlsDisabled}
                             onPress={() => setState(cur => setColor(cur, sanitizeAnnotatorColor(swatch)))}
                             style={s.swatchHit}
                           >
@@ -1243,6 +1721,7 @@ export default function ImageAnnotatorModal({ image, onClose, onSave }: ImageAnn
                         accessibilityLabel={t(SIZE_LABEL_KEY[sz])}
                         accessibilityState={{ selected }}
                         testID={`annotator-size-${sz}`}
+                        disabled={controlsDisabled}
                         onPress={() => setState(cur => setStrokeSize(cur, sz))}
                         style={[s.sizeHit, selected && s.sizeHitOn]}
                       >
@@ -1260,7 +1739,7 @@ export default function ImageAnnotatorModal({ image, onClose, onSave }: ImageAnn
               </View>
             )}
 
-            {/* Primary 4-tool bar */}
+            {/* Primary tool bar */}
             <View style={s.toolRow} testID="annotator-tools">
               {ANNOTATOR_TOOLS.map(tool => {
                 const selected = state.tool === tool;
@@ -1272,6 +1751,7 @@ export default function ImageAnnotatorModal({ image, onClose, onSave }: ImageAnn
                     accessibilityLabel={t(meta.labelKey)}
                     accessibilityState={{ selected }}
                     testID={`annotator-tool-${tool}`}
+                    disabled={controlsDisabled}
                     onPress={() => setState(cur => setTool(cur, tool))}
                     style={({ pressed }) => [
                       s.toolBtn,
