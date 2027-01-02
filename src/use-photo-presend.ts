@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Platform } from 'react-native';
 import type { PickedImage } from './attach';
 import { releaseClipboardAttachment } from './clipboard-attachment';
+import { outboxAttachmentUris } from './outbox';
 import { createPhotoPresend } from './photo-presend-model';
 import { cleanupManagedImageTempUri, purgeOrphanedImageTempFiles } from './image-temp-files';
 
@@ -38,7 +39,9 @@ export function usePhotoPresend({ scope, desktop, enabled, attached, append, sub
     // Once per process. Other chats can have live drafts or retries in memory.
     if (!nativePicker || startedPurge) return;
     startedPurge = true;
-    void purgeOrphanedImageTempFiles({ keepUris: new Set(attached.map(item => item.uri)) });
+    const keepUris = outboxAttachmentUris();
+    for (const item of attached) keepUris.add(item.uri);
+    void purgeOrphanedImageTempFiles({ keepUris });
   }, [attached]);
 
   // Wait for React to commit the accepted photo and recalculate send limits,

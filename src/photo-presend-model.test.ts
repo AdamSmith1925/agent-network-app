@@ -3,6 +3,9 @@ import type { PickedImage } from './attach';
 import { createPhotoPresend } from './photo-presend-model';
 import { addToDraft, MAX_DRAFT_IMAGES } from './image-draft';
 
+import { initOutbox, outboxAdd, outboxAttachmentUris, outboxForAlias, outboxRemove, type OutboxEntry } from './outbox';
+import { imagesForResend } from './resend-plan';
+
 const photo = (name: string): PickedImage => ({ uri: 'file:///' + name, fileName: name, mimeType: 'image/jpeg' });
 const a = photo('a.jpg');
 const b = photo('b.jpg');
@@ -70,5 +73,18 @@ for (const [preview, items] of [[false, [a]], [true, [video]], [true, [a, b]], [
   session.send(a, a.uri, edited);
   assert.equal(state.released.length, 1);
   assert.equal(session.takeSend(state.draft), false);
+}
+{
+  let disk: OutboxEntry[] = [];
+  initOutbox([], entries => { disk = entries; });
+  for (const [alias, item] of [['first', edited], ['second', b]] as const) {
+    outboxAdd({ id: alias, alias, state: 'pending', content: '', createdAt: 1 }, [{ ...item, preserveImageBytes: true }]);
+  }
+  initOutbox(disk, () => {});
+  assert.deepEqual(outboxAttachmentUris(), new Set([edited.uri, b.uri]));
+  const restored = imagesForResend(outboxForAlias('first')[0], undefined, '').imgs[0];
+  assert.equal(restored.preserveImageBytes, true);
+  outboxRemove('first');
+  assert.deepEqual(outboxAttachmentUris(), new Set([b.uri]));
 }
 console.log('PASS camera, album, direct and edited send, duplicate callbacks, cancel, stale chat, batch order, rejection');

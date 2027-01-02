@@ -1968,7 +1968,9 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     setAttached(next);
   }, []);
   const replaceAttachment = useCallback((originalUri: string, annotated: PickedImage) => {
-    const { next, replaced } = replaceDraftAttachment(attachedRef.current, originalUri, annotated);
+    const result = Platform.OS === 'web' ? annotated : { ...annotated, preserveImageBytes: true };
+    const { next, replaced } = replaceDraftAttachment(attachedRef.current, originalUri, result);
+    if (!replaced && !next.some(item => item.uri === annotated.uri)) releasePhotoAttachment(annotated);
     if (replaced && replaced.uri !== annotated.uri) {
       releasePhotoAttachment(replaced);
     }
@@ -2774,6 +2776,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
     fillComposerForReedit(selection.text);
     if (!selection.item.task_id) {
       if (selection.item._localId) outboxRemove(selection.item._localId);
+      if (selection.item._failed) selection.item._imgs?.forEach(releasePhotoAttachment);
       setMessages(prev => removeMessage(prev, selection.item));
       return;
     }
@@ -3372,8 +3375,8 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
             return { img: prepared, up: await uploadImage(cfg, prepared) };
           },
           memo: {
-            get: img => uploadMemo.get(cfg.serverUrl, img.uri, original),
-            set: (img, done) => uploadMemo.set(cfg.serverUrl, img.uri, original, done),
+            get: img => uploadMemo.get(cfg.serverUrl, img.uri, original || !!img.preserveImageBytes),
+            set: (img, done) => uploadMemo.set(cfg.serverUrl, img.uri, original || !!img.preserveImageBytes, done),
           },
           concurrency: UPLOAD_CONCURRENCY,
           onState: setState,
@@ -3774,6 +3777,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
         { text: t('chat.cancel'), style: 'cancel' },
         { text: t('chat.deleteUnsent'), style: 'destructive', onPress: () => {
           outboxRemove(id);
+          item._imgs?.forEach(releasePhotoAttachment);
           setMessages(prev => prev.filter(m => m._localId !== id));
         } },
       ]);
@@ -3792,6 +3796,8 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
   // 失败消息里移除一张没传上的附件(微信:「重发」或「删掉这张」)。只在 _failed 时可用。
   const removeFailedAttachment = (item: ChatItem, index: number) => {
     if (!item._localId || !item._failed) return;
+    const removed = (item._imgs ?? (item._img ? [item._img] : []))[index];
+    if (removed) releasePhotoAttachment(removed);
     outboxRemoveAttachment(item._localId, index); // outbox 与气泡同序,否则下次重试下标错位(#527)
     setMessages(prev => prev.map(t => {
       if (t._localId !== item._localId) return t;
@@ -6261,8 +6267,7 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
             : '');
   const backgroundTarget = sessionControlTarget(cfg, controlSession, alias);
 
-  // One tap = one action (no intermediate 「发送附件」 Alert any more). Picked items go
-  // to the main composer draft, exactly as the old 图片/文件 Alert buttons did.
+  // Single native photos open the send preview. Other picks stay in the composer.
   const runPlusItem = (key: PlusItemKey) => {
     plusEvent('itemPicked');
     const pickInto = (pick: () => Promise<PickedImage | null>) =>

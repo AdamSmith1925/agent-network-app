@@ -304,7 +304,9 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
     setAttached(next);
   };
   const replaceAttachment = useCallback((originalUri: string, annotated: PickedImage) => {
-    const { next, replaced } = replaceDraftAttachment(attachedRef.current, originalUri, annotated);
+    const result = Platform.OS === 'web' ? annotated : { ...annotated, preserveImageBytes: true };
+    const { next, replaced } = replaceDraftAttachment(attachedRef.current, originalUri, result);
+    if (!replaced && !next.some(item => item.uri === annotated.uri)) releasePhotoAttachment(annotated);
     if (replaced && replaced.uri !== annotated.uri) {
       releasePhotoAttachment(replaced);
     }
@@ -415,7 +417,7 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
     patch(clientId, m => ({ ...m, pending: true, failed: false, _uploadError: undefined }));
     try {
       const run = await runUploadQueue(files, async img => {
-        const hit = uploadMemo.get(cfg.serverUrl, img.uri, original);
+        const hit = uploadMemo.get(cfg.serverUrl, img.uri, original || !!img.preserveImageBytes);
         if (hit) return hit;
         const prepared = await prepareForUpload(img, original);
         const hubMaxBytes = effectiveHubUploadMaxBytes(getHubStorageSnapshot());
@@ -423,7 +425,7 @@ export default function DmChatScreen({ cfg, networkId, peer: peerProp, group, on
         if (tooBig) throw new Error(tooBig);
         const up = await uploadImage(cfg, prepared, { networkId, purpose: 'dm' });
         const done: DmAttachment = { type: 'file', file_id: up.file_id, name: prepared.fileName, mime: up.mime, size: up.size };
-        uploadMemo.set(cfg.serverUrl, img.uri, original, done);
+        uploadMemo.set(cfg.serverUrl, img.uri, original || !!img.preserveImageBytes, done);
         return done;
       }, {
         concurrency: UPLOAD_CONCURRENCY,

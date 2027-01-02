@@ -220,7 +220,7 @@ const chat = readFileSync(new URL('./ChatScreen.tsx', import.meta.url), 'utf8').
   // 发送现在包在 runWithSendAutoRetry 里（超时自动重发），sendTask 仍必须排在上传失败的 return 之后。
   const sendAt = send.search(/await (?:runWithSendAutoRetry\(\s*\(\) => )?sendTask\(/);
   check(failAt > 0 && sendAt > failAt && /_failed: true, _uploadError: summary[\s\S]*?return;/.test(send.slice(failAt, sendAt)), 'any failed upload stops BEFORE sendTask (no partial message)');
-  check(/uploadMemo\.get\(cfg\.serverUrl, img\.uri, original\)/.test(send), 'retry skips already-uploaded images');
+  check(/uploadMemo\.get\(cfg\.serverUrl, img\.uri, original \|\| !!img\.preserveImageBytes\)/.test(send), 'retry skips already-uploaded images at matching quality');
   check(/prepareForUpload\(img, original\)/.test(send) && /oversizeMessage\(prepared\)/.test(send), 'compress, then check 12MB, then upload');
   const submit = chat.slice(chat.indexOf('  const submit = async'), chat.indexOf('  const retry = '));
   check(/willCompressBeforeUpload\(img, \{ original: sendOriginal, platform: Platform\.OS \}\)/.test(chat), 'draft oversize marking follows the send-time rule');

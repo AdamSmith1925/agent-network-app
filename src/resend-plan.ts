@@ -33,7 +33,8 @@ export function imagesForResend(
     const original = live?.[i];
     if (original) { imgs.push(original); return; }
     if (a.uri) {
-      imgs.push({ uri: a.uri, fileName: a.fileName, mimeType: a.mimeType, fileSize: a.fileSize, width: a.width, height: a.height });
+      imgs.push({ uri: a.uri, fileName: a.fileName, mimeType: a.mimeType, fileSize: a.fileSize, width: a.width, height: a.height,
+        ...(a.preserveImageBytes ? { preserveImageBytes: true } : {}) });
       return;
     }
     if (a.uploaded?.up.file_id) {
