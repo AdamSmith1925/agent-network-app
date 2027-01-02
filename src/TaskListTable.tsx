@@ -227,7 +227,7 @@ export default function TaskListTable({ rows, pageKey, terms, matchSources, peop
       case 'issues': return issueCount(item) ? <TaskIssueCount item={item} /> : <Text style={s.metaMuted}>—</Text>;
       case 'tags': return item.tags?.length ? <TaskTagChips tags={item.tags} /> : <Text style={s.metaMuted}>—</Text>;
       case 'seq': return <Text testID={`task-seq-${item.id}`} style={[s.metaMuted, { fontVariant: ['tabular-nums'] }]} numberOfLines={1}>{shortIdLabel(item) ?? '—'}</Text>;
-      case 'status': return <View style={[s.statusPill, { backgroundColor: STATUS_TONE[item.column]() + '1f' }]} testID={`task-status-${item.id}`}><View style={[s.prioDot, { width: 6, height: 6, backgroundColor: STATUS_TONE[item.column]() }]} /><Text style={[s.statusPillText, statusCapsuleText(item.column, STATUS_TONE[item.column]())]}>{taskText(REQ_COLUMN_LABEL[item.column])}</Text></View>;
+      case 'status': return item.archived ? <ArchivedTag testID={'task-status-' + item.id} /> : <View style={[s.statusPill, { backgroundColor: STATUS_TONE[item.column]() + '1f' }]} testID={`task-status-${item.id}`}><View style={[s.prioDot, { width: 6, height: 6, backgroundColor: STATUS_TONE[item.column]() }]} /><Text style={[s.statusPillText, statusCapsuleText(item.column, STATUS_TONE[item.column]())]}>{taskText(REQ_COLUMN_LABEL[item.column])}</Text></View>;
     }
   };
   return <View style={{ flex: 1 }}>

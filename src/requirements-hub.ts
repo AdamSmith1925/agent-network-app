@@ -227,11 +227,15 @@ export function capabilitiesFromPayload(data: { capabilities?: unknown }): { cap
  * summary = 读精简列表(capability list_summary):每行不带描述正文和子任务条目,打开卡时再按 id 读全文。
  * 只在上一次读到的 capabilities 里有 list_summary 时才传 —— 旧 Hub 不认识 view,会照旧回完整列表,也不会错。
  */
-export async function listRequirementsFull(cfg: HubConfig, opts: { summary?: boolean } = {}): Promise<{ rows: Requirement[]; capabilities: string[]; truncated: boolean }> {
+export async function listRequirementsFull(cfg: HubConfig, opts: { summary?: boolean; allPages?: boolean } = {}): Promise<{ rows: Requirement[]; capabilities: string[]; truncated: boolean }> {
   const data = await call(cfg, scoped(cfg, opts.summary ? '/api/requirements?view=summary' : '/api/requirements')) as { requirements?: unknown; capabilities?: unknown; has_more?: unknown };
   const rows = Array.isArray(data.requirements) ? data.requirements : [];
   // 整表读:没带 capabilities 字段的旧 Hub 当成空(没有 column_abandoned)。
   const capabilities = capabilitiesFromPayload(data).capabilities;
+  if (opts.allPages && data.has_more === true) {
+    const pages = await collectTaskPages(cfg, data, opts.summary ? 'view=summary&' : '', false);
+    return { ...pages, capabilities };
+  }
   return { rows: rows.map(requirementFromHub).filter((row): row is Requirement => !!row), capabilities, truncated: listTruncated(data, rows.length) };
 }
 
@@ -279,14 +283,32 @@ export async function searchRequirementsOnHub(cfg: HubConfig, q: string, opts: {
   return { rows, next: data.has_more === true && typeof data.next_cursor === 'string' && data.next_cursor ? data.next_cursor : null };
 }
 
-/**
- * 归档的卡(Hub capability `archived`):GET ?archived=true 只回归档的那些。平常的列表不带它们,
- * 搜索里勾了「包含已归档」才读一次,每行标上 archived。
- */
-export async function listArchivedRequirements(cfg: HubConfig): Promise<Requirement[]> {
-  const data = await call(cfg, scoped(cfg, '/api/requirements?archived=true')) as { requirements?: unknown };
-  const rows = Array.isArray(data.requirements) ? data.requirements : [];
-  return rows.map(requirementFromHub).filter((row): row is Requirement => !!row).map(row => ({ ...row, archived: true }));
+type TaskPage = { requirements?: unknown; has_more?: unknown; next_cursor?: unknown };
+
+/** Limit cursor walks and never convert a failed page into a successful empty archive. */
+async function collectTaskPages(cfg: HubConfig, first: TaskPage, query: string, archived: boolean) {
+  const rows = new Map<string, Requirement>();
+  const seen = new Set<string>();
+  let page = first;
+  for (;;) {
+    if (!Array.isArray(page.requirements)) throw new RequirementsHubError('Invalid task page', 0);
+    for (const raw of page.requirements) {
+      const row = requirementFromHub(raw);
+      if (row) rows.set(row.id, archived ? { ...row, archived: true } : row);
+    }
+    if (!listTruncated(page, page.requirements.length)) return { rows: [...rows.values()], truncated: false };
+    const next = page.next_cursor;
+    if (typeof next !== 'string' || !next || seen.has(next) || seen.size >= DASH_MAX_PAGES - 1) {
+      return { rows: [...rows.values()], truncated: true };
+    }
+    seen.add(next);
+    page = await call(cfg, scoped(cfg, '/api/requirements?' + query + 'cursor=' + encodeURIComponent(next))) as TaskPage;
+  }
+}
+
+export async function listArchivedRequirements(cfg: HubConfig) {
+  const data = await call(cfg, scoped(cfg, '/api/requirements?archived=true')) as TaskPage;
+  return collectTaskPages(cfg, data, 'archived=true&', true);
 }
 
 /**

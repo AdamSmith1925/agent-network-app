@@ -178,13 +178,13 @@ ck('focusKindOf', focusKindOf({ tagName: 'input' }) === 'input' && focusKindOf({
 
 console.log('\n接线(静态)');
 const board = src('./RequirementBoard.tsx');
-ck('看板 / 列表 / 甘特图都从搜索后的集合取', /const searched = useMemo\(\(\) => searchedTasks\(items, archived, search/.test(board) && /const visible = useMemo\(\(\) => applyFilter\(searched, filter\)/.test(board) && /const columns = useMemo\(\(\) => boardColumns\(searched, filter\)/.test(board));
+ck('看板 / 列表 / 甘特图都从搜索后的集合取', board.includes('searchedTasks(items, archived, search') && board.includes('const searched = snapshot?.rows ?? matches') && /const visible = useMemo\(\(\) => applyFilter\(searched, filter\)/.test(board) && /const columns = useMemo\(\(\) => boardColumns\(searched, filter\)/.test(board));
 ck('甘特图 / 日历拿的都是 visible(搜索 + 筛选后的集合)', /<TaskGantt items=\{visible\}/.test(board) && /<TaskCalendar items=\{visible\} terms=\{terms\}/.test(board));
 ck('日历标题高亮(四处)', (src('./TaskCalendar.tsx').match(/highlight\([a-z.]*name, terms\)/g) ?? []).length === 4);
 ck('没有结果时出「没找到」', board.includes('<SearchEmpty q={search.q}'));
 ck('去抖用常量', board.includes('SEARCH_DEBOUNCE_MS'));
 ck('⌘K 走设置里「搜索」的绑定,window 捕获阶段抢在全局快捷键前面', board.includes("=== 'nav.search'") && board.includes("win.addEventListener('keydown', onKey, true)"));
-ck('旧 Hub(没有 search):归档只在勾选 + 有搜索词时整表读一次', /const wantArchived = archivedCapable && search\.archived && !!searchTerms\(search\.q\)\.length && !serverSearchCap/.test(board) && board.includes('listArchivedRequirements(cfg)'));
+ck('列表无词也读归档，其他视图旧 Hub 勾选并搜索才读', board.includes('!askServer && (listArchive || (archivedCapable && search.archived && !!searchTerms(search.q).length))') && board.includes('listArchivedRequirements(cfg)'));
 ck('列表标题高亮', /highlight\((item\.name|titleText\(item\)), terms\)/.test(src('./TaskListTable.tsx')));
 ck('甘特图标题高亮(四处)', (src('./TaskGantt.tsx').match(/highlight\([a-z.]*name, terms\)/g) ?? []).length === 4);
 ck('共享状态里有 search,换网络清空', /search: EMPTY_SEARCH/.test(src('./task-board-store.ts')));

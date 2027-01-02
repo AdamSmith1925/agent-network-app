@@ -858,3 +858,21 @@ registerTranslations({
   'execution.connectionHint': ['请由节点维护者检查登记或接收连接。', 'Ask the node maintainer to check registration or the receiving connection.'],
   'execution.stale': ['状态读取失败；下面显示上次结果。', 'Status refresh failed; showing the previous result.'],
 });
+
+registerTranslations({
+ 'taskList.active': ['未归档', 'Unarchived'],
+ 'taskList.all': ['全部任务', 'All tasks'],
+ 'taskList.archived': ['已归档', 'Archived'],
+ 'taskList.hidden': ['已隐藏 {n} 条归档', '{n} archived hidden'],
+ 'taskList.matches': ['当前显示 {n} 条', 'Showing {n}'],
+ 'taskList.loading': ['正在读取归档…', 'Loading archive…'],
+ 'taskList.failed': ['归档加载失败，点击重试', 'Archive unavailable · Retry'],
+ 'taskList.partial': ['仅统计已加载的任务', 'Counts cover loaded tasks only'],
+ 'taskList.people': ['全部负责人', 'All assignees'],
+ 'taskList.agentRatio': ['进行中 / 总数', 'In progress / Total'],
+ 'taskList.agents': ['{n} 个', '{n} agents'],
+ 'taskList.projects': ['{n} 个项目', '{n} projects'],
+ 'taskList.tasks': ['{n} 条', '{n} tasks'],
+ 'taskList.noProject': ['未归属项目', 'No project'],
+ 'taskList.untagged': ['无标签', 'Untagged'],
+});
