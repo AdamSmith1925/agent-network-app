@@ -15,7 +15,7 @@
 
 import { SHOW_BTW_ENTRY } from './chat-entry-flags';
 
-export type PlusItemKey = 'album' | 'file' | 'btw' | 'camera' | 'call' | 'videoCall';
+export type PlusItemKey = 'album' | 'albumPreview' | 'file' | 'btw' | 'camera' | 'call' | 'videoCall';
 
 export interface PlusItem {
   key: PlusItemKey;
@@ -29,6 +29,7 @@ export interface PlusItemEnv {
   os: string;
   desktop: boolean;
   attachEnabled: boolean;
+  albumPreview?: boolean;
   /** Show the 旁路提问 (BTW) cell. Defaults to SHOW_BTW_ENTRY (currently false). */
   btwEntry?: boolean;
   /** Only the agent chat has a voice call. Human DMs share this picker. */
@@ -47,6 +48,9 @@ export function plusPanelItems(env: PlusItemEnv): PlusItem[] {
   const items: PlusItem[] = [];
   if (env.attachEnabled) {
     items.push({ key: 'album', label: '相册', icon: 'image-outline', a11y: '从相册选择图片或视频' });
+    if (!env.desktop && env.albumPreview) {
+      items.push({ key: 'albumPreview', label: '选图预览', icon: 'images-outline', a11y: '选图后预览、逐张编辑再发送' });
+    }
     items.push({ key: 'file', label: '文件', icon: 'document-outline', a11y: '选择文件' });
   }
   if (env.btwEntry ?? SHOW_BTW_ENTRY) {

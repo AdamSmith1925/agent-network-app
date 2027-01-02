@@ -11,7 +11,7 @@
 //     `<Image>` + `<Svg>` (no black letterbox bars) via dynamic `react-native-view-shot`.
 //   - Every SVG/Canvas color passes through `sanitizeAnnotatorColor` (`ANNOTATOR_COLORS`
 //     strict allowlist) before rendering.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -28,6 +28,7 @@ import {
 } from 'react-native';
 import Svg, { Circle, Ellipse, G, Line, Path, Polygon, Rect } from 'react-native-svg';
 import * as FileSystem from 'expo-file-system/legacy';
+import AlbumPreview, { AlbumSelection, type AlbumControls, type SelectionControls } from './AlbumPreview';
 import { Text } from './ui-text';
 import { Ionicons } from './icons';
 import { useTranslation } from './i18n-react';
@@ -110,6 +111,8 @@ import {
 } from './image-temp-files';
 
 export interface ImageAnnotatorModalProps {
+  selection?: SelectionControls;
+  preview?: AlbumControls;
   image: PickedImage | null;
   onClose: () => void;
   onSave: (originalUri: string, annotated: PickedImage) => void;
@@ -848,6 +851,7 @@ export default function ImageAnnotatorModal({
   onSave,
   mode = 'draft',
   primaryActionLabel,
+  selection, preview,
   onSend,
 }: ImageAnnotatorModalProps) {
   const { t } = useTranslation();
@@ -871,7 +875,8 @@ export default function ImageAnnotatorModal({
   const tempSessionRef = useRef(createEditorTempSession());
 
   // Reset editor state, probe metadata BEFORE full decode, enforce OOM guard, and clean up session temp files on close.
-  useEffect(() => {
+  const previewing = !!preview;
+  useLayoutEffect(() => {
     const previousSession = tempSessionRef.current;
     void previousSession.discardAll();
     const session = createEditorTempSession();
@@ -994,7 +999,7 @@ export default function ImageAnnotatorModal({
       cancelled = true;
       void session.discardAll();
     };
-  }, [image, t]);
+  }, [image, t, previewing]);
 
   const effectiveImageSize = useMemo<Size2D | null>(
     () => (imageSize ? rotatedDimensions(imageSize, state.rotation) : null),
@@ -1014,7 +1019,7 @@ export default function ImageAnnotatorModal({
     onClose();
   }, [exporting, onClose]);
 
-  useEdgeSwipeBackBlock(!!image);
+  useEdgeSwipeBackBlock(!!image || !!selection);
   useEffect(() => {
     if (!image || Platform.OS !== 'web' || !isHarmonyShell()) return;
     return registerHarmonyBackHandler(() => {
@@ -1384,7 +1389,7 @@ export default function ImageAnnotatorModal({
     t,
   ]);
 
-  if (!image) return null;
+  if (!image && !selection) return null;
 
   const renderables = getRenderableAnnotations(state);
   const cropped = hasCrop(state);
@@ -1442,6 +1447,9 @@ export default function ImageAnnotatorModal({
       statusBarTranslucent
       onRequestClose={handleCancel}
     >
+      {selection ? <AlbumSelection selection={selection} back={handleCancel} /> :
+        preview ? <AlbumPreview key={preview.index} controls={preview} back={handleCancel}
+          uri={preparing ? null : workingUri} error={blockedError} notice={limitNotice} /> :
       <View style={s.root} testID="image-annotator-modal">
         {/* Top action bar */}
         <View style={[s.topBar, topPad]}>
@@ -1773,7 +1781,7 @@ export default function ImageAnnotatorModal({
             </View>
           </View>
         </View>
-      </View>
+      </View>}
     </Modal>
   );
 }
