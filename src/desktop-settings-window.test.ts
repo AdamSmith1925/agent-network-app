@@ -143,6 +143,8 @@ async function runAsyncChecks() {
     winMod.includes('ownerWindow: resolved.ownerWindow')
     && winMod.includes('profileId: resolved.profileId')
     && winMod.indexOf('await emit(SETTINGS_SESSION_EVENT,') < winMod.indexOf('await existing.setFocus();'));
+  ck('#129: 新建独立设置窗时传入当前主题 backgroundColor，避免建窗首帧闪底色',
+    winMod.includes('backgroundColor: windowBackgroundFor(themeMode())'));
 
   console.log(`\ndesktop-settings-window: ${p}/${t} passed`);
   if (p !== t) process.exit(1);

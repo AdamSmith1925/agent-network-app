@@ -1,5 +1,6 @@
 import { nativeTitleBarTheme, wireSettingsWindowTheme } from './native-title-bar-theme';
 import { onThemePreferenceChange, setSystemColorScheme, themeMode, themePreference, type ThemeMode } from './theme';
+import { windowBackgroundFor } from './window-background';
 import { CUSTOM_TITLE_BAR_WINDOW_LABEL, currentWindowLabel, isWindowsTauriShell, settingsWindowDecorations, tauriShellPlatform } from './window-shell';
 import { SETTINGS_CATEGORIES, requestSettingsDetail, rememberSettingsCategory, settingsDetailFromQuery, type SettingsCategoryKey, type SettingsDetailKey } from './settings-model';
 
@@ -281,6 +282,7 @@ export async function openSettingsWindow(
     minHeight: 520,
     focus: true,
     theme: settingsWindowTheme(),
+    backgroundColor: windowBackgroundFor(themeMode()),
     // 2026-11-25 admin Windows 截图「这个也挺难看的」：Windows 关掉原生白条标题栏，
     // 改由透明自绘 WinTitleBar 接管（融入整窗渐变），并显式开 shadow + resizable
     // 保留 Win11 圆角/阴影与无边框缩放；macOS 保持 decorations=true + overlay 红黄绿灯。

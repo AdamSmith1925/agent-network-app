@@ -24,45 +24,97 @@
       }
     </style>
     <!--
-      Paint the page in the app's own ground colour before the bundle runs.
-      Expo's default template has no background, so the desktop window showed a
-      white page between load and React's first frame. Values match src/theme.ts
-      (DARK.bg / LIGHT.bg); src/splash-assets.test.ts pins them together.
+      Paint the page in the app's own ground colour (and saved theme style / white point)
+      before the bundle runs. Expo's default template has no background, so the desktop
+      window showed a white page (or a stale warm-glow wash for non-warm styles) between
+      load and React's first frame. Values match src/theme.ts, src/theme-styles.ts,
+      src/chat-glow-gradient.ts and src/theme-white-point.ts; src/splash-assets.test.ts
+      pins them together.
     -->
     <style id="anet-boot-bg">
       html, body { background: #111113; }
-      body {
-        background-image:
-          radial-gradient(ellipse 60% 65% at 8% 10%, rgba(255, 190, 130, 0.09) 0%, rgba(255, 190, 130, 0.03) 40%, rgba(255, 190, 130, 0) 72%),
-          radial-gradient(ellipse 60% 65% at 94% 92%, rgba(255, 190, 130, 0.09) 0%, rgba(255, 190, 130, 0.03) 40%, rgba(255, 190, 130, 0) 72%);
-      }
       @media (prefers-color-scheme: light) {
         html, body { background: #f6f7f9; }
-        body {
-          background-image:
-            radial-gradient(ellipse 75% 80% at 8% 10%, rgba(248, 218, 184, 0.6) 0%, rgba(248, 218, 184, 0.25) 40%, rgba(248, 218, 184, 0) 72%),
-            radial-gradient(ellipse 75% 80% at 94% 92%, rgba(248, 218, 184, 0.6) 0%, rgba(248, 218, 184, 0.25) 40%, rgba(248, 218, 184, 0) 72%);
-        }
       }
       html[data-boot-theme="dark"], html[data-boot-theme="dark"] body { background: #111113; }
-      html[data-boot-theme="dark"] body {
-        background-image:
-          radial-gradient(ellipse 60% 65% at 8% 10%, rgba(255, 190, 130, 0.09) 0%, rgba(255, 190, 130, 0.03) 40%, rgba(255, 190, 130, 0) 72%),
-          radial-gradient(ellipse 60% 65% at 94% 92%, rgba(255, 190, 130, 0.09) 0%, rgba(255, 190, 130, 0.03) 40%, rgba(255, 190, 130, 0) 72%);
-      }
       html[data-boot-theme="light"], html[data-boot-theme="light"] body { background: #f6f7f9; }
-      html[data-boot-theme="light"] body {
-        background-image:
-          radial-gradient(ellipse 75% 80% at 8% 10%, rgba(248, 218, 184, 0.6) 0%, rgba(248, 218, 184, 0.25) 40%, rgba(248, 218, 184, 0) 72%),
-          radial-gradient(ellipse 75% 80% at 94% 92%, rgba(248, 218, 184, 0.6) 0%, rgba(248, 218, 184, 0.25) 40%, rgba(248, 218, 184, 0) 72%);
-      }
     </style>
     <script>
-      // The theme saved in settings (src/desktop-theme-storage.ts, key theme_mode_v1)
-      // overrides the system scheme; 'system' or nothing saved falls through to the media query.
+      // Synchronously paint the saved theme mode (theme_mode_v1), theme style (theme_style_v1)
+      // and white point (theme_white_point_v1) before <body> paints so new desktop windows
+      // (e.g. Settings) never flash a wrong style before React's WindowGlowRoot mounts.
       try {
         var m = localStorage.getItem('theme_mode_v1');
         if (m === 'light' || m === 'dark') document.documentElement.setAttribute('data-boot-theme', m);
+        var mode = (m === 'light' || m === 'dark')
+          ? m
+          : (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+        var rawStyle = localStorage.getItem('theme_style_v1');
+        var grounds = {
+          neutral: { dark: '#111113', light: '#f6f7f9' },
+          'warm-glow': { dark: '#141210', light: '#faf9f7' },
+          mist: { dark: '#0f1318', light: '#f3f6fa' },
+          sage: { dark: '#101412', light: '#f4f7f5' },
+          dusk: { dark: '#121116', light: '#f6f5f9' }
+        };
+        var glows = {
+          'warm-glow': {
+            light: ['248, 218, 184', 0.24, 0.08, '62% 66%'],
+            dark: ['255, 190, 130', 0.09, 0.03, '60% 65%']
+          },
+          mist: {
+            light: ['208, 224, 246', 0.36, 0.13, '70% 75%'],
+            dark: ['130, 175, 240', 0.07, 0.02, '58% 62%']
+          },
+          sage: {
+            light: ['204, 228, 214', 0.32, 0.11, '70% 75%'],
+            dark: ['120, 190, 155', 0.06, 0.02, '58% 62%']
+          },
+          dusk: {
+            light: ['222, 214, 244', 0.34, 0.12, '70% 75%'],
+            dark: ['168, 148, 232', 0.07, 0.02, '58% 62%']
+          }
+        };
+        var style = (rawStyle && Object.prototype.hasOwnProperty.call(grounds, rawStyle)) ? rawStyle : 'neutral';
+        document.documentElement.setAttribute('data-boot-style', style);
+        var bg = grounds[style][mode];
+        var rawWp = localStorage.getItem('theme_white_point_v1');
+        if (rawWp) {
+          var wp = null;
+          var trimmed = rawWp.trim();
+          if (trimmed.charAt(0) === '{') {
+            var parsed = JSON.parse(trimmed);
+            if (parsed && typeof parsed === 'object') wp = [parsed.r, parsed.g, parsed.b];
+          } else if (trimmed) {
+            var parts = trimmed.split(',');
+            if (parts.length === 3) wp = [Number(parts[0].trim()), Number(parts[1].trim()), Number(parts[2].trim())];
+          }
+          var validWp = wp && wp.length === 3
+            && Math.floor(wp[0]) === wp[0] && wp[0] >= 180 && wp[0] <= 255
+            && Math.floor(wp[1]) === wp[1] && wp[1] >= 180 && wp[1] <= 255
+            && Math.floor(wp[2]) === wp[2] && wp[2] >= 180 && wp[2] <= 255
+            && (wp[0] !== 255 || wp[1] !== 255 || wp[2] !== 255);
+          if (validWp) {
+            var n = parseInt(bg.slice(1), 16);
+            var ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+            var out = '#';
+            for (var i = 0; i < 3; i++) {
+              var v = mode === 'light' ? (ch[i] * wp[i]) / 255 : ch[i] + (wp[i] - 255) * 0.08;
+              var clamped = Math.max(0, Math.min(255, Math.round(v)));
+              out += (clamped < 16 ? '0' : '') + clamped.toString(16);
+            }
+            bg = out;
+          }
+        }
+        var spec = glows[style] ? glows[style][mode] : null;
+        var bgImg = spec
+          ? 'radial-gradient(ellipse ' + spec[3] + ' at 8% 10%, rgba(' + spec[0] + ', ' + spec[1] + ') 0%, rgba(' + spec[0] + ', ' + spec[2] + ') 40%, rgba(' + spec[0] + ', 0) 72%), '
+            + 'radial-gradient(ellipse ' + spec[3] + ' at 94% 92%, rgba(' + spec[0] + ', ' + spec[1] + ') 0%, rgba(' + spec[0] + ', ' + spec[2] + ') 40%, rgba(' + spec[0] + ', 0) 72%)'
+          : 'none';
+        var el = document.createElement('style');
+        el.id = 'anet-boot-style';
+        el.textContent = 'html, html body { background-color: ' + bg + ' !important; background-image: ' + bgImg + ' !important; }';
+        (document.head || document.documentElement).appendChild(el);
       } catch (e) {}
     </script>
   </head>
