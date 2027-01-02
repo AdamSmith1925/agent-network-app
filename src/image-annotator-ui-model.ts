@@ -11,15 +11,17 @@ import {
   DEFAULT_ANNOTATOR_COLOR,
   buildAnnotatedFilename,
   computeContainRect,
-  hasAnnotations,
-  hasCrop,
+  hasEdits,
   isCroppedRect,
+  normalizeRotationDeg,
   renderAnnotationsToCanvas,
   resolvePixelCropRect,
+  rotatedDimensions,
   type AnnotationItem,
   type AnnotatorColor,
   type AnnotatorState,
   type Canvas2DLike,
+  type ImageRotationDeg,
   type NormalizedRect,
   type Size2D,
   type ViewportRect,
@@ -91,11 +93,37 @@ export function replaceDraftAttachment(
 }
 
 /**
- * True when pressing "Done" should composite/crop and replace the draft image.
- * When neither annotations nor a crop adjustment were committed, closing leaves the original untouched.
+ * True when pressing "Done" should composite/rotate/crop and replace the draft image.
+ * When no annotations, crop, or rotation were committed, closing leaves the original untouched.
  */
 export function shouldExportAnnotatedImage(state: AnnotatorState): boolean {
-  return hasAnnotations(state) || hasCrop(state);
+  return hasEdits(state);
+}
+
+/** Mode of ImageAnnotatorModal (frozen contract between PR2 and PR3). */
+export type AnnotatorModalMode = 'draft' | 'presend';
+
+export type AnnotatorPrimaryAction =
+  | 'close_noop'
+  | 'send_original'
+  | 'export_and_save'
+  | 'export_and_send';
+
+/**
+ * Pure primary-button action resolver shared by draft editing (`mode='draft'`) and
+ * WeChat-style mobile pre-send editing (`mode='presend'`).
+ * - In `'presend'` mode with zero edits: sends the original untouched without re-encoding or temp files.
+ * - In `'draft'` mode with zero edits: closes as a no-op without modifying the draft slot.
+ */
+export function resolveAnnotatorPrimaryAction(
+  state: AnnotatorState,
+  mode: AnnotatorModalMode = 'draft',
+): AnnotatorPrimaryAction {
+  const dirty = shouldExportAnnotatedImage(state);
+  if (mode === 'presend') {
+    return dirty ? 'export_and_send' : 'send_original';
+  }
+  return dirty ? 'export_and_save' : 'close_noop';
 }
 
 /**
@@ -133,21 +161,23 @@ export function computeAnnotatorStageBox(viewport: Size2D, image: Size2D | null)
   return computeContainRect(viewport, image);
 }
 
-/** Build a replacement draft item from a Web/Desktop PNG Blob export. */
+/** Build a replacement draft item from a Web/Desktop PNG or JPEG Blob export. */
 export function buildWebAnnotatedDraft(
   original: PickedImage,
   blob: Blob,
   options?: {
     width?: number;
     height?: number;
+    mimeType?: 'image/png' | 'image/jpeg';
     makeUrl?: (b: Blob) => string;
   },
 ): PickedImage {
   const makeUrl = options?.makeUrl ?? ((b: Blob) => URL.createObjectURL(b));
+  const mime = options?.mimeType ?? (blob.type === 'image/jpeg' ? 'image/jpeg' : 'image/png');
   return {
     uri: makeUrl(blob),
-    fileName: buildAnnotatedFilename(original.fileName, 'image/png'),
-    mimeType: 'image/png',
+    fileName: buildAnnotatedFilename(original.fileName, mime),
+    mimeType: mime,
     fileSize: typeof blob.size === 'number' ? blob.size : undefined,
     width: options?.width ?? original.width,
     height: options?.height ?? original.height,
@@ -155,7 +185,7 @@ export function buildWebAnnotatedDraft(
   };
 }
 
-/** Build a replacement draft item from an iOS/Android `captureRef` PNG temp file. */
+/** Build a replacement draft item from an iOS/Android native edited temp file. */
 export function buildNativeAnnotatedDraft(
   original: PickedImage,
   capturedUri: string,
@@ -163,12 +193,14 @@ export function buildNativeAnnotatedDraft(
     width?: number;
     height?: number;
     fileSize?: number;
+    mimeType?: 'image/png' | 'image/jpeg';
   },
 ): PickedImage {
+  const mime = options?.mimeType ?? 'image/png';
   return {
     uri: capturedUri,
-    fileName: buildAnnotatedFilename(original.fileName, 'image/png'),
-    mimeType: 'image/png',
+    fileName: buildAnnotatedFilename(original.fileName, mime),
+    mimeType: mime,
     fileSize: options?.fileSize,
     width: options?.width ?? original.width,
     height: options?.height ?? original.height,
@@ -266,9 +298,15 @@ function defaultWebExportDeps(): WebExportDeps {
   };
 }
 
+export interface WebExportOptions {
+  rotation?: ImageRotationDeg;
+  mimeType?: 'image/png' | 'image/jpeg';
+  quality?: number;
+}
+
 /**
  * Composite committed annotations onto an offscreen `<canvas>` at the original image's
- * full natural resolution (and optionally slice out `crop`) as a lossless PNG `Blob`.
+ * full natural resolution (applying optional right-angle `rotation` and `crop`) as a PNG/JPEG `Blob`.
  */
 export async function exportAnnotatedImageWeb(
   imageUri: string,
@@ -276,18 +314,42 @@ export async function exportAnnotatedImageWeb(
   originalName: string,
   deps?: WebExportDeps,
   crop?: NormalizedRect | null,
+  options?: WebExportOptions,
 ): Promise<WebExportResult> {
   const runtime = deps ?? defaultWebExportDeps();
   const loaded = await runtime.loadImage(imageUri);
-  const width = Math.max(1, Math.round(loaded.naturalWidth));
-  const height = Math.max(1, Math.round(loaded.naturalHeight));
+  const srcWidth = Math.max(1, Math.round(loaded.naturalWidth));
+  const srcHeight = Math.max(1, Math.round(loaded.naturalHeight));
+  const rotation = normalizeRotationDeg(options?.rotation);
+  const rotSize = rotatedDimensions({ width: srcWidth, height: srcHeight }, rotation);
+  const width = rotSize.width;
+  const height = rotSize.height;
+  const mimeType = options?.mimeType ?? 'image/png';
+  const quality = options?.quality;
+
   const canvas = runtime.createCanvas(width, height);
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Could not initialize 2D canvas context');
 
-  ctx.drawImage(loaded.source, 0, 0, width, height);
+  if (rotation === 0) {
+    ctx.drawImage(loaded.source, 0, 0, srcWidth, srcHeight);
+  } else {
+    ctx.save();
+    if (rotation === 90) {
+      ctx.translate?.(width, 0);
+      ctx.rotate?.(Math.PI / 2);
+    } else if (rotation === 180) {
+      ctx.translate?.(width, height);
+      ctx.rotate?.(Math.PI);
+    } else if (rotation === 270) {
+      ctx.translate?.(0, height);
+      ctx.rotate?.(-Math.PI / 2);
+    }
+    ctx.drawImage(loaded.source, 0, 0, srcWidth, srcHeight);
+    ctx.restore();
+  }
   renderAnnotationsToCanvas(ctx, width, height, sanitizeAnnotations(annotations));
 
   let targetCanvas = canvas;
@@ -320,20 +382,20 @@ export async function exportAnnotatedImageWeb(
   if (typeof targetCanvas.toBlob === 'function') {
     blob = await new Promise<Blob | null>(resolve => {
       try {
-        targetCanvas.toBlob!(b => resolve(b), 'image/png');
+        targetCanvas.toBlob!(b => resolve(b), mimeType, quality);
       } catch {
         resolve(null);
       }
     });
   }
   if (!blob && typeof targetCanvas.toDataURL === 'function') {
-    blob = dataUrlToBlob(targetCanvas.toDataURL('image/png'));
+    blob = dataUrlToBlob(targetCanvas.toDataURL(mimeType, quality));
   }
-  if (!blob) throw new Error('Canvas export produced empty PNG');
+  if (!blob) throw new Error('Canvas export produced empty image');
 
   return {
     blob,
-    fileName: buildAnnotatedFilename(originalName, 'image/png'),
+    fileName: buildAnnotatedFilename(originalName, mimeType),
     width: outWidth,
     height: outHeight,
   };

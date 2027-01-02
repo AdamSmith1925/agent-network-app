@@ -11,6 +11,7 @@ import {
   commitStroke,
   createAnnotatorState,
   moveStroke,
+  rotate90,
   setColor,
   setTool,
   undo,
@@ -25,6 +26,7 @@ import {
   isAllowedAnnotatorColor,
   replaceDraftAttachment,
   resolveAnnotatorKeyAction,
+  resolveAnnotatorPrimaryAction,
   sanitizeAnnotationItem,
   sanitizeAnnotations,
   sanitizeAnnotatorColor,
@@ -249,6 +251,58 @@ console.log('\n6. Web <canvas> export & Native draft builders');
 
   const nativeDraft = buildNativeAnnotatedDraft(orig, 'file:///tmp/shot.png', { width: 1200, height: 800, fileSize: 43210 });
   ck('buildNativeAnnotatedDraft carries tmpfile URI, png mime, size, and no webFile', nativeDraft.uri === 'file:///tmp/shot.png' && nativeDraft.fileName === 'annotated-IMG_1.png' && nativeDraft.mimeType === 'image/png' && nativeDraft.fileSize === 43210 && nativeDraft.webFile === undefined);
+
+  const jpegNative = buildNativeAnnotatedDraft(orig, 'file:///tmp/shot.jpg', { width: 1200, height: 800, fileSize: 22000, mimeType: 'image/jpeg' });
+  ck('buildNativeAnnotatedDraft supports JPEG mime and .jpg filename', jpegNative.fileName === 'annotated-IMG_1.jpg' && jpegNative.mimeType === 'image/jpeg');
+
+  // Rotated Web export (#94 PR1): 1600x900 rotated 90° CW -> 900x1600 canvas with translate/rotate + JPEG export.
+  const rotOps: string[] = [];
+  const jpgBlob = new Blob(['jpg-bytes'], { type: 'image/jpeg' });
+  const rotatedExport = await exportAnnotatedImageWeb(
+    'blob:orig',
+    [],
+    'landscape.png',
+    {
+      loadImage: async () => ({ naturalWidth: 1600, naturalHeight: 900, source: 'fake-img' }),
+      createCanvas: (w, h) => ({
+        width: w,
+        height: h,
+        getContext: () => ({
+          ...fakeCtx,
+          translate: (x: number, y: number) => rotOps.push(`translate:${x},${y}`),
+          rotate: (a: number) => rotOps.push(`rotate:${Math.round((a * 180) / Math.PI)}`),
+        }),
+        toBlob: (cb, mime) => {
+          rotOps.push(`toBlob:${mime}`);
+          cb(jpgBlob);
+        },
+      }),
+    },
+    null,
+    { rotation: 90, mimeType: 'image/jpeg', quality: 0.92 },
+  );
+  ck(
+    'Rotated 90° Web export swaps canvas to 900x1600, applies translate/rotate, and outputs JPEG',
+    rotatedExport.width === 900
+      && rotatedExport.height === 1600
+      && rotatedExport.fileName === 'annotated-landscape.jpg'
+      && rotOps.includes('translate:900,0')
+      && rotOps.includes('rotate:90')
+      && rotOps.includes('toBlob:image/jpeg'),
+    { rotatedExport, rotOps },
+  );
+
+  // Rotation-only state marks image dirty; primary action resolver handles draft vs presend modes.
+  const fresh = createAnnotatorState();
+  const rotatedOnly = rotate90(fresh, 'cw');
+  ck('rotation-only state triggers shouldExportAnnotatedImage', shouldExportAnnotatedImage(rotatedOnly));
+  ck(
+    'resolveAnnotatorPrimaryAction handles draft vs presend modes cleanly',
+    resolveAnnotatorPrimaryAction(fresh, 'draft') === 'close_noop'
+      && resolveAnnotatorPrimaryAction(fresh, 'presend') === 'send_original'
+      && resolveAnnotatorPrimaryAction(rotatedOnly, 'draft') === 'export_and_save'
+      && resolveAnnotatorPrimaryAction(rotatedOnly, 'presend') === 'export_and_send',
+  );
 }
 
 // ── 7. Component & screen wiring invariants ────────────────────────────────
