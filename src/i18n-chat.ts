@@ -433,6 +433,7 @@ export const chatTranslations = {
   'chat.cancelPriority': ['取消优先发送', 'Turn off priority'],
   'chat.setPriority': ['设为优先发送', 'Send with priority'],
   'chat.priority': ['⚡ 优先', '⚡ Priority'],
+  'chat.sendWithDraft': ['连同草稿发送', 'Send with draft'],
   'chat.send': ['发送', 'Send'],
   'chat.moreSend': ['更多发送方式面板', 'More ways to send'],
   'chat.drop': ['松开即可添加到输入框', 'Drop to add to your message'],

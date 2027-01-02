@@ -88,9 +88,9 @@ check(!chat.includes("'发送附件'"), 'the second-level 「发送附件」 Ale
 check(!/Alert\.alert\([^)]*\[\s*\{\s*text:\s*'图片'/.test(chat), 'no 图片/文件 Alert chooser left');
 {
   const run = chat.slice(chat.indexOf('const runPlusItem'), chat.indexOf('const onPlusPress', chat.indexOf('const runPlusItem')));
-  check(/key === 'album'\) \{[\s\S]*?pickGalleryMedia\(slots\)[\s\S]*?\.then\(appendAttachments\)/.test(run), '相册 multi-selects (pickGalleryMedia with the remaining slots) straight into the draft');
+  check(/key === 'album'\) \{[\s\S]*?pickGalleryMedia\(slots\)\s*\.then\(presend\.picked\)/.test(run), '相册 keeps remaining slots and routes through the pre-send gate');
   check(run.includes("key === 'file') pickInto(pickDocument)"), '文件 calls pickDocument directly');
-  check(run.includes("key === 'camera') pickInto(pickCameraPhoto)"), '拍照 calls pickCameraPhoto directly');
+  check(run.includes("key === 'camera') pickCameraPhoto().then(presend.picked)"), '拍照 routes through the same pre-send gate');
   check(run.includes("key === 'call') showAgentCall()"), 'call never falls through to the side thread, even while busy');
   check(/key === 'videoCall'\) \{[^}]*setVideoRequested\(true\);\s*showAgentCall\(\)/.test(run), 'video opens the same call flow with a video request');
   check(chat.includes('onPress={showAgentCall}') && /const showAgentCall = \(\) => \{\s*if \(voiceBusy \|\| callOpen\) return;\s*if \(!desktop\) Keyboard\.dismiss\(\);\s*setCallOpen\(true\);/.test(chat),

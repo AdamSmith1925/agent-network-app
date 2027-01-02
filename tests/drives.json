@@ -721,6 +721,10 @@
       "kind": "stub",
       "secs": 8
     },
+    "test-photo-presend/drive.mjs": {
+      "kind": "stub",
+      "secs": 10
+    },
     "test-chat-tool-tooltips/drive.mjs": {
       "kind": "stub",
       "secs": 7

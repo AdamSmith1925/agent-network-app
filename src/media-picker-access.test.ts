@@ -32,7 +32,7 @@ mock.module('expo-image-picker', () => ({
 mock.module('expo-document-picker', () => ({}));
 mock.module('expo-file-system/legacy', () => ({}));
 mock.module('expo-image-manipulator', () => ({ ImageManipulator: null, SaveFormat: null }));
-const { pickImages, pickGalleryMedia, pickCameraPhoto } = await import('./attach');
+const { prepareForUpload, pickImages, pickGalleryMedia, pickCameraPhoto } = await import('./attach');
 
 for (const language of ['en', 'zh'] as const) {
   setLanguagePreference(language);
@@ -60,6 +60,10 @@ permission = { granted: true, accessPrivileges: 'limited' };
 assert.equal((await pickGalleryMedia(2))[0].uri, photo.uri);
 assert.equal((await pickCameraPhoto())?.width, photo.width);
 assert.equal(lastQuality, 1);
+const finalImage = { ...photo, fileName: 'photo.jpg', mimeType: 'image/jpeg', preserveImageBytes: true };
+const { willCompressBeforeUpload } = await import('./image-draft');
+assert.equal(willCompressBeforeUpload(finalImage, { original: false, platform: 'ios' }), false);
+assert.equal(await prepareForUpload(finalImage, false), finalImage);
 result = { canceled: true, assets: null };
 assert.equal(await pickCameraPhoto(), null);
 assert.deepEqual(await pickGalleryMedia(2), []);

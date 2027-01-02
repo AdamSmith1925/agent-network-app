@@ -154,10 +154,10 @@ export const PICKER_QUALITY = 1;
 
 /** 这张图会不会在上传前被缩小(决定要不要按原始体积拦 12MB)。 */
 export const willCompressBeforeUpload = (
-  img: Pick<PickedImage, 'fileName' | 'mimeType' | 'webFile'>,
+  img: Pick<PickedImage, 'fileName' | 'mimeType' | 'webFile' | 'preserveImageBytes'>,
   opts: { original: boolean; platform: string },
 ): boolean =>
-  !opts.original &&
+  !opts.original && !img.preserveImageBytes &&
   isDraftImage(img) &&
   !/gif|svg/i.test(img.mimeType ?? '') &&
   !/\.(gif|svg)$/i.test(img.fileName ?? '') &&

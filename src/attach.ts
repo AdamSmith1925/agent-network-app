@@ -50,6 +50,8 @@ export interface PickedImage {
   /** Browser/Tauri clipboard and picker payload. Keeping the original Blob
    * lets FormData upload the bytes instead of serializing a blob: URL. */
   webFile?: Blob;
+  /** Final photo bytes from the pre-send editor. */
+  preserveImageBytes?: boolean;
 }
 
 /** Any file (≤12MB server cap). Same shape as images — the upload and
@@ -234,6 +236,7 @@ const nativeResizeSerial = createSerialQueue();
  *  原生端走 expo-image-manipulator(native-resize.ts),web/桌面走 canvas 重采样。
  *  压缩失败或压完反而更大:退回原文件(之后的 12MB 检查照常把关)。 */
 export const prepareForUpload = async (img: PickedImage, original: boolean): Promise<PickedImage> => {
+  if (img.preserveImageBytes) return img;
   if (Platform.OS !== 'web') return nativeResizeSerial(() => resizeForUpload(img, original, nativeResizeDeps));
   if (original || !img.webFile || !isDraftImage(img)) return img;
   try {
