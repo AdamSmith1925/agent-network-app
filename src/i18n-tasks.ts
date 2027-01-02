@@ -440,6 +440,15 @@ registerTranslations({
   'gantt.lastWeek': ['上周', 'Last week'],
   'gantt.nextWeek': ['下周', 'Next week'],
   'gantt.weekRange': ['{a} – {b}', '{a} – {b}'],
+  'gantt.scopeAll': ['全部', 'All'],
+  'gantt.scopeDue': ['仅设期限', 'With due'],
+  'gantt.inferredCount': ['· 自动排期 {n}', '· {n} auto-placed'],
+  'gantt.inferredNote': ['虚线为未设期限（按创建/进行/完成时间展示），拖右端可设期限', 'Dashed bars have no due date (placed by created/active/completed time); drag right edge to set due'],
+  'gantt.inferredNotePhone': ['未设期限的任务按创建 / 进行 / 完成时间展示', 'Tasks without a due date are placed by created / active / completed time'],
+  'gantt.sourceCompleted': ['完成于', 'Completed'],
+  'gantt.sourceActive': ['进行中', 'In progress'],
+  'gantt.sourceCreated': ['创建于', 'Created'],
+  'gantt.showAllAction': ['切换显示全部任务（按创建/完成时间）', 'Show all tasks (by created / completed time)'],
 });
 
 // 日历视图(TaskCalendar.tsx / task-calendar-model.ts)。
@@ -456,6 +465,21 @@ registerTranslations({
   'cal.emptyDay': ['这天没有任务', 'No tasks on this day'],
   'cal.hasTasks': ['{n} 个任务', '{n} tasks'],
   'cal.itemA11y': ['{name},{when}', '{name}, {when}'],
+  'cal.scopeAll': ['全部', 'All'],
+  'cal.scopeDue': ['仅设期限', 'With due'],
+  'cal.inferredHint': ['未设期限按创建/完成日展示，拖动可设期限', 'No-due tasks shown by created/completed date; drag to set due'],
+  'cal.tagCreated': ['建', 'C'],
+  'cal.tagCompleted': ['完', 'D'],
+  'cal.tagStart': ['始', 'S'],
+  'cal.tagUpdated': ['更', 'U'],
+  'cal.whenCreated': ['创建于', 'Created'],
+  'cal.whenCompleted': ['完成于', 'Completed'],
+  'cal.whenStart': ['开始于', 'Starts'],
+  'cal.whenUpdated': ['更新于', 'Updated'],
+  'cal.emptyViewJump': ['当前视图暂无任务', 'No tasks in this period'],
+  'cal.jumpNearest': ['跳转到最近任务（{date}）', 'Jump to nearest ({date})'],
+  'cal.emptyDueOnly': ['当前暂无设了期限的任务', 'No tasks with a due date'],
+  'cal.showAllAction': ['查看全部任务', 'Show all tasks'],
 });
 
 // 「在新窗口打开」任务(TaskWindow / task-window.ts)。
