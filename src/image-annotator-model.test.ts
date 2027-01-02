@@ -6,6 +6,7 @@ import {
   ANNOTATOR_COLORS,
   ANNOTATOR_STROKE_SIZES,
   ANNOTATOR_TOOLS,
+  CROP_ASPECT_PRESETS,
   beginStroke,
   buildAnnotatedFilename,
   cancelStroke,
@@ -24,9 +25,12 @@ import {
   DEFAULT_ANNOTATOR_COLOR,
   DEFAULT_STROKE_SIZE,
   FULL_CROP_RECT,
+  fitCropRectToAspect,
   getRenderableAnnotations,
   hasAnnotations,
   hasCrop,
+  hasEdits,
+  hasRotation,
   hitTestCropHandle,
   isCroppedRect,
   isPointInContainRect,
@@ -36,6 +40,7 @@ import {
   moveStroke,
   normalizedToViewport,
   normalizeRect,
+  normalizeRotationDeg,
   pointsToSvgPath,
   redo,
   renderAnnotationsToCanvas,
@@ -44,7 +49,12 @@ import {
   resolveMosaicBrushPx,
   resolvePixelCropRect,
   resolveStrokeWidthPx,
+  rotate90,
+  rotatePoint90,
+  rotateRect90,
+  rotatedDimensions,
   setColor,
+  setCropAspect,
   setStrokeSize,
   setTool,
   simplifyPoints,
@@ -53,6 +63,7 @@ import {
   type Canvas2DLike,
   type ImageDataLike,
   type NormalizedPoint,
+  type PenAnnotation,
 } from './image-annotator-model';
 
 let ck = 0;
@@ -553,6 +564,93 @@ const near = (a: number, b: number, eps = 1e-6) => Math.abs(a - b) <= eps;
   };
   renderAnnotationsToCanvas(mockNativeEllipse.ctx, imgW, imgH, elState.items);
   check(nativeEllipseCalled, 'ellipse uses native ctx.ellipse when available');
+}
+
+// ── 9. Fixed crop aspect ratios & 90° rotation (#94 PR1) ──────────────────
+{
+  check(
+    CROP_ASPECT_PRESETS.join(',') === 'free,1:1,4:3,3:4,16:9,9:16',
+    'exposes free + 5 fixed crop aspect presets',
+  );
+  check(
+    normalizeRotationDeg(90) === 90 && normalizeRotationDeg(360) === 0 && normalizeRotationDeg(-90) === 270,
+    'normalizeRotationDeg wraps cleanly to 0/90/180/270',
+  );
+  const dim90 = rotatedDimensions({ width: 1600, height: 900 }, 90);
+  const dim180 = rotatedDimensions({ width: 1600, height: 900 }, 180);
+  check(dim90.width === 900 && dim90.height === 1600 && dim180.width === 1600 && dim180.height === 900, 'rotatedDimensions swaps width/height on 90/270');
+
+  // 1:1 crop on 1600x900 image must have pixel width == pixel height (900x900).
+  const square = fitCropRectToAspect(FULL_CROP_RECT, '1:1', { width: 1600, height: 900 });
+  const sqPx = resolvePixelCropRect(square, 1600, 900);
+  check(
+    Math.abs(sqPx.width - sqPx.height) <= 1 && sqPx.width === 900 && sqPx.height === 900,
+    'fitCropRectToAspect 1:1 on 1600x900 produces centered 900x900 square',
+  );
+
+  // Dragging SE corner under locked 4:3 on 1600x900 preserves exact 4:3 pixel ratio.
+  let st = createAnnotatorState({ tool: 'crop' });
+  st = setCropAspect(st, '4:3', { width: 1600, height: 900 });
+  check(st.cropAspect === '4:3' && canUndo(st), 'setCropAspect records undo snapshot when crop changes');
+  st = beginStroke(st, { x: st.crop.x + st.crop.w, y: st.crop.y + st.crop.h }, { imageSize: { width: 1600, height: 900 } });
+  st = moveStroke(st, { x: st.crop.x + 0.35, y: st.crop.y + 0.6 });
+  st = commitStroke(st);
+  const dragPx = resolvePixelCropRect(st.crop, 1600, 900);
+  check(
+    Math.abs(dragPx.width / dragPx.height - 4 / 3) < 0.02 && st.crop.x >= 0 && st.crop.y >= 0 && st.crop.x + st.crop.w <= 1 + 1e-6 && st.crop.y + st.crop.h <= 1 + 1e-6,
+    'locked 4:3 corner drag maintains 4:3 pixel aspect inside [0, 1]',
+  );
+
+  // Rotation transforms strokes & crop pixel-locked; 4x CW returns to exact origin.
+  let rState = createAnnotatorState({ tool: 'pen' });
+  rState = commitStroke(moveStroke(beginStroke(rState, { x: 0.2, y: 0.1 }), { x: 0.8, y: 0.3 }));
+  rState = setCropAspect(setTool(rState, 'crop'), '4:3', { width: 1600, height: 1200 });
+  const origItem = rState.items[0] as PenAnnotation;
+  const origCrop = rState.crop;
+
+  const r90 = rotate90(rState, 'cw');
+  check(
+    r90.rotation === 90 && hasRotation(r90) && hasEdits(r90) && r90.cropAspect === '3:4',
+    'rotate90 CW sets rotation=90 and swaps 4:3 aspect to 3:4',
+  );
+  const p90 = (r90.items[0] as PenAnnotation).points[0];
+  check(near(p90.x, 1 - origItem.points[0].y) && near(p90.y, origItem.points[0].x), 'rotate90 CW rotates stroke coordinates (x,y)->(1-y,x)');
+
+  // Undo restores exact pre-rotation state; Redo reapplies it.
+  const undone = undo(r90);
+  check(
+    undone.rotation === 0 && undone.cropAspect === '4:3' && near((undone.items[0] as PenAnnotation).points[0].x, origItem.points[0].x),
+    'undo restores pre-rotation angle, aspect, and stroke coordinates',
+  );
+  const redone = redo(undone);
+  check(redone.rotation === 90 && redone.cropAspect === '3:4', 'redo reapplies rotation');
+
+  // 4 consecutive CW rotations return to 0° with exact original coordinates & crop.
+  const r360 = rotate90(rotate90(rotate90(r90, 'cw'), 'cw'), 'cw');
+  const p360 = (r360.items[0] as PenAnnotation).points[0];
+  check(
+    r360.rotation === 0
+      && r360.cropAspect === '4:3'
+      && near(p360.x, origItem.points[0].x)
+      && near(p360.y, origItem.points[0].y)
+      && near(r360.crop.x, origCrop.x)
+      && near(r360.crop.w, origCrop.w),
+    '4x 90° CW rotations return exact identity for angle, strokes, crop, and aspect',
+  );
+
+  // rotatePoint90 / rotateRect90 CCW is exact inverse of CW.
+  const ptRound = rotatePoint90(rotatePoint90({ x: 0.25, y: 0.7 }, 'cw'), 'ccw');
+  const rectRound = rotateRect90(rotateRect90({ x: 0.1, y: 0.2, w: 0.4, h: 0.3 }, 'cw'), 'ccw');
+  check(
+    near(ptRound.x, 0.25) && near(ptRound.y, 0.7) && near(rectRound.x, 0.1) && near(rectRound.y, 0.2) && near(rectRound.w, 0.4) && near(rectRound.h, 0.3),
+    'CCW rotation is exact inverse of CW for points and rects',
+  );
+
+  // clearAll resets rotation, items, crop, and aspect, and is undoable.
+  const cleared = clearAll(r90);
+  check(!hasEdits(cleared) && cleared.rotation === 0 && cleared.cropAspect === 'free' && cleared.items.length === 0, 'clearAll resets rotation, aspect, crop, and strokes');
+  const afterUndoClear = undo(cleared);
+  check(afterUndoClear.rotation === 90 && afterUndoClear.items.length === 1, 'undo after clearAll restores rotation and strokes');
 }
 
 console.log(`image annotator model: ${ck}/${ck} checks passed`);

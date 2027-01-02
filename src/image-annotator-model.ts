@@ -20,6 +20,29 @@ export const ANNOTATOR_TOOLS: readonly AnnotatorTool[] = ['pen', 'arrow', 'rect'
 /** Default full-image crop rectangle in normalized [0, 1] space. */
 export const FULL_CROP_RECT: Readonly<NormalizedRect> = { x: 0, y: 0, w: 1, h: 1 };
 
+/** Supported crop aspect presets (WeChat-aligned free + standard fixed ratios). */
+export type CropAspectPreset = 'free' | '1:1' | '4:3' | '3:4' | '16:9' | '9:16';
+
+export const CROP_ASPECT_PRESETS: readonly CropAspectPreset[] = [
+  'free',
+  '1:1',
+  '4:3',
+  '3:4',
+  '16:9',
+  '9:16',
+] as const;
+
+export const CROP_ASPECT_RATIOS: Readonly<Record<Exclude<CropAspectPreset, 'free'>, number>> = {
+  '1:1': 1,
+  '4:3': 4 / 3,
+  '3:4': 3 / 4,
+  '16:9': 16 / 9,
+  '9:16': 9 / 16,
+};
+
+/** Right-angle rotation steps in degrees clockwise. */
+export type ImageRotationDeg = 0 | 90 | 180 | 270;
+
 /** Minimum normalized crop width/height (8% of image dimension) so crop never collapses. */
 export const MIN_CROP_SIZE = 0.08;
 
@@ -167,6 +190,8 @@ export interface ActiveCropDrag {
   handle: CropHandle;
   start: NormalizedPoint;
   origin: NormalizedRect;
+  aspect?: CropAspectPreset;
+  imageSize?: Size2D | null;
 }
 
 export interface PixelCropRect {
@@ -179,6 +204,8 @@ export interface PixelCropRect {
 export interface AnnotatorHistorySnapshot {
   readonly items: readonly AnnotationItem[];
   readonly crop: NormalizedRect;
+  readonly cropAspect: CropAspectPreset;
+  readonly rotation: ImageRotationDeg;
 }
 
 export interface AnnotatorState {
@@ -188,6 +215,8 @@ export interface AnnotatorState {
   items: readonly AnnotationItem[];
   active: AnnotationItem | null;
   crop: NormalizedRect;
+  cropAspect: CropAspectPreset;
+  rotation: ImageRotationDeg;
   activeCrop: ActiveCropDrag | null;
   undoStack: readonly AnnotatorHistorySnapshot[];
   redoStack: readonly AnnotatorHistorySnapshot[];
@@ -200,6 +229,8 @@ export interface CreateAnnotatorStateOptions {
   strokeSize?: AnnotatorStrokeSize;
   items?: readonly AnnotationItem[];
   crop?: NormalizedRect;
+  cropAspect?: CropAspectPreset;
+  rotation?: ImageRotationDeg;
 }
 
 export interface EllipseGeometry {
@@ -260,6 +291,8 @@ export interface Canvas2DLike {
   fill(): void;
   fillRect(x: number, y: number, w: number, h: number): void;
   strokeRect(x: number, y: number, w: number, h: number): void;
+  translate?: (x: number, y: number) => void;
+  rotate?: (angle: number) => void;
   getImageData?: (sx: number, sy: number, sw: number, sh: number) => ImageDataLike;
   strokeStyle: unknown;
   fillStyle: unknown;
@@ -612,17 +645,182 @@ export function hitTestCropHandle(
   return 'new';
 }
 
+// ── Right-angle rotation & fixed-aspect crop helpers (#94 PR1) ─────────────
+
+/** Normalize any degree step into `{ 0, 90, 180, 270 }`. */
+export function normalizeRotationDeg(deg: number | null | undefined): ImageRotationDeg {
+  if (typeof deg !== 'number' || !Number.isFinite(deg)) return 0;
+  const snapped = ((Math.round(deg / 90) * 90) % 360 + 360) % 360;
+  if (snapped === 90 || snapped === 180 || snapped === 270) return snapped;
+  return 0;
+}
+
+/** Return effective display/export dimensions after a right-angle rotation. */
+export function rotatedDimensions(size: Size2D, rotation: ImageRotationDeg): Size2D {
+  if (rotation === 90 || rotation === 270) {
+    return { width: size.height, height: size.width };
+  }
+  return { width: size.width, height: size.height };
+}
+
+/** Rotate a normalized `[0, 1]` point by 90° clockwise (`(x, y) -> (1 - y, x)`) or counter-clockwise. */
+export function rotatePoint90(point: NormalizedPoint, dir: 'cw' | 'ccw' = 'cw'): NormalizedPoint {
+  const p = clampPoint(point);
+  return dir === 'cw'
+    ? { x: clamp01(1 - p.y), y: clamp01(p.x) }
+    : { x: clamp01(p.y), y: clamp01(1 - p.x) };
+}
+
+/** Rotate a normalized `[0, 1]` rectangle by 90° clockwise or counter-clockwise. */
+export function rotateRect90(rect: NormalizedRect, dir: 'cw' | 'ccw' = 'cw'): NormalizedRect {
+  const c = clampCropRect(rect, 0.01);
+  if (dir === 'cw') {
+    return clampCropRect({
+      x: clamp01(1 - (c.y + c.h)),
+      y: clamp01(c.x),
+      w: c.h,
+      h: c.w,
+    }, 0.01);
+  }
+  return clampCropRect({
+    x: clamp01(c.y),
+    y: clamp01(1 - (c.x + c.w)),
+    w: c.h,
+    h: c.w,
+  }, 0.01);
+}
+
+function rotateAnnotation90(item: AnnotationItem, dir: 'cw' | 'ccw'): AnnotationItem {
+  switch (item.tool) {
+    case 'pen':
+      return { ...item, points: item.points.map(pt => rotatePoint90(pt, dir)) };
+    case 'mosaic':
+      return { ...item, points: item.points.map(pt => rotatePoint90(pt, dir)) };
+    case 'arrow':
+      return { ...item, start: rotatePoint90(item.start, dir), end: rotatePoint90(item.end, dir) };
+    case 'rect': {
+      const start = rotatePoint90(item.start, dir);
+      const end = rotatePoint90(item.end, dir);
+      return { ...item, start, end, rect: normalizeRect(start, end) };
+    }
+    case 'ellipse': {
+      const start = rotatePoint90(item.start, dir);
+      const end = rotatePoint90(item.end, dir);
+      return { ...item, start, end, rect: normalizeRect(start, end) };
+    }
+  }
+}
+
+function swapCropAspectOnRotate(aspect: CropAspectPreset): CropAspectPreset {
+  if (aspect === '4:3') return '3:4';
+  if (aspect === '3:4') return '4:3';
+  if (aspect === '16:9') return '9:16';
+  if (aspect === '9:16') return '16:9';
+  return aspect;
+}
+
+/** Normalized width/height ratio (`normW / normH`) needed to achieve `aspect` on `imageSize`. */
+export function resolveNormalizedCropAspect(
+  aspect: CropAspectPreset | undefined,
+  imageSize?: Size2D | null,
+): number | null {
+  if (!aspect || aspect === 'free') return null;
+  const targetRatio = CROP_ASPECT_RATIOS[aspect];
+  if (!targetRatio) return null;
+  const iw = imageSize && Number.isFinite(imageSize.width) && imageSize.width > 0 ? imageSize.width : 1;
+  const ih = imageSize && Number.isFinite(imageSize.height) && imageSize.height > 0 ? imageSize.height : 1;
+  return targetRatio / (iw / ih);
+}
+
+/**
+ * Compute a centered normalized crop rectangle inside `[0, 1] x [0, 1]` satisfying `aspect`
+ * on an image of `imageSize`, anchored around `currentCrop`'s center.
+ */
+export function fitCropRectToAspect(
+  currentCrop: NormalizedRect,
+  aspect: CropAspectPreset,
+  imageSize?: Size2D | null,
+  minSize: number = MIN_CROP_SIZE,
+): NormalizedRect {
+  const minDim = Number.isFinite(minSize) ? Math.max(0.01, Math.min(1, minSize)) : MIN_CROP_SIZE;
+  const base = clampCropRect(currentCrop, minDim);
+  const normRatio = resolveNormalizedCropAspect(aspect, imageSize);
+  if (normRatio === null) return base;
+
+  const cx = base.x + base.w / 2;
+  const cy = base.y + base.h / 2;
+
+  // Pick largest rectangle fitting inside base bounds first; if smaller than minDim, expand cleanly inside [0, 1].
+  let w = base.w;
+  let h = w / normRatio;
+  if (h > base.h) {
+    h = base.h;
+    w = h * normRatio;
+  }
+
+  // Enforce minDim while preserving exact aspect ratio and staying within [0, 1].
+  if (w < minDim) {
+    w = minDim;
+    h = w / normRatio;
+  }
+  if (h < minDim) {
+    h = minDim;
+    w = h * normRatio;
+  }
+  if (w > 1) {
+    w = 1;
+    h = Math.min(1, w / normRatio);
+  }
+  if (h > 1) {
+    h = 1;
+    w = Math.min(1, h * normRatio);
+  }
+
+  const x = Math.max(0, Math.min(1 - w, cx - w / 2));
+  const y = Math.max(0, Math.min(1 - h, cy - h / 2));
+  return { x, y, w, h };
+}
+
+function fitLockedBoxFromAnchor(
+  anchorX: number,
+  anchorY: number,
+  dirX: -1 | 1,
+  dirY: -1 | 1,
+  desiredW: number,
+  desiredH: number,
+  normRatio: number,
+  minDim: number,
+): NormalizedRect {
+  const maxW = dirX > 0 ? 1 - anchorX : anchorX;
+  const maxH = dirY > 0 ? 1 - anchorY : anchorY;
+  const maxByBound = Math.min(maxW, maxH * normRatio);
+  const minW = Math.min(maxByBound, Math.max(minDim, minDim * normRatio));
+  const rawW = Math.max(desiredW, desiredH * normRatio);
+  const w = Math.max(minW, Math.min(maxByBound, rawW));
+  const h = w / normRatio;
+  const x = dirX > 0 ? anchorX : anchorX - w;
+  const y = dirY > 0 ? anchorY : anchorY - h;
+  return {
+    x: Math.max(0, Math.min(1 - w, x)),
+    y: Math.max(0, Math.min(1 - h, y)),
+    w,
+    h,
+  };
+}
+
 /** Apply an active crop handle drag to produce a clamped `[0, 1]` crop rectangle. */
 export function applyCropDrag(
   drag: ActiveCropDrag,
   current: NormalizedPoint,
   minSize: number = MIN_CROP_SIZE,
+  options?: { aspect?: CropAspectPreset; imageSize?: Size2D | null },
 ): NormalizedRect {
   const minDim = Number.isFinite(minSize) ? Math.max(0.01, Math.min(1, minSize)) : MIN_CROP_SIZE;
   const pt = clampPoint(current);
   const orig = clampCropRect(drag.origin, minDim);
   const dx = pt.x - drag.start.x;
   const dy = pt.y - drag.start.y;
+  const normRatio = resolveNormalizedCropAspect(options?.aspect ?? drag.aspect, options?.imageSize ?? drag.imageSize);
 
   if (drag.handle === 'move') {
     return {
@@ -631,6 +829,61 @@ export function applyCropDrag(
       w: orig.w,
       h: orig.h,
     };
+  }
+
+  if (normRatio !== null) {
+    const left = orig.x;
+    const right = orig.x + orig.w;
+    const top = orig.y;
+    const bottom = orig.y + orig.h;
+    const cx = orig.x + orig.w / 2;
+    const cy = orig.y + orig.h / 2;
+
+    if (drag.handle === 'new') {
+      if (Math.hypot(dx, dy) < MIN_SHAPE_DRAG) return orig;
+      const dirX: -1 | 1 = pt.x >= drag.start.x ? 1 : -1;
+      const dirY: -1 | 1 = pt.y >= drag.start.y ? 1 : -1;
+      return fitLockedBoxFromAnchor(drag.start.x, drag.start.y, dirX, dirY, Math.abs(dx), Math.abs(dy), normRatio, minDim);
+    }
+    if (drag.handle === 'se') {
+      return fitLockedBoxFromAnchor(left, top, 1, 1, Math.max(0, pt.x - left), Math.max(0, pt.y - top), normRatio, minDim);
+    }
+    if (drag.handle === 'sw') {
+      return fitLockedBoxFromAnchor(right, top, -1, 1, Math.max(0, right - pt.x), Math.max(0, pt.y - top), normRatio, minDim);
+    }
+    if (drag.handle === 'ne') {
+      return fitLockedBoxFromAnchor(left, bottom, 1, -1, Math.max(0, pt.x - left), Math.max(0, bottom - pt.y), normRatio, minDim);
+    }
+    if (drag.handle === 'nw') {
+      return fitLockedBoxFromAnchor(right, bottom, -1, -1, Math.max(0, right - pt.x), Math.max(0, bottom - pt.y), normRatio, minDim);
+    }
+    if (drag.handle === 'e' || drag.handle === 'w') {
+      const fixedX = drag.handle === 'e' ? left : right;
+      const dirX: -1 | 1 = drag.handle === 'e' ? 1 : -1;
+      const desiredW = drag.handle === 'e' ? Math.max(0, pt.x - left) : Math.max(0, right - pt.x);
+      const maxWByX = dirX > 0 ? 1 - fixedX : fixedX;
+      const maxWByY = 2 * Math.min(cy, 1 - cy) * normRatio;
+      const maxW = Math.min(maxWByX, Math.max(minDim, maxWByY), normRatio);
+      const minW = Math.min(maxW, Math.max(minDim, minDim * normRatio));
+      const w = Math.max(minW, Math.min(maxW, desiredW));
+      const h = w / normRatio;
+      const x = dirX > 0 ? fixedX : fixedX - w;
+      const y = Math.max(0, Math.min(1 - h, cy - h / 2));
+      return { x: Math.max(0, Math.min(1 - w, x)), y, w, h };
+    }
+    // 'n' or 's'
+    const fixedY = drag.handle === 's' ? top : bottom;
+    const dirY: -1 | 1 = drag.handle === 's' ? 1 : -1;
+    const desiredH = drag.handle === 's' ? Math.max(0, pt.y - top) : Math.max(0, bottom - pt.y);
+    const maxHByY = dirY > 0 ? 1 - fixedY : fixedY;
+    const maxHByX = (2 * Math.min(cx, 1 - cx)) / normRatio;
+    const maxH = Math.min(maxHByY, Math.max(minDim, maxHByX), 1 / normRatio);
+    const minH = Math.min(maxH, Math.max(minDim, minDim / normRatio));
+    const h = Math.max(minH, Math.min(maxH, desiredH));
+    const w = h * normRatio;
+    const x = Math.max(0, Math.min(1 - w, cx - w / 2));
+    const y = dirY > 0 ? fixedY : fixedY - h;
+    return { x, y: Math.max(0, Math.min(1 - h, y)), w, h };
   }
 
   if (drag.handle === 'new') {
@@ -790,9 +1043,20 @@ function pushUndoSnapshot(
   return next;
 }
 
+function snapshotOf(state: AnnotatorState, cropOverride?: NormalizedRect): AnnotatorHistorySnapshot {
+  return {
+    items: state.items,
+    crop: cropOverride ?? state.crop,
+    cropAspect: state.cropAspect,
+    rotation: state.rotation,
+  };
+}
+
 export function createAnnotatorState(options: CreateAnnotatorStateOptions = {}): AnnotatorState {
   const items = options.items ? [...options.items] : [];
   const crop = options.crop ? clampCropRect(options.crop) : { ...FULL_CROP_RECT };
+  const cropAspect: CropAspectPreset = options.cropAspect ?? 'free';
+  const rotation: ImageRotationDeg = normalizeRotationDeg(options.rotation);
   return {
     tool: options.tool ?? 'pen',
     color: options.color ?? DEFAULT_ANNOTATOR_COLOR,
@@ -800,10 +1064,63 @@ export function createAnnotatorState(options: CreateAnnotatorStateOptions = {}):
     items,
     active: null,
     crop,
+    cropAspect,
+    rotation,
     activeCrop: null,
     undoStack: [],
     redoStack: [],
     nextSeq: items.length + 1,
+  };
+}
+
+/** Switch crop aspect ratio preset; snaps current crop frame to the new ratio with full Undo support. */
+export function setCropAspect(
+  state: AnnotatorState,
+  aspect: CropAspectPreset,
+  imageSize?: Size2D | null,
+): AnnotatorState {
+  const baseCrop = state.activeCrop ? state.activeCrop.origin : state.crop;
+  const nextCrop = aspect === 'free'
+    ? baseCrop
+    : fitCropRectToAspect(baseCrop, aspect, imageSize);
+  if (state.cropAspect === aspect && sameCropRect(nextCrop, state.crop) && state.activeCrop === null) {
+    return state;
+  }
+  const changedCrop = !sameCropRect(nextCrop, baseCrop);
+  return {
+    ...state,
+    cropAspect: aspect,
+    crop: nextCrop,
+    activeCrop: null,
+    undoStack: changedCrop ? pushUndoSnapshot(state.undoStack, snapshotOf(state, baseCrop)) : state.undoStack,
+    redoStack: changedCrop ? [] : state.redoStack,
+  };
+}
+
+/**
+ * Rotate the canvas by 90° clockwise (default) or counter-clockwise.
+ * Transforms all committed annotations and the active crop rect so strokes stay pixel-locked
+ * to the image, and records a single Undo snapshot.
+ */
+export function rotate90(
+  state: AnnotatorState,
+  dir: 'cw' | 'ccw' = 'cw',
+): AnnotatorState {
+  const base = state.active || state.activeCrop ? commitStroke(state) : state;
+  const nextRotation = normalizeRotationDeg(base.rotation + (dir === 'cw' ? 90 : -90));
+  const nextItems = base.items.map(item => rotateAnnotation90(item, dir));
+  const nextCrop = isCroppedRect(base.crop) ? rotateRect90(base.crop, dir) : { ...FULL_CROP_RECT };
+  const nextAspect = swapCropAspectOnRotate(base.cropAspect);
+  return {
+    ...base,
+    items: nextItems,
+    active: null,
+    crop: nextCrop,
+    cropAspect: nextAspect,
+    rotation: nextRotation,
+    activeCrop: null,
+    undoStack: pushUndoSnapshot(base.undoStack, snapshotOf(base)),
+    redoStack: [],
   };
 }
 
@@ -838,7 +1155,7 @@ export function setStrokeSize(state: AnnotatorState, strokeSize: AnnotatorStroke
 export function beginStroke(
   state: AnnotatorState,
   point: NormalizedPoint,
-  options?: { cropHitRadius?: { rx?: number; ry?: number } },
+  options?: { cropHitRadius?: { rx?: number; ry?: number }; imageSize?: Size2D | null },
 ): AnnotatorState {
   const start = clampPoint(point);
 
@@ -851,6 +1168,8 @@ export function beginStroke(
         handle,
         start,
         origin: state.crop,
+        aspect: state.cropAspect,
+        imageSize: options?.imageSize ?? null,
       },
     };
   }
@@ -984,7 +1303,7 @@ export function commitStroke(state: AnnotatorState): AnnotatorState {
     return {
       ...state,
       activeCrop: null,
-      undoStack: pushUndoSnapshot(state.undoStack, { items: state.items, crop: origin }),
+      undoStack: pushUndoSnapshot(state.undoStack, snapshotOf(state, origin)),
       redoStack: [],
     };
   }
@@ -1026,7 +1345,7 @@ export function commitStroke(state: AnnotatorState): AnnotatorState {
     ...state,
     items: [...state.items, finalized],
     active: null,
-    undoStack: pushUndoSnapshot(state.undoStack, { items: state.items, crop: state.crop }),
+    undoStack: pushUndoSnapshot(state.undoStack, snapshotOf(state)),
     redoStack: [],
   };
 }
@@ -1047,15 +1366,17 @@ export function cancelStroke(state: AnnotatorState): AnnotatorState {
 }
 
 export function resetCrop(state: AnnotatorState): AnnotatorState {
-  if (!isCroppedRect(state.crop)) {
+  if (!isCroppedRect(state.crop) && state.cropAspect === 'free') {
     return state.activeCrop ? { ...state, crop: { ...FULL_CROP_RECT }, activeCrop: null } : state;
   }
+  const changed = isCroppedRect(state.crop);
   return {
     ...state,
     crop: { ...FULL_CROP_RECT },
+    cropAspect: 'free',
     activeCrop: null,
-    undoStack: pushUndoSnapshot(state.undoStack, { items: state.items, crop: state.crop }),
-    redoStack: [],
+    undoStack: changed ? pushUndoSnapshot(state.undoStack, snapshotOf(state)) : state.undoStack,
+    redoStack: changed ? [] : state.redoStack,
   };
 }
 
@@ -1071,10 +1392,12 @@ export function undo(state: AnnotatorState): AnnotatorState {
     ...state,
     items: previous.items,
     crop: previous.crop,
+    cropAspect: previous.cropAspect,
+    rotation: previous.rotation,
     active: null,
     activeCrop: null,
     undoStack: state.undoStack.slice(0, -1),
-    redoStack: [...state.redoStack, { items: state.items, crop: state.crop }],
+    redoStack: [...state.redoStack, snapshotOf(state)],
   };
 }
 
@@ -1085,21 +1408,25 @@ export function redo(state: AnnotatorState): AnnotatorState {
     ...state,
     items: next.items,
     crop: next.crop,
+    cropAspect: next.cropAspect,
+    rotation: next.rotation,
     active: null,
     activeCrop: null,
-    undoStack: pushUndoSnapshot(state.undoStack, { items: state.items, crop: state.crop }),
+    undoStack: pushUndoSnapshot(state.undoStack, snapshotOf(state)),
     redoStack: state.redoStack.slice(0, -1),
   };
 }
 
 export function clearAll(state: AnnotatorState): AnnotatorState {
   const cropped = isCroppedRect(state.crop);
-  if (state.items.length === 0 && !cropped) {
-    if (state.active || state.activeCrop) {
+  const rotated = state.rotation !== 0;
+  if (state.items.length === 0 && !cropped && !rotated) {
+    if (state.active || state.activeCrop || state.cropAspect !== 'free') {
       return {
         ...state,
         active: null,
         crop: { ...FULL_CROP_RECT },
+        cropAspect: 'free',
         activeCrop: null,
       };
     }
@@ -1110,8 +1437,10 @@ export function clearAll(state: AnnotatorState): AnnotatorState {
     items: [],
     active: null,
     crop: { ...FULL_CROP_RECT },
+    cropAspect: 'free',
+    rotation: 0,
     activeCrop: null,
-    undoStack: pushUndoSnapshot(state.undoStack, { items: state.items, crop: state.crop }),
+    undoStack: pushUndoSnapshot(state.undoStack, snapshotOf(state)),
     redoStack: [],
   };
 }
@@ -1132,6 +1461,16 @@ export function hasAnnotations(state: AnnotatorState): boolean {
 /** True when the crop rectangle trims any edge off the original image. */
 export function hasCrop(state: AnnotatorState): boolean {
   return isCroppedRect(state.crop);
+}
+
+/** True when the image has a non-zero right-angle rotation. */
+export function hasRotation(state: AnnotatorState): boolean {
+  return state.rotation !== 0;
+}
+
+/** True when any annotation, crop, or rotation edit has been applied. */
+export function hasEdits(state: AnnotatorState): boolean {
+  return hasAnnotations(state) || hasCrop(state) || hasRotation(state);
 }
 
 /** Ordered list of all annotations to draw (committed items plus in-progress active stroke). */
