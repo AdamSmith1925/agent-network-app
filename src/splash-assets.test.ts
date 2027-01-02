@@ -20,7 +20,11 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 import { PNG } from 'pngjs';
+import { chatCornerGlowGradient } from './chat-glow-gradient';
+import { resolvePalette, THEME_STYLE_IDS } from './theme';
+import { serializeWhitePoint, type WhitePointRgb } from './theme-white-point';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readText = (rel: string): string =>
@@ -167,8 +171,77 @@ check('web boot background: dark ground by default', html.includes(`background: 
 check('web boot background: light ground for a light system scheme',
   new RegExp(`prefers-color-scheme:\\s*light[\\s\\S]*?background:\\s*${lightBg}`, 'i').test(html));
 check('web boot background honours the saved theme (theme_mode_v1)', html.includes("'theme_mode_v1'"));
+check('web boot background honours the saved style (theme_style_v1) and white point (theme_white_point_v1)',
+  html.includes("'theme_style_v1'") && html.includes("'theme_white_point_v1'"));
+const staticBootStyle = html.match(/<style id="anet-boot-bg">([\s\S]*?)<\/style>/)?.[1] ?? '';
+check('static #anet-boot-bg does not hardcode a warm-glow gradient before reading theme_style_v1',
+  staticBootStyle.length > 0 && !staticBootStyle.includes('radial-gradient'));
 check('theme_mode_v1 is still the desktop theme key',
   readText('src/desktop-theme-storage.ts').includes("const THEME_KEY = 'theme_mode_v1';"));
+check('theme_style_v1 and theme_white_point_v1 match src/desktop-theme-storage.ts',
+  readText('src/desktop-theme-storage.ts').includes("const THEME_STYLE_KEY = 'theme_style_v1';")
+  && readText('src/desktop-theme-storage.ts').includes("const THEME_WHITE_POINT_KEY = 'theme_white_point_v1';"));
+
+// Execute the actual inline boot script from public/index.html across all 5 styles × 2 modes + system + white point
+// so Settings and other desktop windows paint the exact selected theme on frame 0 with zero warm-glow flash.
+{
+  const bootScript = html.match(/<script>([\s\S]*?)<\/script>/)?.[1] ?? '';
+  check('public/index.html contains inline boot script', bootScript.length > 0);
+  const runBoot = (store: Record<string, string | null>, systemLight: boolean) => {
+    const attrs: Record<string, string> = {};
+    const appended: Array<{ id: string; textContent: string }> = [];
+    const sandbox = {
+      localStorage: { getItem: (k: string) => (k in store ? store[k] : null) },
+      window: { matchMedia: (q: string) => ({ matches: q.includes('light') ? systemLight : !systemLight }) },
+      document: {
+        documentElement: { setAttribute: (k: string, v: string) => { attrs[k] = v; }, appendChild: (el: any) => appended.push(el) },
+        head: { appendChild: (el: any) => appended.push(el) },
+        createElement: () => ({ id: '', textContent: '' }),
+      },
+    };
+    vm.runInNewContext(bootScript, sandbox);
+    const css = appended[0]?.textContent ?? '';
+    const bgMatch = css.match(/background-color:\s*([^;!]+)\s*!important/);
+    const imgMatch = css.match(/background-image:\s*([^;!]+)\s*!important/);
+    return {
+      attrs,
+      bg: bgMatch?.[1]?.trim() ?? null,
+      bgImg: imgMatch?.[1]?.trim() ?? null,
+    };
+  };
+
+  for (const style of THEME_STYLE_IDS) {
+    for (const mode of ['light', 'dark'] as const) {
+      const res = runBoot({ theme_mode_v1: mode, theme_style_v1: style }, mode === 'light');
+      const expectedBg = resolvePalette(mode, style).bg;
+      const expectedImg = chatCornerGlowGradient(mode, style) ?? 'none';
+      check(`boot script matches resolvePalette & chatCornerGlowGradient for ${style}/${mode}`,
+        res.attrs['data-boot-theme'] === mode
+        && res.attrs['data-boot-style'] === style
+        && res.bg === expectedBg
+        && res.bgImg === expectedImg);
+    }
+  }
+
+  // System mode + custom white point + neutral default (no warm-glow bleed when theme_style_v1 unset)
+  const defaultSystemLight = runBoot({ theme_mode_v1: 'system', theme_style_v1: null }, true);
+  check('unset theme_style_v1 under system-light defaults to neutral with background-image: none (no warm-glow flash)',
+    defaultSystemLight.attrs['data-boot-style'] === 'neutral'
+    && defaultSystemLight.bg === resolvePalette('light', 'neutral').bg
+    && defaultSystemLight.bgImg === 'none');
+
+  const wp: WhitePointRgb = { r: 242, g: 235, b: 220 };
+  for (const mode of ['light', 'dark'] as const) {
+    const wpRes = runBoot({
+      theme_mode_v1: mode,
+      theme_style_v1: 'mist',
+      theme_white_point_v1: serializeWhitePoint(wp),
+    }, mode === 'light');
+    check(`boot script matches white-point tinted ground for mist/${mode}`,
+      wpRes.bg === resolvePalette(mode, 'mist', wp).bg
+      && wpRes.bgImg === chatCornerGlowGradient(mode, 'mist'));
+  }
+}
 const tauri = JSON.parse(readText('src-tauri/tauri.conf.json')) as { app: { windows: Array<{ backgroundColor?: string }> } };
 check('Tauri windows open on the dark ground, not white',
   tauri.app.windows.every((w) => w.backgroundColor?.toLowerCase() === darkBg));
