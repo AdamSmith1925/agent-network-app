@@ -210,16 +210,23 @@ export function MemberDialog({ cfg, me, networkId, member, agentGroups, onClose,
       </View>
     </>
   );
+  const single = (
+    <>
+      {left}
+      {ed.agentsEditable ? <AccessColumn ed={ed} /> : !ed.accessEditable ? <AdminNote role={ed.role} /> : null}
+      {ed.role === 'admin' ? <MemberAdminScope cfg={cfg} networkId={networkId} userId={member.user_id} me={me} onSaved={org?.onScopeSaved} /> : null}
+    </>
+  );
   return (
     <DialogFrame
       title={`${tr('users.member')} · ${ed.name}`}
       subtitle={member.username !== ed.name ? member.username : undefined}
       closeLabel={tr('users.close')}
       onClose={onClose}
-      scroll={!!org && !ed.agentsEditable}
+      scroll={false}
       sectioned
       maxWidth={twoCol ? DIALOG_WIDE : DIALOG_NARROW}
-      height={ed.accessEditable ? DIALOG_HEIGHT : undefined}
+      height={ed.accessEditable || org ? DIALOG_HEIGHT : undefined}
       testID="grants-dialog"
       footer={<DialogFooter ed={ed} onClose={onClose} />}
     >
@@ -230,12 +237,10 @@ export function MemberDialog({ cfg, me, networkId, member, agentGroups, onClose,
             <AccessColumn ed={ed} />
           </View>
         </View>
+      ) : org && !ed.agentsEditable ? (
+        <ScrollView style={styles.single} contentContainerStyle={styles.colContent} testID="member-col-single">{single}</ScrollView>
       ) : (
-        <View style={[styles.single, styles.colContent]} testID="member-col-single">
-          {left}
-          {ed.agentsEditable ? <AccessColumn ed={ed} /> : !ed.accessEditable ? <AdminNote role={ed.role} /> : null}
-          {ed.role === 'admin' ? <MemberAdminScope cfg={cfg} networkId={networkId} userId={member.user_id} me={me} onSaved={org?.onScopeSaved} /> : null}
-        </View>
+        <View style={[styles.single, styles.colContent]} testID="member-col-single">{single}</View>
       )}
     </DialogFrame>
   );
