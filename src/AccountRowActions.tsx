@@ -19,6 +19,9 @@ import { HttpAddressHint } from './HttpAddressHint';
 import { elevated } from './elevation';
 import { useModalSafePadding } from './safe-area-runtime';
 import { appFetch } from './app-fetch';
+import { ACCOUNT_NICKNAME_MAX_LEN, accountNicknameFor, hubNicknameFor, saveAccountLabels } from './account-nicknames';
+import { accountLabelForSettings, settingsHubCaption } from './account-groups';
+import { fullTextTitleRef } from './full-text-title';
 import { maskedHubHost } from './mask-hub-address';
 import { loadSavedProfileConfig, markHubProfileRequiresReauth, updateHubProfile, type HubProfile } from './storage';
 import { forgetAuthMe } from './user-admin-api';
@@ -52,13 +55,14 @@ export function AccountToast({ text }: { text: string | null }) {
 }
 
 const ACTION_LABEL: Record<AccountRowAction, string> = {
+  nickname: 'accounts.nicknameAction',
   copy: 'accounts.copy',
   edit: 'accounts.edit',
   openWindow: 'accounts.openWindow',
   remove: 'accounts.remove',
 };
 
-const MENU_ICON: Record<AccountMenuItem, string> = { switch: 'swap-horizontal', openWindow: 'browsers-outline', copy: 'copy-outline', edit: 'create-outline', remove: 'trash-outline' };
+const MENU_ICON: Record<AccountMenuItem, string> = { nickname: 'pricetag-outline', switch: 'swap-horizontal', openWindow: 'browsers-outline', copy: 'copy-outline', edit: 'create-outline', remove: 'trash-outline' };
 const MENU_W = 220, MENU_ROW_H = 34;
 
 /**
@@ -86,7 +90,7 @@ export function AccountMoreMenu({ anchor, profile, items, onSelect, onClose }: {
   return (
     <Modal visible transparent animationType="none" onRequestClose={onClose}>
       <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel={tr('accounts.close')} testID="account-menu-scrim" />
-      <View style={[styles.menu, { left, top, width: MENU_W }]} testID="account-menu" accessibilityRole="menu" accessibilityLabel={accountName(profile)}>
+      <View style={[styles.menu, { left, top, width: MENU_W }]} testID="account-menu" accessibilityRole="menu" accessibilityLabel={accountLabelForSettings(profile) || accountName(profile)}>
         {items.map(item => (
           <View key={item}>
             {item === 'remove' && items.length > 1 ? <View style={styles.menuDivider} /> : null}
@@ -105,7 +109,7 @@ export function AccountMoreMenu({ anchor, profile, items, onSelect, onClose }: {
     </Modal>
   );
 }
-const MENU_LABEL: Record<AccountRowAction, string> = { copy: 'accounts.copyAddress', edit: 'accounts.editEllipsis', openWindow: 'accounts.openWindow', remove: 'accounts.removeEllipsis' };
+const MENU_LABEL: Record<AccountRowAction, string> = { nickname: 'accounts.nicknameAction', copy: 'accounts.copyAddress', edit: 'accounts.editEllipsis', openWindow: 'accounts.openWindow', remove: 'accounts.removeEllipsis' };
 
 /**
  * 手机:一行账号的底部 action sheet。上面一行灰字是这个账号(名字 + 地址),下面是动作,移除标红,
@@ -128,8 +132,8 @@ export function AccountActionSheet({ visible, profile, actions, current, onSelec
       <Pressable style={styles.sheetBackdrop} onPress={onClose} accessibilityLabel={tr('accounts.cancel')} testID="account-sheet-backdrop">
         <Pressable style={[styles.sheet, { paddingBottom: Math.max(safe.paddingBottom ?? 0, spacing.sm) }]} onPress={() => {}} testID="account-sheet">
           <View style={styles.sheetHead}>
-            <Text style={styles.sheetTitle} numberOfLines={1}>{accountName(profile)}{current ? tr('settings.copy.13') : ''}</Text>
-            <Text style={styles.sheetSub} numberOfLines={1}>{accountCopyText(profile)}</Text>
+            <Text style={styles.sheetTitle} numberOfLines={1}>{accountLabelForSettings(profile) || accountName(profile)}{current ? tr('settings.copy.13') : ''}</Text>
+            <Text style={styles.sheetSub} numberOfLines={1}>{[profile.username, settingsHubCaption(profile)].filter(Boolean).join(' · ')}</Text>
           </View>
           {actions.map(action => (
             <Pressable
@@ -149,6 +153,83 @@ export function AccountActionSheet({ visible, profile, actions, current, onSelec
         </Pressable>
       </Pressable>
     </Modal>
+  );
+}
+
+export function HubLabel({ profile, phone }: { profile: HubProfile; phone?: boolean }) {
+  const label = hubNicknameFor(profile.serverUrl);
+  const host = maskedHubHost(profile.serverUrl);
+  return (
+    <View style={{ flex: 1, minWidth: 0 }}>
+      {label ? <Text dense numberOfLines={1} ref={fullTextTitleRef(label)} style={{ fontWeight: '600', color: colors.text, fontSize: 14 }}>{label}</Text> : null}
+      <Text dense numberOfLines={1} ellipsizeMode="middle" ref={fullTextTitleRef(host)}
+        style={{ color: label ? colors.textMuted : colors.textSecondary, fontSize: label ? 12 : 13 }}>
+        {phone && !label ? tr('accounts.hubGroup', { host }) : host}
+      </Text>
+    </View>
+  );
+}
+
+export function HubLabelButton({ profile, onPress }: { profile: HubProfile; onPress: () => void }) {
+  return (
+    <Pressable testID={`hub-label-edit-${profile.profileId}`} onPress={onPress} accessibilityRole="button"
+      accessibilityLabel={tr('accounts.hubLabelEdit', { host: settingsHubCaption(profile) })}
+      style={({ pressed }) => [{ minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' }, pressed && styles.pressed]}>
+      <Text style={styles.btnAccentText}>{tr('accounts.nicknameAction')}</Text>
+    </Pressable>
+  );
+}
+
+export function PhoneHubLabel({ profile, onPress }: { profile: HubProfile; onPress: () => void }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.lg, gap: spacing.sm, minHeight: 48 }}>
+      <HubLabel profile={profile} phone />
+      <HubLabelButton profile={profile} onPress={onPress} />
+    </View>
+  );
+}
+
+export function AccountLabelDialog({ profile, hubOnly, onClose }: { profile: HubProfile; hubOnly: boolean; onClose: () => void }) {
+  useTranslation();
+  const [before] = useState(() => ({ account: accountNicknameFor(profile.profileId), hub: hubNicknameFor(profile.serverUrl) }));
+  const [account, setAccount] = useState(before.account);
+  const [hub, setHub] = useState(before.hub);
+  const save = () => {
+    saveAccountLabels(profile, {
+      account: hubOnly || account === before.account ? undefined : account,
+      hub: hub === before.hub ? undefined : hub,
+    });
+    onClose();
+  };
+  const field = (key: 'account' | 'hub', value: string, change: (text: string) => void) => {
+    const label = tr(key === 'hub' ? 'accounts.hubLabel' : 'accounts.nicknameInputLabel');
+    return (
+      <View style={styles.field}>
+        <Text style={styles.fieldLabel}>{label}</Text>
+        <TextInput testID={`settings-label-${key}`} accessibilityLabel={label} value={value} onChangeText={change}
+          placeholder={tr('accounts.nicknamePlaceholder')} placeholderTextColor={colors.textMuted} autoCorrect={false}
+          maxLength={ACCOUNT_NICKNAME_MAX_LEN} autoFocus={key === 'account' || hubOnly} style={styles.input}
+          returnKeyType="done" onSubmitEditing={save} />
+      </View>
+    );
+  };
+  return (
+    <DialogFrame title={tr(hubOnly ? 'accounts.hubLabel' : 'accounts.labelTitle')} testID="settings-label-dialog"
+      subtitle={[!hubOnly && profile.username, maskedHubHost(profile.serverUrl)].filter(Boolean).join(' · ')} subtitleLayout="stacked"
+      closeLabel={tr('accounts.cancel')} onClose={onClose} footer={
+        <View style={styles.actions}>
+          <Pressable accessibilityRole="button" onPress={onClose} style={[styles.btn, styles.btnPlain]}>
+            <Text style={styles.btnPlainText}>{tr('accounts.cancel')}</Text>
+          </Pressable>
+          <Pressable testID="settings-label-save" accessibilityRole="button" onPress={save} style={[styles.btn, styles.btnPrimary]}>
+            <Text style={styles.btnPrimaryText}>{tr('accounts.save')}</Text>
+          </Pressable>
+        </View>
+      }>
+      {!hubOnly ? field('account', account, setAccount) : null}
+      {field('hub', hub, setHub)}
+      <Text style={styles.hint}>{tr('accounts.labelHint')}</Text>
+    </DialogFrame>
   );
 }
 

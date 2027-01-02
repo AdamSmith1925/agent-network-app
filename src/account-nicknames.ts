@@ -1,6 +1,6 @@
 // #7017 (parent #7014, PR3/3): 多 Hub 本地备注名（纯本地持久化，绝不改写服务端 username）与桌面新窗口打开判据。
 // 纯逻辑（不顶层 import react-native），供 AccountSwitcher、desktop-chat-menu、App、AgentsScreen 与单测共用。
-import { disambiguatedAccountTag, disambiguatedMaskedHost, type AccountIdentityLike } from './account-mru';
+import { hubNicknameKey, disambiguatedAccountTag, disambiguatedMaskedHost, type AccountIdentityLike } from './account-mru';
 import { maskUrlsInText } from './mask-hub-address';
 
 export const ACCOUNT_NICKNAMES_KEY = 'anet_account_nicknames_v1';
@@ -73,14 +73,18 @@ export function subscribeAccountNicknames(listener: () => void): () => void {
 }
 
 function trimNicknames(map: Record<string, string>): Record<string, string> {
+  // Hub labels have a separate quota so they never evict account labels.
   const entries = Object.entries(map);
   if (entries.length <= MAX_NICKNAME_ENTRIES) return map;
-  return Object.fromEntries(entries.slice(entries.length - MAX_NICKNAME_ENTRIES));
+  return Object.fromEntries([false, true].flatMap(hub =>
+    entries.filter(([key]) => key.startsWith('\0hub:') === hub).slice(-MAX_NICKNAME_ENTRIES)));
 }
 
+let nativeWrite = Promise.resolve();
 function persistNativeNicknames(next: AccountNicknamesMap): void {
   if (webStorage() || typeof (globalThis as { document?: unknown }).document !== 'undefined') return;
-  void import('expo-file-system/legacy').then(fs => {
+  nativeWrite = nativeWrite.then(async () => {
+    const fs = await import('expo-file-system/legacy');
     if (!fs.documentDirectory) return;
     return fs.writeAsStringAsync(`${fs.documentDirectory}${NATIVE_NICKNAMES_FILE}`, JSON.stringify(next));
   }).catch(() => {});
@@ -117,18 +121,32 @@ export function accountNicknameFor(
   return map[profileId] ?? '';
 }
 
-export function setAccountNickname(profileId: string | undefined, rawNickname: string): AccountNicknamesMap {
-  if (!profileId || profileId === 'local') return accountNicknamesSnapshot();
+function updateLabels(...changes: Array<[string | undefined, string | undefined]>): AccountNicknamesMap {
   const prev = accountNicknamesSnapshot();
-  const clean = sanitizeAccountNickname(rawNickname);
-  if (!clean) {
-    if (!(profileId in prev)) return prev;
-    const next = { ...prev };
-    delete next[profileId];
-    return commitNicknames(next);
+  let next: Record<string, string> | undefined;
+  for (const [key, value] of changes) {
+    if (!key || key === 'local' || key === 'local-workspace' || value === undefined) continue;
+    const clean = sanitizeAccountNickname(value);
+    if ((prev[key] ?? '') === clean) continue;
+    next ??= { ...prev };
+    if (clean) next[key] = clean;
+    else delete next[key];
   }
-  if (prev[profileId] === clean) return prev;
-  return commitNicknames({ ...prev, [profileId]: clean });
+  return next ? commitNicknames(next) : prev;
+}
+
+export function setAccountNickname(profileId: string | undefined, rawNickname: string): AccountNicknamesMap {
+  return updateLabels([profileId, rawNickname]);
+}
+
+export function hubNicknameFor(serverUrl: string, map = accountNicknamesSnapshot()): string {
+  return map[hubNicknameKey(serverUrl)] ?? '';
+}
+
+/** Apply only the fields touched in this editor, in one write to the switcher's store. */
+export function saveAccountLabels(profile: Pick<AccountIdentityLike, 'profileId' | 'serverUrl'>, edits: { account?: string; hub?: string }) {
+  if (!profile.profileId || profile.profileId === 'local-workspace') return;
+  return updateLabels([profile.profileId, edits.account], [hubNicknameKey(profile.serverUrl), edits.hub]);
 }
 
 export function forgetAccountNickname(profileId: string | undefined): void {

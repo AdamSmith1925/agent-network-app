@@ -1,6 +1,7 @@
 import { DesktopZoomSettings } from './DesktopZoom';
 import OrgAccessPage from './OrgAccessPage';
-import { accountRowDetail, groupProfilesByHub } from './account-groups';
+import { PhoneHubLabel } from './AccountRowActions';
+import { accountLabelForSettings, accountRowDetail, groupProfilesByHub, settingsHubCaption } from './account-groups';
 import { t as tr } from './i18n';
 import { maskedHubHost } from './mask-hub-address';
 import { useTranslation } from './i18n-react';
@@ -95,6 +96,7 @@ export type PhonePagesCtx = {
   onSignOut?: () => void;
   onRemoveCurrent?: () => void;
   /** 账号行的 ⋯:鼠标 = 锚在 ⋯ 下的菜单,手指 = 底部动作面板(SettingsScreen 决定)。 */
+  onEditHubLabel: (profile: HubProfile) => void;
   onProfileMore: (profile: HubProfile, anchor: any) => void;
   /** 鼠标 + 键盘(桌面窄窗口也会进到这一页):账号说明写「点一下」而不是「点 ⋯ 管理」。 */
   pointer: boolean;
@@ -170,10 +172,14 @@ export default function SettingsPhonePage({ page, ctx }: { page: SettingsCategor
   }
 }
 
-const profileName = (p: HubProfile) => p.displayName || p.username || tr('settings.copy.12');
-/** 账号行的灰字:地址(去掉 http(s):// 和结尾 /,#649 打码)· 用户名 · 网络。宽屏同一写法(settings-account-subtitle)。 */
-export const accountSubtitle = (p: Pick<HubProfile, 'serverUrl' | 'username' | 'networkId'>): string =>
-  `${maskedHubHost(p.serverUrl)} · ${p.username || tr('settings.copy.14')}${p.networkId ? ` · ${p.networkId}` : ''}`;
+const profileName = (p: HubProfile) => accountLabelForSettings(p) || p.displayName || p.username || tr('settings.copy.12');
+/** 置顶账号显示本机备注时，仍保留用户名和脱敏地址。 */
+export const accountSubtitle = (p: HubProfile): string => {
+  const hub = settingsHubCaption(p);
+  const user = p.username || tr('settings.copy.14');
+  if (accountLabelForSettings(p) || hub !== maskedHubHost(p.serverUrl)) return `${user} · ${hub}`;
+  return `${hub} · ${user}${p.networkId ? ` · ${p.networkId}` : ''}`;
+};
 
 // ── 账号 ─────────────────────────────────────────────────────────────────────────────────────
 // #427「设置页整体重新设计」:当前账号一张卡(大头像、「当前」小标、主色细边)置顶;其他账号一组,点一下切换,
@@ -191,7 +197,9 @@ function AccountPage({ ctx }: { ctx: PhonePagesCtx }) {
       key={profile.profileId}
       testID={`settings-profile-${profile.profileId}`}
       name={profileName(profile)}
-      subtitle={isCurrent ? accountSubtitle(profile) : accountRowDetail(profile, tr('accounts.network')) || undefined}
+      subtitle={isCurrent ? accountSubtitle(profile) : accountLabelForSettings(profile)
+        ? (profile.username !== profileName(profile) ? profile.username : undefined)
+        : accountRowDetail(profile, tr('accounts.network')) || undefined}
       warning={profile.requiresReauth ? tr('settings.copy.15') : undefined}
       current={isCurrent ? tr('accounts.currentPill') : undefined}
       badge={profile.profileId === LOCAL_HUB_PROFILE_ID ? tr('accounts.localPill') : undefined}
@@ -212,7 +220,8 @@ function AccountPage({ ctx }: { ctx: PhonePagesCtx }) {
           {/* 2026-11-15:其他账号按 Hub 分组(组标题 = Hub 地址),行里只写用户名 / 网络短码;「添加」单独一组收尾。 */}
           <>
             {groupProfilesByHub(others).map(g => (
-              <SettingsGroup key={g.key} title={g.local ? tr('accounts.localHubGroup') : tr('accounts.hubGroup', { host: g.host })} testID={`settings-account-hub-${g.local ? 'local' : g.host}`}>
+              <SettingsGroup key={g.key} title={g.local ? tr('accounts.localHubGroup') : undefined} testID={`settings-account-hub-${g.local ? 'local' : g.host}`}>
+                {!g.local ? <PhoneHubLabel profile={g.profiles[0]} onPress={() => ctx.onEditHubLabel(g.profiles[0])} /> : null}
                 {g.profiles.map(profile => row(profile, false))}
               </SettingsGroup>
             ))}

@@ -141,6 +141,10 @@
       "kind": "manual",
       "why": "needs the packaged commhub binary (LOCAL_HUB_BINARY) inside its Docker image"
     },
+    "test-settings-account-labels/drive.mjs": {
+      "kind": "stub",
+      "secs": 15
+    },
     "test-account-copy-edit/drive.mjs": {
       "kind": "stub",
       "secs": 18

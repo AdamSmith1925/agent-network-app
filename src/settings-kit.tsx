@@ -264,7 +264,7 @@ export function SettingsAccountRow({ name, subtitle, warning, current, badge, la
           {current ? <Text style={[styles.pill, styles.pillCurrent]} testID={`${id}-current`}>{current}</Text> : null}
           {badge ? <Text style={[styles.pill, styles.pillMuted]}>{badge}</Text> : null}
         </View>
-        {!saved && subtitle ? <Text style={[styles.subtitle, { color: colors.textMuted }]} numberOfLines={1}>{subtitle}</Text> : null}
+        {!saved && subtitle ? <Text style={[styles.subtitle, { color: colors.textMuted }]} numberOfLines={large ? 2 : 1}>{subtitle}</Text> : null}
         {!saved && warning ? <Text style={[styles.subtitle, { color: colors.failed }]} numberOfLines={1}>{warning}</Text> : null}
         {stackReauth ? reauth : null}
       </View>
