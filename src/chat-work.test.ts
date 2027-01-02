@@ -29,6 +29,10 @@ assert.deepEqual(all.items.map(i => [chatTaskTitle(i.row), i.phase]), [
   ['核对交期', 'running'], ['排班表.csv', 'verifying'], ['更新周报', 'queued'],
 ]);
 assert.equal(all.items[0].row.stepCount, 3);
+for (const status of ['replied', 'done', 'completed', 'failed', 'cancelled']) {
+  const [item] = myTasks([{ ...main, status }], [], scope, now);
+  assert.equal(taskDisplayState(item, now), status === 'completed' ? 'done' : status);
+}
 const pending = { state: 'queued' as const, row: all.items[2].row };
 assert.equal(taskDisplayState(pending, now), 'queued');
 assert.equal(taskDisplayState(pending, new Date(time(13))), 'stale');

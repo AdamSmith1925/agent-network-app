@@ -233,7 +233,7 @@ export async function listRequirementsFull(cfg: HubConfig, opts: { summary?: boo
   // 整表读:没带 capabilities 字段的旧 Hub 当成空(没有 column_abandoned)。
   const capabilities = capabilitiesFromPayload(data).capabilities;
   if (opts.allPages && data.has_more === true) {
-    const pages = await collectTaskPages(cfg, data, opts.summary ? 'view=summary&' : '', false);
+    const pages = await collectTaskPages(cfg, data, opts.summary ? 'view=summary&' : '', 'active');
     return { ...pages, capabilities };
   }
   return { rows: rows.map(requirementFromHub).filter((row): row is Requirement => !!row), capabilities, truncated: listTruncated(data, rows.length) };
@@ -283,18 +283,23 @@ export async function searchRequirementsOnHub(cfg: HubConfig, q: string, opts: {
   return { rows, next: data.has_more === true && typeof data.next_cursor === 'string' && data.next_cursor ? data.next_cursor : null };
 }
 
-type TaskPage = { requirements?: unknown; has_more?: unknown; next_cursor?: unknown };
+type TaskPage = { network_id?: unknown; ok?: unknown; requirements?: unknown; has_more?: unknown; next_cursor?: unknown };
 
 /** Limit cursor walks and never convert a failed page into a successful empty archive. */
-async function collectTaskPages(cfg: HubConfig, first: TaskPage, query: string, archived: boolean) {
+async function collectTaskPages(cfg: HubConfig, first: TaskPage, query: string, view: 'active' | 'archived' | 'chat') {
   const rows = new Map<string, Requirement>();
   const seen = new Set<string>();
   let page = first;
   for (;;) {
     if (!Array.isArray(page.requirements)) throw new RequirementsHubError('Invalid task page', 0);
+    if (view === 'chat' && (page.ok === false || (page.network_id != null && page.network_id !== cfg.networkId))) {
+      throw new RequirementsHubError('Invalid board response', 0);
+    }
     for (const raw of page.requirements) {
+      if (view === 'chat' && (!raw || raw.archived || (raw.network_id != null && raw.network_id !== cfg.networkId)
+        || !REQ_COLUMNS.includes(raw.column))) continue;
       const row = requirementFromHub(raw);
-      if (row) rows.set(row.id, archived ? { ...row, archived: true } : row);
+      if (row) rows.set(row.id, view === 'archived' ? { ...row, archived: true } : row);
     }
     if (!listTruncated(page, page.requirements.length)) return { rows: [...rows.values()], truncated: false };
     const next = page.next_cursor;
@@ -306,9 +311,22 @@ async function collectTaskPages(cfg: HubConfig, first: TaskPage, query: string, 
   }
 }
 
+// A reply has no requirement ID. Read the same cards as the board, scoped to
+// both owners. Recheck the IDs locally even when an older Hub ignores filters.
+export async function listChatBoardCards(cfg: HubConfig, userId: string, nodeId: string) {
+  if (!cfg.networkId || !userId || !nodeId) return { rows: [], truncated: false };
+  const query = 'view=summary&last_event=0&limit=' + HUB_LIST_CAP +
+    '&owner=' + encodeURIComponent('user:' + userId) + '&agent_owner=' + encodeURIComponent('node:' + nodeId);
+  const first = await call(cfg, scoped(cfg, '/api/requirements?' + query)) as TaskPage;
+  const page = await collectTaskPages(cfg, first, query + '&', 'chat');
+  const rows = page.rows.filter(r => r.owner?.kind === 'user' && r.owner.id === userId && r.agentOwner?.id === nodeId);
+  rows.sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt));
+  return { rows, truncated: page.truncated };
+}
+
 export async function listArchivedRequirements(cfg: HubConfig) {
   const data = await call(cfg, scoped(cfg, '/api/requirements?archived=true')) as TaskPage;
-  return collectTaskPages(cfg, data, 'archived=true&', true);
+  return collectTaskPages(cfg, data, 'archived=true&', 'archived');
 }
 
 /**

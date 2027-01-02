@@ -29,11 +29,24 @@ function fixture({ language, theme, scenario }) {
     : scenario === 'older' ? [...many, mine, done] : scenario === 'empty' ? [peer] : [peer, queue, mine, done];
   window.__chatTasksPaged = true;
   window.userReads = 0;
+  window.boardReads = 0;
+  if (scenario === 'normal') window.__tasksFixture = { meId: 'u-me', requirements: [] };
   window.configReads = 0;
   window.writes = 0;
   window.limits = [];
   let limit = 3;
   window.__routeOverride = (u, body, method) => {
+    if (u.pathname === '/api/requirements' && u.searchParams.has('agent_owner')) {
+      window.boardReads++;
+      if (body || method === 'POST' || method === 'PATCH') window.writes++;
+      const card = { name: done.content, owner: { kind: 'user', id: 'u-me' }, participants: [],
+        agent_owner: { kind: 'node', id: node.node_id } };
+      return { ok: true, requirements: [
+        { ...card, id: 'download', seq: 11, column: window.completed ? 'done' : 'doing' },
+        { ...card, id: 'old', seq: 10, name: '周报', column: 'done' },
+        { ...card, id: 'hidden', column: 'doing', owner: { kind: 'user', id: 'other' } },
+      ] };
+    }
     if (u.pathname === '/api/status') return { ok: true, sessions: [node] };
     if (u.pathname === '/api/nodes') return { ok: true, count: 1, nodes: [{ ...node, lifecycle_state: 'running' }] };
     if (scenario === 'resize' && u.pathname === '/api/nodes/n_sweep_a/config') {
@@ -220,6 +233,7 @@ async function check(scenario, width, height, theme, language = 'zh') {
     }
     await id('chat-my-tasks-toggle').waitFor();
     await page.evaluate(() => document.fonts.ready);
+    assert.equal(await page.evaluate(() => window.boardReads), 0);
     if (scenario === 'fresh') {
       assert.equal(await id('parallel-sessions').count(), 0);
       assert.equal(await id('composer-parallel').count(), 0);
@@ -249,6 +263,19 @@ async function check(scenario, width, height, theme, language = 'zh') {
       assert.match(current, language === 'zh' ? /已查看需求列表/ : /Using a tool/);
       assert.equal(await id('chat-my-history-mine').count(), 0);
       if (scenario === 'normal') {
+        const en = language === 'en';
+        assert.match(await id('chat-my-task-done').innerText(), en ? /Replied/ : /已回复/);
+        const toggle = id('chat-board-toggle');
+        assert.match(await toggle.innerText(), en ? /In progress 1 · Done 1/ : /进行中 1 · 已完成 1/);
+        await toggle.click();
+        assert.match(await id('chat-board-card-download').innerText(), en ? /In progress/ : /进行中/);
+        assert.equal(await id('chat-board-card-hidden').count(), 0);
+        await snap('board');
+        await id('chat-my-tasks-toggle').click();
+        await page.evaluate(() => { window.completed = true; });
+        await id('chat-my-tasks-toggle').click();
+        assert.match(await toggle.innerText(), en ? /Done 2/ : /已完成 2/);
+        assert.ok(await page.evaluate(() => window.boardReads >= 2));
         const waiting = await id('chat-my-update-queued').innerText();
         assert.match(waiting, language === 'zh' ? /前面还有 1 项/ : /1 ahead at last update/);
         assert.match(waiting, language === 'zh' ? /预计 .* 更新进度/ : /Next update expected at/);
