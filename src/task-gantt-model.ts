@@ -14,6 +14,8 @@ import type { RequirementPersonRef } from './requirement-people';
 
 export type GanttGroupBy = 'project' | 'agent';
 export type GanttScale = 'day' | 'week';
+export type GanttScope = 'all' | 'due';
+export type GanttEndSource = 'due' | 'completed' | 'today' | 'created';
 
 /** 没设开始(或 Hub 没有开始字段)时,开始从哪里来(界面上照着它写说明)。 */
 export const GANTT_START_SOURCE = 'createdAt' as const;
@@ -38,12 +40,16 @@ export const plusDays = (ymd: string, n: number): string => ymdOf(utc(ymd) + n *
 export const weekdayOf = (ymd: string): number => (new Date(utc(ymd)).getUTCDay() + 6) % 7;
 export const mondayOf = (ymd: string): string => plusDays(ymd, -weekdayOf(ymd));
 
+const localDateFromIso = (iso: string | null | undefined, clock: Clock): string | null => {
+  const ms = Date.parse(iso || '');
+  return Number.isFinite(ms) ? localDateOf(ms, clock) : null;
+};
+
 /** 开始(本地日期):设了开始就用它,否则取创建时间。都读不出来 = null。 */
 export function ganttStart(item: Requirement, clock: Clock = systemClock): string | null {
   const own = item.start ? dueToLocal(item.start, clock)?.date : null;
   if (own) return own;
-  const ms = Date.parse(item.createdAt || '');
-  return Number.isFinite(ms) ? localDateOf(ms, clock) : null;
+  return localDateFromIso(item.createdAt, clock);
 }
 
 /** 结束 = 预计完成那天(本地);没有期限 = null。 */
@@ -57,14 +63,41 @@ export interface GanttBar {
   end: string;
   /** 开始晚于期限(期限改到了创建之前)或没有创建时间:只画期限那一天。 */
   collapsed: boolean;
+  /** 结束日期来源：'due' = 真实预计完成；其余 = 未设期限时的自动排期。 */
+  endSource?: GanttEndSource;
+  /** 未设期限、按创建/进行/完成时间自动落位的条（不可标逾期，视觉虚线区分）。 */
+  inferred?: boolean;
 }
 
-export function ganttBar(item: Requirement, clock: Clock = systemClock): GanttBar | null {
+export interface GanttBarOptions {
+  /** 包含未设期限的任务（按创建/开始 → 完成日/今日/创建日自动落位，避免真实网络全空）。 */
+  includeUndated?: boolean;
+  /** 本地今天 'YYYY-MM-DD'，用于把未设期限的进行中任务延伸到今天。 */
+  today?: string;
+}
+
+export function ganttBar(item: Requirement, clock: Clock = systemClock, opts?: GanttBarOptions): GanttBar | null {
   const end = ganttEnd(item, clock);
-  if (!end) return null;
-  const start = ganttStart(item, clock);
-  if (!start || start > end) return { item, start: end, end, collapsed: true };
-  return { item, start, end, collapsed: false };
+  if (end) {
+    const start = ganttStart(item, clock);
+    if (!start || start > end) return { item, start: end, end, collapsed: true, endSource: 'due', inferred: false };
+    return { item, start, end, collapsed: false, endSource: 'due', inferred: false };
+  }
+  if (!opts?.includeUndated) return null;
+  const start = ganttStart(item, clock)
+    ?? localDateFromIso(item.completedAt, clock)
+    ?? localDateFromIso(item.updatedAt, clock);
+  if (!start) return null;
+  if (isClosedColumn(item.column)) {
+    const doneDate = localDateFromIso(item.completedAt, clock) ?? localDateFromIso(item.updatedAt, clock);
+    const inferredEnd = doneDate && doneDate >= start ? doneDate : start;
+    return { item, start, end: inferredEnd, collapsed: false, endSource: 'completed', inferred: true };
+  }
+  if (item.column === 'doing' && opts.today) {
+    const inferredEnd = opts.today >= start ? opts.today : start;
+    return { item, start, end: inferredEnd, collapsed: false, endSource: 'today', inferred: true };
+  }
+  return { item, start, end: start, collapsed: false, endSource: 'created', inferred: true };
 }
 
 /** 负责 Agent:分两个角色的 Hub 上是 agentOwner;旧 Hub 上负责人是节点时就是它。 */
@@ -91,14 +124,21 @@ const byTime = (a: GanttBar, b: GanttBar) =>
  */
 export function ganttGroups(
   items: readonly Requirement[],
-  opts: { groupBy: GanttGroupBy; projects: readonly RequirementProject[] | null; nameOf?: (ref: RequirementPersonRef) => string; clock?: Clock },
+  opts: {
+    groupBy: GanttGroupBy;
+    projects: readonly RequirementProject[] | null;
+    nameOf?: (ref: RequirementPersonRef) => string;
+    clock?: Clock;
+    includeUndated?: boolean;
+    today?: string;
+  },
 ): { groups: GanttGroup[]; undated: Requirement[] } {
   const clock = opts.clock ?? systemClock;
   const groups = new Map<string, GanttGroup>();
   const undated: Requirement[] = [];
   const projectById = new Map((opts.projects ?? []).map(p => [p.id, p]));
   for (const item of items) {
-    const bar = ganttBar(item, clock);
+    const bar = ganttBar(item, clock, opts.includeUndated ? { includeUndated: true, today: opts.today } : undefined);
     if (!bar) { undated.push(item); continue; }
     let key: string; let group: Omit<GanttGroup, 'bars'>;
     if (opts.groupBy === 'project' && opts.projects) {
@@ -234,13 +274,18 @@ export interface GanttWeek {
   bars: GanttBar[];
 }
 
-/** 按期限所在的周分组,按时间先后。 */
-export function ganttWeeks(items: readonly Requirement[], today: string, clock: Clock = systemClock): { weeks: GanttWeek[]; undated: Requirement[] } {
+/** 按期限(或自动排期结束日)所在的周分组,按时间先后。 */
+export function ganttWeeks(
+  items: readonly Requirement[],
+  today: string,
+  clock: Clock = systemClock,
+  opts?: { includeUndated?: boolean },
+): { weeks: GanttWeek[]; undated: Requirement[] } {
   const thisMonday = mondayOf(today);
   const weeks = new Map<string, GanttWeek>();
   const undated: Requirement[] = [];
   for (const item of items) {
-    const bar = ganttBar(item, clock);
+    const bar = ganttBar(item, clock, opts?.includeUndated ? { includeUndated: true, today } : undefined);
     if (!bar) { undated.push(item); continue; }
     const monday = mondayOf(bar.end);
     const w = weeks.get(monday) ?? { monday, offset: Math.round(dayDiff(thisMonday, monday) / 7), bars: [] };
@@ -264,8 +309,8 @@ export function firstCurrentWeek(weeks: readonly GanttWeek[]): number {
   return i >= 0 ? i : Math.max(0, weeks.length - 1);
 }
 
-/** 逾期:期限那天已经过了,而且还没完成。 */
-export const barOverdue = (bar: GanttBar, today: string): boolean => bar.end < today && !isClosedColumn(bar.item.column);
+/** 逾期:真实设了期限且那天已经过了、还没完成（自动排期条永不误标逾期）。 */
+export const barOverdue = (bar: GanttBar, today: string): boolean => !bar.inferred && bar.end < today && !isClosedColumn(bar.item.column);
 
 // ── 拖动改期限(桌面) ──
 
@@ -288,6 +333,14 @@ export function shiftedDue(due: string, days: number, clock: Clock = systemClock
   if (!local) return null;
   const date = plusDays(local.date, days);
   return normalizeDue(dueFromLocal(date, local.time, clock));
+}
+
+/** 拖动甘特条右端后要存的 due：已有 due 沿用 shiftedDue；未设期限的自动排期条直接按新结束日生成全天 due。 */
+export function shiftedBarDue(bar: GanttBar, days: number, clock: Clock = systemClock): string | null {
+  if (!days) return null;
+  if (bar.item.due) return shiftedDue(bar.item.due, days, clock);
+  const date = plusDays(bar.end, days);
+  return normalizeDue(dueFromLocal(date, null, clock));
 }
 
 // ── 初始视口定位(#5424) ──

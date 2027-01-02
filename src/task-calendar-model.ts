@@ -4,25 +4,49 @@
 // 任务按预计完成(due)落在那一天:全天的就是那天;带时刻的按查看者本地时区换算成哪一天,格子里写出本地时刻。
 // 没有期限的不进日历,单独列在「未设期限」。周一开头(和期限选择器的月历 monthGrid 一致)。
 import { isClosedColumn } from './requirement-columns';
-import { addDays, dueToLocal, formatTime, monthGrid, shiftMonth, systemClock, type Clock } from './due-time';
+import { addDays, dueFromLocal, dueToLocal, formatTime, localDateOf, monthGrid, normalizeDue, shiftMonth, systemClock, type Clock } from './due-time';
 import type { ReqPriority, Requirement } from './requirements-model';
 import { dayDiff, shiftedDue } from './task-gantt-model';
 
 export type CalendarMode = 'month' | 'week';
+export type CalendarScope = 'all' | 'due';
+export type CalendarDateSource = 'due' | 'completed' | 'start' | 'created' | 'updated';
 
 export interface CalendarEntry {
   item: Requirement;
   /** 本地日期 'YYYY-MM-DD'。 */
   date: string;
-  /** 带时刻的期限:本地 'HH:MM';全天 = null。 */
+  /** 带时刻的期限:本地 'HH:MM';全天或自动落位 = null。 */
   time: string | null;
+  /** 落位日期来源：'due' = 预计完成；其余 = 未设期限时的自动回退。 */
+  source?: CalendarDateSource;
 }
 
-/** 这张卡落在哪天、几点(本地);没有期限 = null。 */
-export function calendarEntry(item: Requirement, clock: Clock = systemClock): CalendarEntry | null {
+const localDateFromIso = (iso: string | null | undefined, clock: Clock): string | null => {
+  const ms = Date.parse(iso || '');
+  return Number.isFinite(ms) ? localDateOf(ms, clock) : null;
+};
+
+/** 这张卡落在哪天、几点(本地);默认没有期限 = null；includeUndated=true 时按完成/开始/创建/更新日自动落位。 */
+export function calendarEntry(
+  item: Requirement,
+  clock: Clock = systemClock,
+  opts?: { includeUndated?: boolean },
+): CalendarEntry | null {
   const local = dueToLocal(item.due, clock);
-  if (!local) return null;
-  return { item, date: local.date, time: local.time ? formatTime(local.time) : null };
+  if (local) return { item, date: local.date, time: local.time ? formatTime(local.time) : null, source: 'due' };
+  if (!opts?.includeUndated) return null;
+  if (isClosedColumn(item.column)) {
+    const doneDate = localDateFromIso(item.completedAt, clock);
+    if (doneDate) return { item, date: doneDate, time: null, source: 'completed' };
+  }
+  const startDate = item.start ? dueToLocal(item.start, clock)?.date ?? null : null;
+  if (startDate) return { item, date: startDate, time: null, source: 'start' };
+  const createdDate = localDateFromIso(item.createdAt, clock);
+  if (createdDate) return { item, date: createdDate, time: null, source: 'created' };
+  const updatedDate = localDateFromIso(item.updatedAt, clock);
+  if (updatedDate) return { item, date: updatedDate, time: null, source: 'updated' };
+  return null;
 }
 
 const PRIORITY_ORDER: Record<ReqPriority, number> = { high: 0, normal: 1, low: 2, lowest: 3 };
@@ -39,12 +63,16 @@ export function byDayOrder(a: CalendarEntry, b: CalendarEntry): number {
   return PRIORITY_ORDER[a.item.priority] - PRIORITY_ORDER[b.item.priority] || a.item.name.localeCompare(b.item.name, 'zh');
 }
 
-/** 按天分好、排好序;没有期限的单独给出(新建的在前)。 */
-export function calendarBuckets(items: readonly Requirement[], clock: Clock = systemClock): { days: Map<string, CalendarEntry[]>; undated: Requirement[] } {
+/** 按天分好、排好序;没有可落位日期的单独给出(新建的在前)。 */
+export function calendarBuckets(
+  items: readonly Requirement[],
+  clock: Clock = systemClock,
+  opts?: { includeUndated?: boolean },
+): { days: Map<string, CalendarEntry[]>; undated: Requirement[] } {
   const days = new Map<string, CalendarEntry[]>();
   const undated: Requirement[] = [];
   for (const item of items) {
-    const e = calendarEntry(item, clock);
+    const e = calendarEntry(item, clock, opts);
     if (!e) { undated.push(item); continue; }
     const list = days.get(e.date) ?? [];
     list.push(e);
@@ -53,6 +81,21 @@ export function calendarBuckets(items: readonly Requirement[], clock: Clock = sy
   for (const list of days.values()) list.sort(byDayOrder);
   undated.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
   return { days, undated };
+}
+
+/** 在所有非空日期中寻找离 anchor 最近的一天（等距优先更近的未来/当天），供当前月/周为空时一键跳转。 */
+export function nearestCalendarDate(days: ReadonlyMap<string, readonly CalendarEntry[]>, anchor: string): string | null {
+  let best: string | null = null;
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (const [date, list] of days.entries()) {
+    if (!list.length) continue;
+    const dist = Math.abs(dayDiff(anchor, date));
+    if (dist < bestDist || (dist === bestDist && best !== null && date > best)) {
+      best = date;
+      bestDist = dist;
+    }
+  }
+  return best;
 }
 
 /** 格子里显示几条、剩几条收进「+N」:放不下时留一行给「+N」。 */
@@ -108,18 +151,22 @@ export function swipeDelta(dx: number, dy: number, threshold = 50): number {
   return dx < 0 ? 1 : -1;
 }
 
-/** 逾期:那天已经过了且没完成(时刻型的当天按天算,和甘特图一致)。 */
-export const entryOverdue = (e: CalendarEntry, today: string): boolean => e.date < today && !isClosedColumn(e.item.column);
+/** 逾期:真实设了期限且那天已过且没完成（未设期限自动落位的条目绝不误标逾期）。 */
+export const entryOverdue = (e: CalendarEntry, today: string): boolean =>
+  (!e.source || e.source === 'due') && e.date < today && !isClosedColumn(e.item.column);
 
 // ── 拖到另一天改期限(桌面,STEP 2) ──
 
 /**
- * 拖到 target 那天后要存的期限:全天的还是全天;带时刻的保留查看者本地的时刻,只换日期(和甘特图拖动同一个 shiftedDue)。
+ * 拖到 target 那天后要存的期限:
+ * - 已有 due:全天的还是全天;带时刻的保留查看者本地的时刻,只换日期(和甘特图拖动同一个 shiftedDue)。
+ * - 未设期限自动落位的条目:直接设成 target 全天期限('YYYY-MM-DD')。
  * 放回原来那天 / 没有目标 / 读不懂 = null(不发请求)。
  */
 export function dropDue(entry: CalendarEntry, target: string | null, clock: Clock = systemClock): string | null {
   if (!target || target === entry.date) return null;
-  return shiftedDue(entry.item.due, dayDiff(entry.date, target), clock);
+  if (entry.item.due) return shiftedDue(entry.item.due, dayDiff(entry.date, target), clock);
+  return normalizeDue(dueFromLocal(target, null, clock));
 }
 
 /** 按下后挪了多远才算开始拖(之前的都是点击)。 */

@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { fixedOffsetClock } from './due-time';
 import {
-  byDayOrder, dropDue, dragStarted, calendarBuckets, calendarCells, calendarEntry, cellCapacity, cellOverflow, dayDot, entryOverdue, mondayOfDate, monthAnchorOf, shiftAnchor, swipeDelta,
+  byDayOrder, dropDue, dragStarted, calendarBuckets, calendarCells, calendarEntry, cellCapacity, cellOverflow, dayDot, entryOverdue, mondayOfDate, monthAnchorOf, nearestCalendarDate, shiftAnchor, swipeDelta,
 } from './task-calendar-model';
 import type { Requirement } from './requirements-model';
 import { t, setLanguagePreference } from './i18n';
@@ -95,6 +95,71 @@ for (const lang of ['zh', 'en'] as const) {
 }
 setLanguagePreference('zh');
 ck('中文分段名就是「日历」;某天标题「9月30日 周三」', t('cal.view') === '日历' && t('cal.dayTitle', { md: '9月30日', wd: '三' }) === '9月30日 周三');
+
+console.log('\n未设期限自动落位与防空白(#106)');
+{
+  const cDone = calendarEntry(
+    R('cd', { column: 'done', createdAt: '2026-09-18T02:00:00Z', completedAt: '2026-09-24T04:00:00Z' }),
+    cst,
+    { includeUndated: true },
+  )!;
+  ck('未设期限已完成任务：按完成日落位且 source=completed', cDone.date === '2026-09-24' && cDone.time === null && cDone.source === 'completed');
+
+  const cStart = calendarEntry(
+    R('cs', { column: 'doing', start: '2026-09-26', createdAt: '2026-09-18T02:00:00Z' }),
+    cst,
+    { includeUndated: true },
+  )!;
+  ck('未设期限但有 start 的任务：按开始日落位且 source=start', cStart.date === '2026-09-26' && cStart.source === 'start');
+
+  const cCreated = calendarEntry(
+    R('cc', { column: 'pool', createdAt: '2026-09-20T16:30:00Z' }),
+    cst,
+    { includeUndated: true },
+  )!;
+  ck('未设期限仅创建时间的任务：按东八区创建日落位、绝不误标逾期',
+    cCreated.date === '2026-09-21' && cCreated.source === 'created' && !entryOverdue(cCreated, '2026-09-30'));
+
+  const cUpdated = calendarEntry(
+    R('cu', { createdAt: '', updatedAt: '2026-09-22T02:00:00Z' }),
+    cst,
+    { includeUndated: true },
+  )!;
+  ck('无创建日时退回更新日；全无时间仍返回 null',
+    cUpdated.date === '2026-09-22' && cUpdated.source === 'updated'
+    && calendarEntry(R('cn', { createdAt: '', updatedAt: null }), cst, { includeUndated: true }) === null);
+
+  ck('dropDue: 拖动未设期限的自动落位条目到另一天直接设置全天 due',
+    dropDue(cCreated, '2026-10-05', cst) === '2026-10-05'
+    && dropDue(cCreated, '2026-09-21', cst) === null);
+
+  const allCal = calendarBuckets([
+    R('a1', { createdAt: '2026-09-21T02:00:00Z' }),
+    R('a2', { column: 'done', createdAt: '2026-09-18T02:00:00Z', completedAt: '2026-09-29T02:00:00Z' }),
+    R('a3', { createdAt: '' }),
+  ], cst, { includeUndated: true });
+  ck('calendarBuckets(includeUndated=true): 全部未设期限时日历自动落位，不再整月空白',
+    allCal.days.get('2026-09-21')?.length === 1
+    && allCal.days.get('2026-09-29')?.length === 1
+    && allCal.undated.map(i => i.id).join(',') === 'a3');
+
+  ck('nearestCalendarDate: 当前月无任务时精确找到最近有任务的日期',
+    nearestCalendarDate(allCal.days, '2026-10-01') === '2026-09-29'
+    && nearestCalendarDate(allCal.days, '2026-09-15') === '2026-09-21'
+    && nearestCalendarDate(new Map(), '2026-10-01') === null);
+
+  ck('TaskCalendar 默认 scope=all、支持切换仅设期限并提供空月一键跳转',
+    cal.includes("let lastScope: CalendarScope = 'all'")
+    && cal.includes('testID="cal-scope"')
+    && cal.includes('testID="cal-jump-nearest"')
+    && cal.includes('testID="cal-show-all"'));
+
+  for (const lang of ['zh', 'en'] as const) {
+    setLanguagePreference(lang);
+    ck(`${lang}: #106 日历新增双语文案完整`, ['cal.scopeAll', 'cal.scopeDue', 'cal.inferredHint', 'cal.tagCreated', 'cal.tagCompleted', 'cal.tagStart', 'cal.tagUpdated', 'cal.whenCreated', 'cal.whenCompleted', 'cal.whenStart', 'cal.whenUpdated', 'cal.emptyViewJump', 'cal.jumpNearest', 'cal.emptyDueOnly', 'cal.showAllAction'].every(k => t(k) !== k));
+  }
+  setLanguagePreference('zh');
+}
 
 console.log(`\n${p}/${tt} passed`);
 if (p !== tt) process.exit(1);

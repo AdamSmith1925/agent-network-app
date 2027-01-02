@@ -24,8 +24,8 @@ import type { RequirementPerson } from './requirement-people';
 import { PriorityDot, ProjectChip, Segmented, STATUS_TONE, a11yState, cardBg, softShadow, type TaskStyles } from './TaskBoardParts';
 import { highlight } from './TaskSearch';
 import {
-  GANTT_DAY_PX, pinnedMonth, barGeometry, clampDragDays, dragDays, shiftedDue, barOverdue, dayDiff, firstCurrentWeek, ganttGroups, ganttRange, ganttTicks, ganttWeeks, initialGanttScrollX, initialGanttScrollY, plusDays, todayX, weekStrip,
-  type GanttBar, type GanttGroup, type GanttRange, type GanttGroupBy, type GanttScale,
+  GANTT_DAY_PX, pinnedMonth, barGeometry, clampDragDays, dragDays, shiftedBarDue, barOverdue, dayDiff, firstCurrentWeek, ganttGroups, ganttRange, ganttTicks, ganttWeeks, initialGanttScrollX, initialGanttScrollY, plusDays, todayX, weekStrip,
+  type GanttBar, type GanttGroup, type GanttRange, type GanttGroupBy, type GanttScale, type GanttScope,
 } from './task-gantt-model';
 
 const NAME_W = 260;
@@ -35,9 +35,10 @@ const ROW_H = 36;
 const BAR_H = 20;
 const HANDLE_W = 12;
 
-// 切到别的视图再回来,分组和刻度保持(本次启动内)。
+// 切到别的视图再回来,分组、刻度与范围保持(本次启动内)。默认显示全部任务避免未设期限时画布空白。
 let lastGroupBy: GanttGroupBy | null = null;
 let lastScale: GanttScale = 'day';
+let lastScope: GanttScope = 'all';
 
 const monthDay = (ymd: string) => { const [, m, d] = ymd.split('-').map(Number); return tr('tasks.monthDay', { m, d }); };
 
@@ -67,17 +68,20 @@ function GanttChart({ items, projects, people, today, s, onOpen, selectedId, sta
   const g = useGanttStyles();
   const [groupBy, setGroupByState] = useState<GanttGroupBy>(lastGroupBy ?? (projects ? 'project' : 'agent'));
   const [scale, setScaleState] = useState<GanttScale>(lastScale);
+  const [scope, setScopeState] = useState<GanttScope>(lastScope);
   const setGroupBy = (k: GanttGroupBy) => { lastGroupBy = k; setGroupByState(k); };
   const setScale = (k: GanttScale) => { lastScale = k; setScaleState(k); };
+  const setScope = (k: GanttScope) => { lastScope = k; setScopeState(k); };
   // 旧 Hub 没有项目:只剩按 Agent 分组。
   const effectiveGroupBy: GanttGroupBy = projects ? groupBy : 'agent';
   const nameOf = (ref: { kind: 'user' | 'node'; id: string }) => personName(ref, people);
   const { groups, undated } = useMemo(
-    () => ganttGroups(items, { groupBy: effectiveGroupBy, projects, nameOf }),
+    () => ganttGroups(items, { groupBy: effectiveGroupBy, projects, nameOf, includeUndated: scope === 'all', today }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [items, effectiveGroupBy, projects, people],
+    [items, effectiveGroupBy, projects, people, scope, today],
   );
   const bars = useMemo(() => groups.flatMap(gr => gr.bars), [groups]);
+  const inferredCount = useMemo(() => bars.filter(b => b.inferred).length, [bars]);
   const range = useMemo(() => ganttRange(bars, today), [bars, today]);
   const px = GANTT_DAY_PX[scale];
   const ticks = useMemo(() => ganttTicks(range, scale), [range, scale]);
@@ -106,7 +110,7 @@ function GanttChart({ items, projects, people, today, s, onOpen, selectedId, sta
     const up = () => {
       const cur = dragRef.current; const bar = cur && barOf(cur.id);
       setDrag(null);
-      const next = cur && bar ? shiftedDue(bar.item.due, cur.days) : null;
+      const next = cur && bar ? shiftedBarDue(bar, cur.days) : null;
       if (cur && next && onDue) onDue(cur.id, next);
     };
     const body = doc.body?.style;
@@ -186,11 +190,16 @@ function GanttChart({ items, projects, people, today, s, onOpen, selectedId, sta
         <Segmented s={s} items={[{ key: 'project', label: tr('gantt.byProject') }, { key: 'agent', label: tr('gantt.byAgent') }]} value={effectiveGroupBy} onChange={setGroupBy} testID="gantt-group" />
       ) : null}
       <Segmented s={s} items={[{ key: 'day', label: tr('gantt.scaleDay') }, { key: 'week', label: tr('gantt.scaleWeek') }]} value={scale} onChange={setScale} testID="gantt-scale" />
+      <Segmented s={s} items={[{ key: 'all', label: tr('gantt.scopeAll') }, { key: 'due', label: tr('gantt.scopeDue') }]} value={scope} onChange={setScope} testID="gantt-scope" />
       <Pressable accessibilityRole="button" onPress={() => goToday(true)} style={state => [s.chip, ((state as { hovered?: boolean }).hovered || state.pressed) && { backgroundColor: colors.rowHover }]} testID="gantt-today">
         <Text style={s.chipText}>{tr('gantt.jumpToday')}</Text>
       </Pressable>
       <View style={{ flex: 1, minWidth: spacing.md }} />
-      <Text style={s.muted} numberOfLines={1} testID="gantt-start-note">{tr(startCapable ? 'gantt.startNoteFallback' : 'gantt.startNote')}</Text>
+      <Text style={s.muted} numberOfLines={1} testID="gantt-start-note">
+        {scope === 'all' && inferredCount > 0
+          ? tr('gantt.inferredNote')
+          : tr(startCapable ? 'gantt.startNoteFallback' : 'gantt.startNote')}
+      </Text>
     </View>
   );
 
@@ -199,8 +208,9 @@ function GanttChart({ items, projects, people, today, s, onOpen, selectedId, sta
       <View style={[g.nameCell, g.headName]}>
         <Text style={g.headText}>{tr('tasks.copy.41')}</Text>
         <View style={s.countPill}><Text style={s.countText}>{bars.length}</Text></View>
-        {/* 图上画的数 + 没画的(未设期限),和左栏的总数对得上。 */}
-        {undated.length ? <Text style={s.muted} numberOfLines={1} testID="gantt-head-undated">{tr('gantt.undatedCount', { n: undated.length })}</Text> : null}
+        {/* 图上画的数 + 没画的(未设期限)或自动排期数,和左栏的总数对得上。 */}
+        {undated.length ? <Text style={s.muted} numberOfLines={1} testID="gantt-head-undated">{tr('gantt.undatedCount', { n: undated.length })}</Text>
+          : inferredCount ? <Text style={s.muted} numberOfLines={1} testID="gantt-head-inferred">{tr('gantt.inferredCount', { n: inferredCount })}</Text> : null}
       </View>
       <View style={{ flex: 1, minWidth: 0, height: HEAD_H, overflow: 'hidden' }} testID="gantt-head-strip">
         <Animated.View style={{ width: totalW, height: HEAD_H, transform: [{ translateX: headX }] }}>
@@ -277,6 +287,7 @@ function GanttChart({ items, projects, people, today, s, onOpen, selectedId, sta
             const moving = drag?.id === bar.item.id ? drag.days : 0;
             const w = geo.w + moving * px;
             const endX = geo.x + w;
+            const tone = STATUS_TONE[bar.item.column]();
             return (
               <Fragment key={`b-${bar.item.id}`}>
               <Pressable
@@ -286,7 +297,13 @@ function GanttChart({ items, projects, people, today, s, onOpen, selectedId, sta
                 onPress={() => onOpen(bar.item.id)}
                 style={state => [
                   g.bar,
-                  { left: geo.x + 1, width: w - 2, top: top + (ROW_H - BAR_H) / 2, backgroundColor: STATUS_TONE[bar.item.column]() },
+                  {
+                    left: geo.x + 1,
+                    width: w - 2,
+                    top: top + (ROW_H - BAR_H) / 2,
+                    backgroundColor: bar.inferred ? `${tone}38` : tone,
+                  },
+                  bar.inferred && [g.barInferred, { borderColor: tone }],
                   isClosedColumn(bar.item.column) && { opacity: 0.45 },
                   overdue && g.barOverdue,
                   geo.clippedLeft && g.barClipped,
@@ -332,7 +349,14 @@ function GanttChart({ items, projects, people, today, s, onOpen, selectedId, sta
               {timeline}
             </View>
           ) : (
-            <View style={g.empty} testID="gantt-empty"><Text style={s.muted}>{tr('gantt.empty')}</Text></View>
+            <View style={g.empty} testID="gantt-empty">
+              <Text style={s.muted}>{tr('gantt.empty')}</Text>
+              {scope === 'due' && items.length > 0 ? (
+                <Pressable accessibilityRole="button" onPress={() => setScope('all')} style={state => [s.chip, { marginTop: spacing.md }, ((state as { hovered?: boolean }).hovered || state.pressed) && { backgroundColor: colors.rowHover }]} testID="gantt-show-all">
+                  <Text style={[s.chipText, { color: colors.accent }]}>{tr('gantt.showAllAction')}</Text>
+                </Pressable>
+              ) : null}
+            </View>
           )}
           {undated.length ? <UndatedList items={undated} terms={terms} projects={projects} people={people} s={s} g={g} onOpen={onOpen} selectedId={selectedId} /> : null}
         </ScrollView>
@@ -389,17 +413,36 @@ function UndatedList({ items, projects, people, s, g, onOpen, selectedId, terms 
 function GanttWeekList({ items, projects, people, today, s, onOpen, terms }: Props) {
   useTranslation();
   const g = useGanttStyles();
-  const { weeks, undated } = useMemo(() => ganttWeeks(items, today), [items, today]);
+  const [scope, setScopeState] = useState<GanttScope>(lastScope);
+  const setScope = (k: GanttScope) => { lastScope = k; setScopeState(k); };
+  const { weeks, undated } = useMemo(() => ganttWeeks(items, today, undefined, { includeUndated: scope === 'all' }), [items, today, scope]);
+  const hasInferred = useMemo(() => weeks.some(w => w.bars.some(b => b.inferred)), [weeks]);
   const projectById = new Map((projects ?? []).map(p => [p.id, p]));
   const scrollRef = useRef<ScrollView>(null);
   const target = firstCurrentWeek(weeks);
   const scrolled = useRef(false);
   const weekTitle = (offset: number, monday: string) => (offset === 0 ? tr('gantt.thisWeek') : offset === -1 ? tr('gantt.lastWeek') : offset === 1 ? tr('gantt.nextWeek')
     : tr('gantt.weekRange', { a: monthDay(monday), b: monthDay(plusDays(monday, 6)) }));
+  const sourceLabel = (bar: GanttBar) => (!bar.inferred ? null
+    : bar.endSource === 'completed' ? tr('gantt.sourceCompleted')
+      : bar.endSource === 'today' ? tr('gantt.sourceActive')
+        : tr('gantt.sourceCreated'));
   return (
     <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: spacing.xl }} testID="gantt-weeks">
-      <Text style={[s.muted, { paddingHorizontal: spacing.lg, paddingTop: spacing.xs }]} testID="gantt-start-note">{tr('gantt.startNote')}</Text>
-      {weeks.length === 0 ? <View style={g.empty} testID="gantt-empty"><Text style={s.muted}>{tr('gantt.empty')}</Text></View> : null}
+      <View style={g.phoneBar}>
+        <Segmented s={s} items={[{ key: 'all', label: tr('gantt.scopeAll') }, { key: 'due', label: tr('gantt.scopeDue') }]} value={scope} onChange={setScope} testID="gantt-scope" />
+        <Text style={[s.muted, { flex: 1 }]} numberOfLines={2} testID="gantt-start-note">{tr(scope === 'all' && hasInferred ? 'gantt.inferredNotePhone' : 'gantt.startNote')}</Text>
+      </View>
+      {weeks.length === 0 ? (
+        <View style={g.empty} testID="gantt-empty">
+          <Text style={s.muted}>{tr('gantt.empty')}</Text>
+          {scope === 'due' && items.length > 0 ? (
+            <Pressable accessibilityRole="button" onPress={() => setScope('all')} style={[s.chip, { marginTop: spacing.md }]} testID="gantt-show-all">
+              <Text style={[s.chipText, { color: colors.accent }]}>{tr('gantt.showAllAction')}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
       {weeks.map((w, wi) => (
         <View
           key={w.monday}
@@ -432,12 +475,25 @@ function GanttWeekList({ items, projects, people, today, s, onOpen, terms }: Pro
                     <Text style={[s.metaText, overdue && { color: colors.failed }]} numberOfLines={1}>
                       {bar.start === bar.end ? monthDay(bar.end) : tr('gantt.span', { a: monthDay(bar.start), b: monthDay(bar.end) })}
                     </Text>
+                    {sourceLabel(bar) ? <Text style={g.sourceBadge} numberOfLines={1}>{sourceLabel(bar)}</Text> : null}
                     <Text style={s.metaMuted} numberOfLines={1}>{ownerLabel(bar.item, people)}</Text>
                   </View>
                   <View style={g.strip} testID={`gantt-strip-${bar.item.id}`}>
-                    {strip.map((on, d) => (
-                      <View key={d} style={[g.stripCell, on && { backgroundColor: STATUS_TONE[bar.item.column](), opacity: isClosedColumn(bar.item.column) ? 0.45 : 1 }, d === todayIdx && g.stripToday]} />
-                    ))}
+                    {strip.map((on, d) => {
+                      const tone = STATUS_TONE[bar.item.column]();
+                      return (
+                        <View
+                          key={d}
+                          style={[
+                            g.stripCell,
+                            on && (bar.inferred
+                              ? { backgroundColor: `${tone}40`, borderColor: tone, borderStyle: 'dashed', opacity: isClosedColumn(bar.item.column) ? 0.55 : 1 }
+                              : { backgroundColor: tone, opacity: isClosedColumn(bar.item.column) ? 0.45 : 1 }),
+                            d === todayIdx && g.stripToday,
+                          ]}
+                        />
+                      );
+                    })}
                   </View>
                 </Pressable>
               );
@@ -498,6 +554,7 @@ const makeGanttStyles = () => StyleSheet.create({
   weekend: { position: 'absolute', top: 0, bottom: 0, backgroundColor: themeMode() === 'dark' ? '#ffffff08' : '#0000000a' },
   weekLine: { position: 'absolute', top: 0, bottom: 0, width: StyleSheet.hairlineWidth, backgroundColor: colors.border },
   bar: { position: 'absolute', height: BAR_H, borderRadius: radius.pill },
+  barInferred: { borderWidth: 1.5, borderStyle: 'dashed' },
   barOverdue: { borderWidth: 2, borderColor: colors.failed },
   // 开始早于左边界:左端几乎是方的,读作「从更早接过来」。
   barClipped: { borderTopLeftRadius: radius.inline, borderBottomLeftRadius: radius.inline },
@@ -515,6 +572,8 @@ const makeGanttStyles = () => StyleSheet.create({
   // 每格都带同样粗的边(平时透明):只给今天那格加边会让它比别的格宽 3px(flex: 1 的基准是 0,边框另算)。
   stripCell: { flex: 1, borderRadius: radius.pill, borderWidth: 1.5, borderColor: 'transparent', backgroundColor: bandBg() },
   stripToday: { borderColor: colors.failed },
+  phoneBar: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingTop: spacing.xs, paddingBottom: spacing.xs },
+  sourceBadge: { color: colors.textSecondary, backgroundColor: bandBg(), paddingHorizontal: 6, paddingVertical: 1, borderRadius: radius.pill, overflow: 'hidden', fontSize: typeScale.caption },
 });
 type GanttStyles = ReturnType<typeof makeGanttStyles>;
 

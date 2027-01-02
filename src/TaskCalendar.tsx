@@ -22,8 +22,8 @@ import type { RequirementPerson } from './requirement-people';
 import { PriorityDot, ProjectChip, Segmented, a11yState, cardBg, priorityColor, softShadow, type TaskStyles } from './TaskBoardParts';
 import { highlight } from './TaskSearch';
 import {
-  calendarBuckets, calendarCells, dragStarted, dropDue, cellCapacity, cellOverflow, dayDot, entryOverdue, monthAnchorOf, shiftAnchor, swipeDelta,
-  type CalendarEntry, type CalendarMode,
+  calendarBuckets, calendarCells, dragStarted, dropDue, cellCapacity, cellOverflow, dayDot, entryOverdue, monthAnchorOf, nearestCalendarDate, shiftAnchor, swipeDelta,
+  type CalendarDateSource, type CalendarEntry, type CalendarMode, type CalendarScope,
 } from './task-calendar-model';
 
 const WEEK = ['tasks.copy.167', 'tasks.copy.168', 'tasks.copy.169', 'tasks.copy.170', 'tasks.copy.171', 'tasks.copy.172', 'tasks.copy.173'];
@@ -31,13 +31,28 @@ const CELL_HEAD_H = 28;
 const ITEM_H = 22;
 const PHONE_CELL_H = 46;
 
-// 切到别的视图再回来,月 / 周保持(本次启动内)。
+// 切到别的视图再回来,月 / 周与范围保持(本次启动内)。默认展示全部任务避免未设期限时日历空白。
 let lastMode: CalendarMode = 'month';
+let lastScope: CalendarScope = 'all';
 
 const md = (ymd: string) => tr('tasks.monthDay', { m: +ymd.slice(5, 7), d: +ymd.slice(8, 10) });
 const weekdayIdx = (ymd: string) => { const [y, m, d] = ymd.split('-').map(Number); return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7; };
 const dayTitle = (ymd: string) => tr('cal.dayTitle', { md: md(ymd), wd: tr(WEEK[weekdayIdx(ymd)]) });
-const whenText = (e: CalendarEntry) => e.time ?? tr('tasks.allDay');
+const isInferredEntry = (e: CalendarEntry) => Boolean(e.source && e.source !== 'due');
+const sourceShortTag = (source?: CalendarDateSource): string | null => (
+  source === 'completed' ? tr('cal.tagCompleted')
+    : source === 'start' ? tr('cal.tagStart')
+      : source === 'created' ? tr('cal.tagCreated')
+        : source === 'updated' ? tr('cal.tagUpdated')
+          : null
+);
+const whenText = (e: CalendarEntry) => {
+  if (e.source === 'completed') return tr('cal.whenCompleted');
+  if (e.source === 'start') return tr('cal.whenStart');
+  if (e.source === 'created') return tr('cal.whenCreated');
+  if (e.source === 'updated') return tr('cal.whenUpdated');
+  return e.time ?? tr('tasks.allDay');
+};
 
 type Props = {
   items: readonly Requirement[];
@@ -62,11 +77,17 @@ function CalendarDesktop({ items, today, s, onOpen, selectedId, people, terms, o
   useTranslation();
   const c = useCalendarStyles();
   const [mode, setModeState] = useState<CalendarMode>(lastMode);
+  const [scope, setScopeState] = useState<CalendarScope>(lastScope);
   const setMode = (m: CalendarMode) => { lastMode = m; setModeState(m); };
+  const setScope = (k: CalendarScope) => { lastScope = k; setScopeState(k); };
   const [anchor, setAnchor] = useState(today);
-  const { days, undated } = useMemo(() => calendarBuckets(items), [items]);
+  const { days, undated } = useMemo(() => calendarBuckets(items, undefined, { includeUndated: scope === 'all' }), [items, scope]);
+  const noDueItems = useMemo(() => calendarBuckets(items).undated, [items]);
   const cells = calendarCells(anchor, mode);
   const rows = mode === 'month' ? 6 : 1;
+  const visibleCount = useMemo(() => cells.reduce((sum, cell) => sum + (days.get(cell.date)?.length ?? 0), 0), [cells, days]);
+  const nearestDate = useMemo(() => (visibleCount === 0 ? nearestCalendarDate(days, anchor) : null), [visibleCount, days, anchor]);
+  const hasInferred = useMemo(() => scope === 'all' && noDueItems.length > 0, [scope, noDueItems.length]);
   const [gridH, setGridH] = useState(0);
   const capacity = cellCapacity(gridH / rows, CELL_HEAD_H, ITEM_H);
   const [popover, setPopover] = useState<{ title: string; entries: CalendarEntry[] | null; undated?: Requirement[] } | null>(null);
@@ -120,6 +141,8 @@ function CalendarDesktop({ items, today, s, onOpen, selectedId, people, terms, o
 
   const entryRow = (e: CalendarEntry, inPopover = false) => {
     const overdue = entryOverdue(e, today);
+    const inferred = isInferredEntry(e);
+    const shortTag = inferred ? sourceShortTag(e.source) : null;
     return (
       <Pressable
         key={e.item.id}
@@ -128,20 +151,23 @@ function CalendarDesktop({ items, today, s, onOpen, selectedId, people, terms, o
         {...a11yState({ selected: selectedId === e.item.id })}
         onPress={() => open(e.item.id)}
         {...(onDue && !inPopover ? { onPointerDown: (ev: any) => { if (ev.nativeEvent?.button > 0) return; press.current = { entry: e, x0: ev.nativeEvent?.clientX ?? 0, y0: ev.nativeEvent?.clientY ?? 0 }; setPressing(true); } } : {}) as object}
-        style={state => [inPopover ? c.popRow : c.item, drag?.entry.item.id === e.item.id && { opacity: 0.35 }, onDue && !inPopover && ({ cursor: 'grab' } as object), ((state as { hovered?: boolean }).hovered || state.pressed) && { backgroundColor: colors.rowHover }, selectedId === e.item.id && c.itemSelected]}
+        style={state => [inPopover ? c.popRow : c.item, inferred && !inPopover && c.itemInferred, drag?.entry.item.id === e.item.id && { opacity: 0.35 }, onDue && !inPopover && ({ cursor: 'grab' } as object), ((state as { hovered?: boolean }).hovered || state.pressed) && { backgroundColor: colors.rowHover }, selectedId === e.item.id && c.itemSelected]}
         testID={inPopover ? `cal-pop-item-${e.item.id}` : `cal-item-${e.item.id}`}
       >
-        <View style={[c.dot, { backgroundColor: priorityColor(e.item.priority) }, (e.item.priority === 'low' || e.item.priority === 'lowest') && { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: priorityColor(e.item.priority) }]} />
-        {e.time ? <Text style={c.time}>{e.time}</Text> : null}
+        <View style={[c.dot, { backgroundColor: priorityColor(e.item.priority) }, (e.item.priority === 'low' || e.item.priority === 'lowest' || inferred) && { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: priorityColor(e.item.priority) }]} />
+        {inPopover && inferred ? <Text style={c.sourceTagPop}>{whenText(e)}</Text> : e.time ? <Text style={c.time}>{e.time}</Text> : shortTag ? <Text style={c.sourceTag}>{shortTag}</Text> : null}
         <Text style={[c.itemText, overdue && { color: colors.failed }, isClosedColumn(e.item.column) && s.cardDone]} numberOfLines={1}>{highlight(e.item.name, terms)}</Text>
       </Pressable>
     );
   };
 
+  const undatedPopoverList = scope === 'all' ? noDueItems : undated;
+
   return (
     <View style={{ flex: 1 }} testID="calendar">
       <View style={c.toolbar} testID="cal-toolbar">
         <Segmented s={s} items={[{ key: 'month', label: tr('cal.month') }, { key: 'week', label: tr('cal.week') }]} value={mode} onChange={setMode} testID="cal-mode" />
+        <Segmented s={s} items={[{ key: 'all', label: tr('cal.scopeAll') }, { key: 'due', label: tr('cal.scopeDue') }]} value={scope} onChange={setScope} testID="cal-scope" />
         <View style={c.nav}>
           <Pressable accessibilityRole="button" accessibilityLabel={tr('cal.prev')} onPress={() => setAnchor(a => shiftAnchor(a, mode, -1))} style={s.iconButton} testID="cal-prev">
             <Ionicons name="chevron-back" size={16} color={colors.textSecondary} />
@@ -154,14 +180,31 @@ function CalendarDesktop({ items, today, s, onOpen, selectedId, people, terms, o
         <Pressable accessibilityRole="button" onPress={() => setAnchor(today)} style={state => [s.chip, ((state as { hovered?: boolean }).hovered || state.pressed) && { backgroundColor: colors.rowHover }]} testID="cal-today">
           <Text style={s.chipText}>{tr('gantt.jumpToday')}</Text>
         </Pressable>
-        <View style={{ flex: 1 }} />
-        {undated.length ? (
-          <Pressable accessibilityRole="button" onPress={() => setPopover({ title: tr('gantt.undated'), entries: null, undated })} style={state => [s.chip, ((state as { hovered?: boolean }).hovered || state.pressed) && { backgroundColor: colors.rowHover }]} testID="cal-undated-chip">
-            <Text style={s.chipText}>{tr('cal.undatedChip', { n: undated.length })}</Text>
+        <View style={{ flex: 1, minWidth: spacing.sm }} />
+        {hasInferred ? <Text style={s.muted} numberOfLines={1} testID="cal-inferred-hint">{tr('cal.inferredHint')}</Text> : null}
+        {undatedPopoverList.length ? (
+          <Pressable accessibilityRole="button" onPress={() => setPopover({ title: tr('gantt.undated'), entries: null, undated: undatedPopoverList })} style={state => [s.chip, ((state as { hovered?: boolean }).hovered || state.pressed) && { backgroundColor: colors.rowHover }]} testID="cal-undated-chip">
+            <Text style={s.chipText}>{tr('cal.undatedChip', { n: undatedPopoverList.length })}</Text>
           </Pressable>
         ) : null}
       </View>
       <View style={c.frame}>
+        {visibleCount === 0 && (nearestDate || (scope === 'due' && items.length > 0)) ? (
+          <View style={c.emptyBanner} testID="cal-empty-banner">
+            <Text style={s.muted} numberOfLines={1}>
+              {scope === 'due' && days.size === 0 ? tr('cal.emptyDueOnly') : tr('cal.emptyViewJump')}
+            </Text>
+            {nearestDate ? (
+              <Pressable accessibilityRole="button" onPress={() => setAnchor(mode === 'month' ? monthAnchorOf(nearestDate) : nearestDate)} style={state => [c.emptyBannerBtn, ((state as { hovered?: boolean }).hovered || state.pressed) && { backgroundColor: colors.rowHover }]} testID="cal-jump-nearest">
+                <Text style={c.emptyBannerBtnText}>{tr('cal.jumpNearest', { date: nearestDate })}</Text>
+              </Pressable>
+            ) : scope === 'due' && items.length > 0 ? (
+              <Pressable accessibilityRole="button" onPress={() => setScope('all')} style={state => [c.emptyBannerBtn, ((state as { hovered?: boolean }).hovered || state.pressed) && { backgroundColor: colors.rowHover }]} testID="cal-show-all">
+                <Text style={c.emptyBannerBtnText}>{tr('cal.showAllAction')}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
         <View style={c.weekHead}>
           {WEEK.map((w, i) => <Text key={w} style={[c.weekDay, i >= 5 && { color: colors.textMuted }]}>{tr(w)}</Text>)}
         </View>
@@ -228,10 +271,14 @@ const touchPoint = (ne: any): { x: number; y: number } => { const t = ne?.change
 function CalendarPhone({ items, projects, people, today, s, onOpen, terms }: Props) {
   useTranslation();
   const c = useCalendarStyles();
+  const [scope, setScopeState] = useState<CalendarScope>(lastScope);
+  const setScope = (k: CalendarScope) => { lastScope = k; setScopeState(k); };
   const [anchor, setAnchor] = useState(monthAnchorOf(today));
   const [picked, setPicked] = useState(today);
-  const { days, undated } = useMemo(() => calendarBuckets(items), [items]);
+  const { days, undated } = useMemo(() => calendarBuckets(items, undefined, { includeUndated: scope === 'all' }), [items, scope]);
   const cells = calendarCells(anchor, 'month');
+  const monthCount = useMemo(() => cells.reduce((sum, cell) => sum + (cell.inMonth ? (days.get(cell.date)?.length ?? 0) : 0), 0), [cells, days]);
+  const nearestDate = useMemo(() => (monthCount === 0 ? nearestCalendarDate(days, anchor) : null), [monthCount, days, anchor]);
   const projectById = new Map((projects ?? []).map(p => [p.id, p]));
   const month = anchor.slice(0, 7);
   const go = (delta: number) => setAnchor(a => shiftAnchor(a, 'month', delta));
@@ -251,6 +298,18 @@ function CalendarPhone({ items, projects, people, today, s, onOpen, terms }: Pro
         <Pressable accessibilityRole="button" onPress={() => { setAnchor(monthAnchorOf(today)); setPicked(today); }} style={[s.chip, { height: 30 }]} testID="cal-today">
           <Text style={s.chipText}>{tr('gantt.jumpToday')}</Text>
         </Pressable>
+      </View>
+      <View style={c.phoneScopeBar}>
+        <Segmented s={s} items={[{ key: 'all', label: tr('cal.scopeAll') }, { key: 'due', label: tr('cal.scopeDue') }]} value={scope} onChange={setScope} testID="cal-scope" />
+        {nearestDate ? (
+          <Pressable accessibilityRole="button" onPress={() => pick(nearestDate)} style={c.emptyBannerBtn} testID="cal-jump-nearest">
+            <Text style={c.emptyBannerBtnText} numberOfLines={1}>{tr('cal.jumpNearest', { date: nearestDate })}</Text>
+          </Pressable>
+        ) : scope === 'due' && days.size === 0 && items.length > 0 ? (
+          <Pressable accessibilityRole="button" onPress={() => setScope('all')} style={c.emptyBannerBtn} testID="cal-show-all">
+            <Text style={c.emptyBannerBtnText} numberOfLines={1}>{tr('cal.showAllAction')}</Text>
+          </Pressable>
+        ) : null}
       </View>
       <View style={c.phoneWeek}>
         {WEEK.map((w, i) => <Text key={w} style={[c.phoneWeekDay, i >= 5 && { color: colors.textMuted }]}>{tr(w)}</Text>)}
@@ -359,9 +418,16 @@ const makeCalendarStyles = () => StyleSheet.create({
   dayNum: { color: colors.text, fontSize: typeScale.small, fontWeight: weight.medium, paddingHorizontal: 6, lineHeight: 20, borderRadius: radius.pill, overflow: 'hidden' },
   dayToday: { color: colors.onAccent, backgroundColor: colors.accent, fontWeight: weight.strong },
   item: { flexDirection: 'row', alignItems: 'center', gap: 5, height: ITEM_H, paddingHorizontal: 4, borderRadius: radius.mark },
+  itemInferred: { opacity: 0.9 },
   itemSelected: { backgroundColor: colors.accent + '1f' },
   dot: { width: 7, height: 7, borderRadius: radius.pill, flexShrink: 0 },
   time: { color: colors.textMuted, fontSize: typeScale.caption, flexShrink: 0 },
+  sourceTag: { color: colors.textMuted, fontSize: Math.max(10, typeScale.caption - 1), flexShrink: 0 },
+  sourceTagPop: { color: colors.textSecondary, backgroundColor: themeMode() === 'dark' ? colors.card : colors.subtleFill, paddingHorizontal: 6, paddingVertical: 1, borderRadius: radius.pill, overflow: 'hidden', fontSize: typeScale.caption, flexShrink: 0 },
+  emptyBanner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.xs, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border, backgroundColor: themeMode() === 'dark' ? colors.card : colors.subtleFill },
+  emptyBannerBtn: { paddingHorizontal: spacing.sm, paddingVertical: 3, borderRadius: radius.pill },
+  emptyBannerBtnText: { color: colors.accent, fontSize: typeScale.caption, fontWeight: weight.strong },
+  phoneScopeBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
   itemText: { flex: 1, minWidth: 0, color: colors.text, fontSize: typeScale.caption + 1 },
   more: { height: ITEM_H, justifyContent: 'center', paddingHorizontal: 4, borderRadius: radius.mark },
   moreText: { color: colors.textSecondary, fontSize: typeScale.caption, fontWeight: weight.strong },

@@ -5,7 +5,7 @@ import { fixedOffsetClock } from './due-time';
 import {
   GANTT_DAY_PX, GANTT_MAX_BACK_DAYS, GANTT_START_SOURCE, NO_AGENT_GROUP, NO_PROJECT_GROUP,
   agentOf, barGeometry, barOverdue, dayDiff, firstCurrentWeek, ganttBar, ganttEnd, ganttGroups, ganttRange, ganttStart, ganttTicks, ganttWeeks,
-  initialGanttScrollX, initialGanttScrollY, mondayOf, plusDays, todayX, weekStrip, weekdayOf, clampDragDays, dragDays, shiftedDue, pinnedMonth,
+  initialGanttScrollX, initialGanttScrollY, mondayOf, plusDays, todayX, weekStrip, weekdayOf, clampDragDays, dragDays, shiftedDue, shiftedBarDue, pinnedMonth,
   type GanttLine,
 } from './task-gantt-model';
 import { requirementFromHub } from './requirements-hub';
@@ -270,6 +270,67 @@ ck('TaskGantt PinnedMonth 传入当前 scale（周刻度与首个周一月份标
   setThemeStyle('neutral');
   setThemeMode('light');
   ck('甘特图顶部日期刻度在 5 套主题 × 浅深色(10组)下对比度全部 ≥ 4.5:1', fails.length === 0, fails.join('; '));
+}
+
+console.log('\n未设期限自动落位与防空白(#106)');
+{
+  const doneNoDue = ganttBar(
+    R('nd-done', { column: 'done', createdAt: '2026-09-20T02:00:00Z', completedAt: '2026-09-25T05:00:00Z' }),
+    cst,
+    { includeUndated: true, today },
+  )!;
+  ck('未设期限已完成任务：从创建时间画到完成日，标记 inferred + completed',
+    doneNoDue.start === '2026-09-20' && doneNoDue.end === '2026-09-25' && doneNoDue.inferred === true && doneNoDue.endSource === 'completed');
+
+  const doingNoDue = ganttBar(
+    R('nd-doing', { column: 'doing', createdAt: '2026-09-24T02:00:00Z' }),
+    cst,
+    { includeUndated: true, today },
+  )!;
+  ck('未设期限进行中任务：从创建时间延伸至今天，标记 inferred + today',
+    doingNoDue.start === '2026-09-24' && doingNoDue.end === today && doingNoDue.inferred === true && doingNoDue.endSource === 'today');
+
+  const poolNoDue = ganttBar(
+    R('nd-pool', { column: 'pool', createdAt: '2026-09-22T02:00:00Z' }),
+    cst,
+    { includeUndated: true, today },
+  )!;
+  ck('未设期限需求池任务：落在创建日单日条，绝不误标逾期',
+    poolNoDue.start === '2026-09-22' && poolNoDue.end === '2026-09-22' && poolNoDue.inferred === true && !barOverdue(poolNoDue, today));
+
+  const dateless = ganttBar(R('nd-none', { createdAt: '', updatedAt: null, completedAt: null }), cst, { includeUndated: true, today });
+  ck('完全无任何时间字段的任务仍返回 null 进入 undated', dateless === null);
+
+  const allUndatedItems = [
+    R('u1', { column: 'doing', projectId: 'p1', createdAt: '2026-09-26T02:00:00Z' }),
+    R('u2', { column: 'done', projectId: 'p2', createdAt: '2026-09-21T02:00:00Z', completedAt: '2026-09-28T02:00:00Z' }),
+    R('u3', { column: 'pool', createdAt: '' }),
+  ];
+  const allGrouped = ganttGroups(allUndatedItems, { groupBy: 'project', projects, clock: cst, includeUndated: true, today });
+  ck('ganttGroups(includeUndated=true): 全部未设期限时主图不再空白，仅真正无时间任务进 undated',
+    allGrouped.groups.flatMap(g => g.bars).length === 2 && allGrouped.undated.map(i => i.id).join(',') === 'u3');
+
+  const allWeeks = ganttWeeks(allUndatedItems, today, cst, { includeUndated: true });
+  ck('ganttWeeks(includeUndated=true): 手机按周列表同步展示未设期限任务',
+    allWeeks.weeks.flatMap(w => w.bars).length === 2 && allWeeks.undated.map(i => i.id).join(',') === 'u3');
+
+  ck('shiftedBarDue: 拖动自动排期条可直接产出全天 due，有 due 时沿用 shiftedDue',
+    shiftedBarDue(poolNoDue, 4, cst) === '2026-09-26'
+    && shiftedBarDue(poolNoDue, 0, cst) === null
+    && shiftedBarDue(normal, 2, cst) === '2026-10-03');
+
+  ck('TaskGantt 默认 scope=all、支持切换仅设期限、虚线区分自动排期条并提供一键显示全部',
+    gantt.includes("let lastScope: GanttScope = 'all'")
+    && gantt.includes('testID="gantt-scope"')
+    && gantt.includes('testID="gantt-show-all"')
+    && gantt.includes('barInferred')
+    && gantt.includes('shiftedBarDue('));
+
+  for (const lang of ['zh', 'en'] as const) {
+    setLanguagePreference(lang);
+    ck(`${lang}: #106 甘特图新增双语文案完整`, ['gantt.scopeAll', 'gantt.scopeDue', 'gantt.inferredCount', 'gantt.inferredNote', 'gantt.inferredNotePhone', 'gantt.sourceCompleted', 'gantt.sourceActive', 'gantt.sourceCreated', 'gantt.showAllAction'].every(k => t(k) !== k));
+  }
+  setLanguagePreference('zh');
 }
 
 console.log(`\n${p}/${tt} passed`);
