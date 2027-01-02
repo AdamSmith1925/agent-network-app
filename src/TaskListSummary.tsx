@@ -53,7 +53,7 @@ export default function TaskListSummary({ snapshot, view, visible, filters, mobi
           onPress={() => setArchiveView(toggleArchiveView(view))}
           style={{ minHeight: mobile ? 44 : 30, flexDirection: 'row', alignItems: 'center', gap: 5 }}>
           <Ionicons name={included ? 'checkbox' : 'square-outline'} size={16} color={included ? colors.accent : colors.textMuted} />
-          <Text style={meta}>{t('taskSearch.includeArchived')}</Text>
+          <Text style={meta}>{t(view === 'archived' ? 'taskList.onlyArchived' : 'taskSearch.includeArchived')}</Text>
         </Pressable> : null}
       </View>
       {searching ? null : coverage === 'failed' ? <Pressable testID="task-list-retry" accessibilityRole="button" onPress={retry}

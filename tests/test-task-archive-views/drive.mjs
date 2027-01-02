@@ -90,6 +90,7 @@ async function check(mobile) {
       await id('req-group-archived').waitFor();
       assert.equal(await id('req-group-doing').count(), 0);
     } else assert.match(await id('task-status-r24').innerText(), /已归档/);
+    assert.match(await id('task-list-include').innerText(), /仅显示已归档/);
     await shot('archive');
     await id('task-list-include').click();
     await counts(24, 23, 1, 23);

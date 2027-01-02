@@ -860,6 +860,7 @@ registerTranslations({
 });
 
 registerTranslations({
+ 'taskList.onlyArchived': ['仅显示已归档', 'Archived only'],
  'taskList.active': ['未归档', 'Unarchived'],
  'taskList.all': ['全部任务', 'All tasks'],
  'taskList.archived': ['已归档', 'Archived'],
