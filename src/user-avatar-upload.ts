@@ -1,6 +1,6 @@
 import type { HubConfig } from './api';
 import type { PickedImage } from './attach';
-import { forgetAuthMeFor, HubRequestError } from './user-admin-api';
+import { userAvatarSaved, HubRequestError } from './user-admin-api';
 
 export const MAX_USER_AVATAR_BYTES = 8 * 1024 * 1024;
 export const USER_AVATAR_EDGE = 512;
@@ -40,7 +40,7 @@ export async function postUserAvatarWith(cfg: HubConfig, userId: string, image: 
   if (receipt?.ok !== true || receipt.user_id !== userId || userAvatarPath(receipt.avatar_url)?.userId !== userId) {
     throw new HubRequestError('avatar_receipt_mismatch', 0);
   }
-  forgetAuthMeFor(cfg);
+  userAvatarSaved(cfg);
   return receipt.avatar_url;
 }
 

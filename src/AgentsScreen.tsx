@@ -43,6 +43,7 @@ import { Text, TextInput } from './ui-text';
 import { Ionicons } from './icons';
 import AliasAvatar from './AliasAvatar';
 import { requestProfileCard } from './profile-card-bus';
+import CurrentAccountAvatar from './CurrentAccountAvatar';
 import HumanAvatar from './HumanAvatar';
 import { consumeAgentSearchFocus, subscribeAgentSearchFocus } from './shortcuts-store';
 import { machineAliasLabel, uniqueHostnames } from './machine-alias';
@@ -1662,9 +1663,11 @@ export default function AgentsScreen({
                   onPress={onOpenAccountSwitcher}
                   style={({ pressed }) => [rowStyles.phoneAccountBtn, { backgroundColor: fill, borderColor: colors.border }, pressed && { opacity: 0.7 }]}
                 >
-                  {isLocal
-                    ? <Ionicons name="desktop-outline" size={16} color={ink} />
-                    : <Text fixedSize style={[rowStyles.phoneAccountText, { color: ink }]}>{initial}</Text>}
+                  <CurrentAccountAvatar cfg={cfg} size={30}>
+                    {isLocal
+                      ? <Ionicons name="desktop-outline" size={16} color={ink} />
+                      : <Text fixedSize style={[rowStyles.phoneAccountText, { color: ink }]}>{initial}</Text>}
+                  </CurrentAccountAvatar>
                 </Pressable>
               );
             })() : null}

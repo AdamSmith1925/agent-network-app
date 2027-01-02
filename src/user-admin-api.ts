@@ -70,6 +70,35 @@ export async function putModelDisplayPreference(cfg: HubConfig, showModelInfo: b
   forgetAuthMeFor(cfg);
 }
 
+// A settings window must never send its token, URL or image to another account's window.
+// Publish only a change signal. Each window reloads its own authenticated /me.
+const avatarChangeKey = 'anet.user-avatar.changed';
+type AvatarAccount = Pick<HubConfig, 'serverUrl' | 'token'>;
+const avatarListeners = new Set<(account: AvatarAccount) => void>();
+
+export function subscribeUserAvatarChanges(cfg: AvatarAccount, refresh: () => void): () => void {
+  const local = (account: AvatarAccount) => {
+    if (account.serverUrl === cfg.serverUrl && account.token === cfg.token) refresh();
+  };
+  const remote = (event: StorageEvent) => {
+    if (event.key !== avatarChangeKey) return;
+    forgetAuthMeFor(cfg);
+    refresh();
+  };
+  avatarListeners.add(local);
+  if (typeof window !== 'undefined') window.addEventListener?.('storage', remote);
+  return () => {
+    avatarListeners.delete(local);
+    if (typeof window !== 'undefined') window.removeEventListener?.('storage', remote);
+  };
+}
+
+export function userAvatarSaved(cfg: AvatarAccount): void {
+  forgetAuthMeFor(cfg);
+  for (const notify of avatarListeners) notify(cfg);
+  try { window.localStorage.setItem(avatarChangeKey, String(Date.now())); } catch { /* native or storage disabled */ }
+}
+
 /** Human profile only: never use the node/alias avatar store. Verify the receipt
  * before displaying success, including old Hubs that answer unrelated routes. */
 export async function putUserAvatar(cfg: HubConfig, userId: string, avatarUrl: string | null): Promise<string | null> {
@@ -80,7 +109,7 @@ export async function putUserAvatar(cfg: HubConfig, userId: string, avatarUrl: s
   if (d?.ok !== true || d.user_id !== userId || d.avatar_url !== value) {
     throw new HubRequestError('avatar_receipt_mismatch', 0);
   }
-  forgetAuthMeFor(cfg);
+  userAvatarSaved(cfg);
   return d.avatar_url;
 }
 
