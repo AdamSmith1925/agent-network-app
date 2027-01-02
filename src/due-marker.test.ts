@@ -1,5 +1,6 @@
 // 到期提示 + 快捷筛选(#491 / #493)。ck 风格自执行。
 // 所有换算都注入固定偏移时钟(东八区 / 纽约夏令时 / UTC+14 / UTC−10),结果不随跑测试的机器时区变。
+import { readFileSync } from 'node:fs';
 import { dueDayDiff, dueLocalDate, dueMarker, dueMarkerLabel, dueSettled, isOverdue } from './due-marker';
 import { fixedOffsetClock, localDateOf } from './due-time';
 import {
@@ -118,6 +119,20 @@ console.log('# 英文界面');
   ck('3d overdue / 3h overdue', tx('2026-09-30') === '3d overdue' && tx('2026-10-02T22:00:00Z') === '3h overdue');
   setLanguagePreference('zh');
   ck('切回中文', dueInfoText('2026-10-03', '2026-10-03', 'pool', NOW, SH).label === '今天到期');
+}
+
+console.log('# 筛选栏布局接线(#120)');
+{
+  const board = readFileSync(new URL('./RequirementBoard.tsx', import.meta.url), 'utf8');
+  const idxMine = board.indexOf('leadingQuickFilters.map');
+  const idxOwner = board.indexOf('testID="task-filter-owner"');
+  const idxStatus = board.indexOf('testID="task-filter-status"');
+  const idxOverdue = board.indexOf('testID={`task-quick-${overdueQuickFilter.key}`}');
+  const idxClear = board.indexOf('testID="task-filter-clear"');
+  ck('「已逾期」位于筛选栏最后（状态之后、清除之前）',
+    idxMine > 0 && idxMine < idxOwner && idxOwner < idxStatus && idxStatus < idxOverdue && idxOverdue < idxClear,
+    JSON.stringify({ idxMine, idxOwner, idxStatus, idxOverdue, idxClear }));
+  ck('已移除「全部 / 仅看顶层」分段按钮(task-scope)', !board.includes('testID="task-scope"'));
 }
 
 console.log(`${p}/${t} passed`);

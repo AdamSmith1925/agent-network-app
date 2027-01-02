@@ -137,7 +137,6 @@ function ScopedRequirementBoard({ cfg, desktop, dispatch, onOpenVoiceSettings, s
   const tagCapabilities = useTaskBoard(st => st.capabilities);
   const tagOpsAllowed = useTaskBoard(st => st.scope === scope && canManageTags(st.capabilities, st.tagCatalog));
   const dueDatetime = useTaskBoard(st => st.scope === scope && st.capabilities.includes('due_datetime'));
-  const subCaps = useTaskBoard(st => st.scope === scope && st.capabilities.includes('sub_requirements'));
   const startCapable = useTaskBoard(st => st.scope === scope && st.capabilities.includes('start_date'));
   const seqCapable = useTaskBoard(st => st.scope === scope && st.capabilities.includes(SEQ_CAPABILITY));
   const statsCapable = useTaskBoard(st => st.scope === scope && st.capabilities.includes('stats'));
@@ -1033,18 +1032,18 @@ function ScopedRequirementBoard({ cfg, desktop, dispatch, onOpenVoiceSettings, s
   };
   // 「我负责 / 我参与」要知道我是谁(meId);「我参与」只在认识参与人的 Hub 上出现(同新建里的参与人一栏)。
   const participantsKnown = twoRoles || items.some(item => item.participants !== undefined);
-  const quickFilters: { key: QuickFilter; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  const leadingQuickFilters: { key: QuickFilter; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
     ...(meId ? [{ key: 'mine' as const, label: tr('tasks.quickMine'), icon: 'person-outline' as const }] : []),
     ...(meId && participantsKnown ? [{ key: 'participating' as const, label: tr('tasks.quickParticipating'), icon: 'people-circle-outline' as const }] : []),
-    { key: 'overdue', label: tr('tasks.quickOverdue'), icon: 'alert-circle-outline' },
   ];
+  const overdueQuickFilter = { key: 'overdue' as const, label: tr('tasks.quickOverdue'), icon: 'alert-circle-outline' as const };
   // 仪表盘不看筛选(统计的是整个网络里看得见的任务),也不在那里新建。
   // 动态有自己的筛选(项目 / 成员 / 类型,作用在事件上),不用看板这一套。
   const filters = section === 'dispatch' || section === 'dashboard' || section === 'activity' || section === 'doc' ? null : (
     <>
       {!desktop ? <TaskTagFilter /> : null}
-      {/* 快捷筛选(#493):我负责 / 我参与 / 已逾期。开关胶囊,与下面的下拉筛选同高同行;桌面在工具栏、手机在横向滑动的筛选行(同一个 filters)。 */}
-      {quickFilters.map(q => (
+      {/* 快捷筛选(#493):我负责 / 我参与置于前排，已逾期放在筛选栏末尾(#120)；桌面在工具栏、手机在横向滑动的筛选行(同一个 filters)。 */}
+      {leadingQuickFilters.map(q => (
         <QuickChip
           key={q.key}
           s={s}
@@ -1081,10 +1080,6 @@ function ScopedRequirementBoard({ cfg, desktop, dispatch, onOpenVoiceSettings, s
           leading={filter.priorities.length === 1 ? <PriorityDot p={filter.priorities[0]} s={s} /> : <Ionicons name="flag-outline" size={narrow ? 13 : 14} color={colors.textMuted} />}
         />
       </View>
-      {subCaps ? (
-        // 只看顶层 / 全部:列表和看板一起生效。
-        <Segmented s={s} compact={narrow} items={[{ key: 'all', label: tr('tasks.copy.34') }, { key: 'top', label: tr('tasks.copy.36') }]} value={filter.topLevel ? 'top' : 'all'} onChange={k => setTaskFilter({ ...filter, topLevel: k === 'top' })} testID="task-scope" />
-      ) : null}
       {projects ? (
         <View ref={(r: any) => { chipRefs.current.project = r; }} collapsable={false}>
           <Chip
@@ -1111,8 +1106,19 @@ function ScopedRequirementBoard({ cfg, desktop, dispatch, onOpenVoiceSettings, s
           leading={statuses.length === 1 ? <View style={[s.columnDot, { backgroundColor: STATUS_TONE[statuses[0]]() }]} /> : <Ionicons name="ellipse-outline" size={narrow ? 13 : 14} color={colors.textMuted} />}
         />
       </View>
+      <QuickChip
+        key={overdueQuickFilter.key}
+        s={s}
+        compact={narrow}
+        label={overdueQuickFilter.label}
+        icon={overdueQuickFilter.icon}
+        on={quickFilterOn(filter, overdueQuickFilter.key, meId)}
+        onPress={() => setTaskFilter(toggleQuickFilter(filter, overdueQuickFilter.key, meId))}
+        testID={`task-quick-${overdueQuickFilter.key}`}
+        accessibilityLabel={tr('tasks.quickA11y', { v0: overdueQuickFilter.label })}
+      />
       {filterActive(filter) ? (
-        <Pressable accessibilityRole="button" onPress={() => setTaskFilter({ owners: [], priorities: [], project: '', statuses: [], projectDescendants: undefined, topLevel: filter.topLevel })} style={[s.iconButton, { width: 'auto', flexShrink: 0, paddingHorizontal: spacing.sm }]} testID="task-filter-clear">
+        <Pressable accessibilityRole="button" onPress={() => setTaskFilter({ owners: [], priorities: [], project: '', statuses: [], projectDescendants: undefined })} style={[s.iconButton, { width: 'auto', flexShrink: 0, paddingHorizontal: spacing.sm }]} testID="task-filter-clear">
           <Text style={s.link} numberOfLines={1}>{tr('tasks.copy.38')}</Text>
         </Pressable>
       ) : null}

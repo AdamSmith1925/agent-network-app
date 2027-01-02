@@ -92,7 +92,7 @@ const geometry = (page, id) => page.evaluate((id) => {
   };
 }, id);
 
-const chipIds = ['task-quick-mine', 'task-quick-participating', 'task-quick-overdue', 'task-filter-owner', 'task-filter-priority', 'task-filter-project', 'task-filter-status'];
+const chipIds = ['task-quick-mine', 'task-quick-participating', 'task-filter-owner', 'task-filter-priority', 'task-filter-project', 'task-filter-status', 'task-quick-overdue'];
 const chipRow = (page) => page.evaluate((ids) => ids.map(id => { const e = document.querySelector(`[data-testid="${id}"]`); if (!e || !e.getClientRects().length) return { id, b: null }; const b = e.getBoundingClientRect(); return { id, b: { x: b.x, y: b.y, w: b.width, h: b.height }, sel: e.getAttribute('aria-selected') }; }), chipIds);
 const visibleIds = (page, prefix) => page.evaluate((prefix) => [...document.querySelectorAll(`[data-testid^="${prefix}"]`)].filter(e => e.getClientRects().length).map(e => e.getAttribute('data-testid').slice(prefix.length)).filter(x => /^t\d$/.test(x)).sort(), prefix);
 
@@ -176,14 +176,17 @@ for (const [kind, V] of Object.entries(VIEWS)) for (const theme of ['light', 'da
       const gaps = sorted.slice(1).map((c, i) => c.b.x - (sorted[i].b.x + sorted[i].b.w));
       for (const c of present) measures.push({ where, chip: c.id.replace(/^task-/, ''), x: r1(c.b.x), y: r1(c.b.y), w: r1(c.b.w), h: r1(c.b.h), centre: r1(c.b.y + c.b.h / 2) });
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-      // phone: the quick chips are the first thing in the filter row, so they stay on screen without scrolling.
-      const quickOnScreen = chips.slice(0, 3).every(c => c.b && c.b.x >= 0 && c.b.x + c.b.w <= V.w + 0.5);
-      record(where, 'chip row: 我负责/我参与/已逾期 + 负责人/优先级/项目/状态', {
+      // phone: personal quick chips stay on screen first, and 已逾期 sits at the end (#120).
+      const quickOnScreen = chips.slice(0, 2).every(c => c.b && c.b.x >= 0 && c.b.x + c.b.w <= V.w + 0.5);
+      const hasScopeToggle = await page.locator(tid('task-scope')).count();
+      record(where, 'chip row: 我负责/我参与 + 负责人/优先级/项目/状态 + 已逾期（无全部-仅看顶层）', {
         allPresent: present.length === chipIds.length,
         sameHeight: present.every(c => Math.abs(c.b.h - h0) <= 0.5),
         sameCentre: present.every(c => Math.abs(c.b.y + c.b.h / 2 - c0) <= 0.5),
         equalGaps: gaps.length > 0 && gaps.every(g => Math.abs(g - gaps[0]) <= 0.5),
-        quickFirst: sorted.slice(0, 3).map(c => c.id).join() === 'task-quick-mine,task-quick-participating,task-quick-overdue',
+        quickFirst: sorted.slice(0, 2).map(c => c.id).join() === 'task-quick-mine,task-quick-participating',
+        overdueLast: sorted[sorted.length - 1]?.id === 'task-quick-overdue',
+        noScopeToggle: hasScopeToggle === 0,
         quickOnScreen,
         noPageOverflow: overflow <= 0,
       }, { gaps: gaps.map(r1).join('/'), h: r1(h0), overflow });
