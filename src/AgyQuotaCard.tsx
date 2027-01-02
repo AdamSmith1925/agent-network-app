@@ -433,7 +433,7 @@ export default function AgyQuotaCard({
       return (
         <View
           testID={testID}
-          style={[variant === 'inline' ? styles.inlineStatus : styles.panelGroup, { backgroundColor: colors.card, borderColor: colors.border }]}
+          style={[variant === 'inline' ? styles.inlineSection : styles.panelGroup, { backgroundColor: colors.card, borderColor: colors.border }]}
         >
           {loginAction ? (
             <Pressable
@@ -475,7 +475,7 @@ export default function AgyQuotaCard({
       return (
         <View
           testID={testID}
-          style={[variant === 'inline' ? styles.inlineStatus : styles.panelGroup, { backgroundColor: colors.card, borderColor: colors.border }]}
+          style={[variant === 'inline' ? styles.inlineSection : styles.panelGroup, { backgroundColor: colors.card, borderColor: colors.border }]}
         >
           <View style={styles.panelRow} testID={`${testID}-unavailable`}>
             {panelLeftIcon}
@@ -643,7 +643,7 @@ export default function AgyQuotaCard({
       testID={testID}
       style={[
         styles.card,
-        variant === 'inline' && { borderRadius: 0, borderWidth: 0, borderTopWidth: StyleSheet.hairlineWidth },
+        variant === 'inline' ? styles.inlineSection : styles.cardFrame,
         styles.cardStandalone,
         {
           backgroundColor: colors.card,
@@ -848,9 +848,9 @@ export function AgyQuotaSummaryPill({
 }
 
 const makeStyles = () => StyleSheet.create({
+  inlineSection: { borderTopWidth: StyleSheet.hairlineWidth },
+  cardFrame: { borderRadius: radius.surface, borderWidth: StyleSheet.hairlineWidth },
   card: {
-    borderRadius: radius.surface,
-    borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: spacing.md + 2,
     paddingVertical: spacing.sm + 4,
     gap: spacing.sm + 2,
@@ -859,7 +859,6 @@ const makeStyles = () => StyleSheet.create({
     marginTop: 0,
   },
   // #6145 — Inset rounded card matching ChatInfoPanel.styles.groupCard/row pixel-for-pixel.
-  inlineStatus: { borderTopWidth: StyleSheet.hairlineWidth },
   panelGroup: {
     marginTop: spacing.md,
     marginHorizontal: spacing.lg,

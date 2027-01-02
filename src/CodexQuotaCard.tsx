@@ -564,7 +564,7 @@ export default function CodexQuotaCard({
       testID={testID}
       style={[
         styles.card,
-        variant === 'inline' && { borderRadius: 0, borderWidth: 0, borderTopWidth: StyleSheet.hairlineWidth },
+        variant === 'inline' ? styles.inlineSection : styles.cardFrame,
         {
           backgroundColor: colors.card,
           borderColor: colors.border,
@@ -732,9 +732,9 @@ const makeStyles = () => StyleSheet.create({
     gap: 16,
   },
   // Standalone card for NodeDetailScreen
+  inlineSection: { borderTopWidth: StyleSheet.hairlineWidth },
+  cardFrame: { borderRadius: radius.surface, borderWidth: StyleSheet.hairlineWidth },
   card: {
-    borderRadius: radius.surface,
-    borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: spacing.md + 2,
     paddingVertical: spacing.sm + 4,
     gap: 12,

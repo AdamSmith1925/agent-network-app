@@ -480,7 +480,7 @@ export default function GrokQuotaCard({
       testID={testID}
       style={[
         styles.card,
-        variant === 'inline' && { borderRadius: 0, borderWidth: 0, borderTopWidth: StyleSheet.hairlineWidth },
+        variant === 'inline' ? styles.inlineSection : styles.cardFrame,
         {
           backgroundColor: colors.card,
           borderColor: colors.border,
@@ -624,9 +624,9 @@ const makeStyles = () => StyleSheet.create({
     paddingHorizontal: spacing.md + 2,
     paddingVertical: 12,
   },
+  inlineSection: { borderTopWidth: StyleSheet.hairlineWidth },
+  cardFrame: { borderRadius: radius.surface, borderWidth: StyleSheet.hairlineWidth },
   card: {
-    borderRadius: radius.surface,
-    borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
     gap: spacing.sm,
