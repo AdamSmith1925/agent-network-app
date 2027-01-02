@@ -309,3 +309,21 @@ export function screenForPaneSelection(sel: PaneSelection): { name: 'agents' } |
   if (!sel.detail || !sel.selectedAlias) return { name: 'agents' };
   return { name: sel.detail, alias: sel.selectedAlias };
 }
+
+/**
+ * Multi-pane (desktop / two-pane) agent list press handler:
+ * - Clicking the currently open chat's agent deselects it and closes the chat pane (`{ name: 'agents' }`).
+ * - Clicking a different agent, a different explicit network, or while on another detail screen (e.g. `nodeInfo`)
+ *   opens that agent's chat.
+ */
+export function toggleAgentChatScreen(
+  current: { name: string; alias?: string; networkId?: string },
+  alias: string,
+  networkId?: string,
+): { name: 'agents' } | { name: 'chat'; alias: string; networkId?: string } {
+  const sameNetwork = !current.networkId || !networkId || current.networkId === networkId;
+  if (current.name === 'chat' && current.alias === alias && sameNetwork) {
+    return { name: 'agents' };
+  }
+  return { name: 'chat', alias, networkId };
+}

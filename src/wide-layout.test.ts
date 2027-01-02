@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs';
 import {
   ANDROID_TWO_PANE_MIN_WIDTH, IPAD_TWO_PANE_MIN_WIDTH, TAURI_DESKTOP_MIN_WIDTH, chooseAppLayout, isAndroidLike, isHarmonyLike, isIPadLike,
-  paneSelectionFor, screenForPaneSelection, splitsInTwoPane, twoPaneListWidth,
+  paneSelectionFor, screenForPaneSelection, splitsInTwoPane, toggleAgentChatScreen, twoPaneListWidth,
   CHAT_PANE_MIN_WIDTH, LIST_PANE_COLLAPSE_THRESHOLD, LIST_PANE_COMPACT_MAX_WIDTH, LIST_PANE_DEFAULT_WIDTH,
   LIST_PANE_EDGE_EXPAND_THRESHOLD, LIST_PANE_MAX_WIDTH, LIST_PANE_MIN_WIDTH,
   dragTwoPaneOutcome, isCompactListPaneWidth, listWidthFromDrag, parseStoredListWidth,
   parseStoredTwoPanePrefs, resolveTwoPanePref, twoPaneOrientationBucket, withUpdatedTwoPanePref,
 } from './wide-layout';
+import { agentTabReturnScreen, rememberAgentPane } from './nav-chrome';
 
 let p = 0, t = 0;
 const ck = (n: string, c: boolean) => { t++; if (c) { p++; console.log(`PASS: ${n}`); } else console.log(`FAIL: ${n}`); };
@@ -208,6 +209,41 @@ const sels = [{ detail: null }, { selectedAlias: 'x', detail: 'chat' as const },
 for (const sel of sels) {
   const back = paneSelectionFor(screenForPaneSelection(sel))!;
   ck(`panes→stack→panes identity for ${sel.detail}`, back.detail === sel.detail && back.selectedAlias === (sel as any).selectedAlias);
+}
+
+// ── click selected agent again to deselect and close chat ──
+{
+  const opened = toggleAgentChatScreen({ name: 'agents' }, '节点A', 'net_1');
+  ck('from empty agents list, clicking 节点A opens chat with networkId',
+    opened.name === 'chat' && opened.alias === '节点A' && opened.networkId === 'net_1');
+
+  const deselected = toggleAgentChatScreen(opened, '节点A', 'net_1');
+  ck('clicking the already-selected agent in chat deselects to agents (closes chat)',
+    deselected.name === 'agents');
+
+  const deselectedNoNet = toggleAgentChatScreen({ name: 'chat', alias: '节点A' }, '节点A', 'net_1');
+  ck('clicking the already-selected agent when chat has no explicit networkId still deselects',
+    deselectedNoNet.name === 'agents');
+
+  const switchedAlias = toggleAgentChatScreen(opened, '节点B', 'net_1');
+  ck('clicking a different agent switches directly to its chat',
+    switchedAlias.name === 'chat' && switchedAlias.alias === '节点B' && switchedAlias.networkId === 'net_1');
+
+  const switchedNet = toggleAgentChatScreen(opened, '节点A', 'net_2');
+  ck('clicking same alias on a different explicit network switches instead of closing',
+    switchedNet.name === 'chat' && switchedNet.alias === '节点A' && switchedNet.networkId === 'net_2');
+
+  const fromNodeInfo = toggleAgentChatScreen({ name: 'nodeInfo', alias: '节点A' }, '节点A', 'net_1');
+  ck('clicking the highlighted agent while viewing nodeInfo returns to its chat',
+    fromNodeInfo.name === 'chat' && fromNodeInfo.alias === '节点A' && fromNodeInfo.networkId === 'net_1');
+
+  // After deselecting, switching away and back to Agent tab keeps the chat closed (does not snap back).
+  let mem = rememberAgentPane(null, 'acct|hub|net_1', opened);
+  mem = rememberAgentPane(mem, 'acct|hub|net_1', deselected);
+  const backDesktop = agentTabReturnScreen('agents', 'tasks', 'desktop', mem.screen);
+  const backTwoPane = agentTabReturnScreen('agents', 'org', 'twoPane', mem.screen);
+  ck('deselected state persists across tab switch on desktop and twoPane',
+    backDesktop?.name === 'agents' && backTwoPane?.name === 'agents');
 }
 
 // ── app.json must not lock orientation (0.2.100) ──
