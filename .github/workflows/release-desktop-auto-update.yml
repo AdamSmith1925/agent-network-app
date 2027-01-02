@@ -649,6 +649,14 @@ jobs:
           releaseBody: |-
             ANet 桌面版有 macOS（Apple Silicon）与 Windows（x64）安装包；Ubuntu 24.04 在提供安装包的版本里才会出现。
 
+            What's new in 0.2.852:
+            - **手机选图直达发送前编辑与权限提示（#2665）**：手机端聊天输入区「＋ → 相册 / 拍照」选图后可直接进入发送前编辑页，支持未编辑一键发送原图或裁剪/划线后直接发送，取消不发送且自动清理临时文件；相册、相机与只读权限被拒或读取异常时给出清晰的中英文提示与前往系统设置引导，编辑产物保留字节质量避免二次压缩失真；桌面端保持多文件直入附件栏习惯不变。
+            - **Mobile pre-send photo editing flow & bilingual permission prompts (#2665)**: Picking or taking a photo from the mobile chat "+" panel now opens the pre-send editor directly, letting you send the original immediately or send after cropping/drawing while discarding temp files on cancel; denied photo/camera/read-only permissions and picker failures now show clear bilingual prompts with Settings guidance, and edited outputs preserve quality without double-compression while desktop keeps its multi-file attachment bar flow.
+            - **图片编辑页比例裁剪、90° 旋转、大图防 OOM 与高清导出（#2664）**：图片编辑器新增自由 / 1:1 / 4:3 / 3:4 / 16:9 / 9:16 比例胶囊与旋转 90° 交互，打开图片前先探测元信息并启用大图防 OOM 守卫（超 50 MB / 16000 px / 6400 万像素拦截提示，≥10 MB / ≥8000 px 自动降采样高清工作副本）；移动端纯裁剪/旋转原生直出、含划线高清导出至 2048 px，切后台自动收敛手势并支持 `presend` 模式。
+            - **Image editor aspect presets, 90° rotate, OOM guard, and HD export (#2664)**: Upgraded the image editor UI with Free / 1:1 / 4:3 / 3:4 / 16:9 / 9:16 aspect pills and 90° rotation, pre-decode metadata probing with large-image OOM protection (blocking >50 MB / >16000 px / >64 MP and downsampling ≥10 MB / ≥8000 px images into an HD working copy), native high-res export up to 2048 px, background gesture cancellation, and `presend` mode support.
+            - **图片编辑核心模型、大图门禁与受管临时文件治理（#2663）**：补齐跨端固定比例裁剪与 90° 旋转纯几何模型（标注与裁剪框随旋转像素对齐，完整纳入撤销/重做/清空）、大图防 OOM 门禁与导出尺寸策略，以及 `anet-img-edit/` 受管临时文件目录清理与冷启动孤儿回收机制（纯本地处理，不记录图片内容或本地路径）。
+            - **Image editor core model, OOM limits, and managed temp-file lifecycle (#2663)**: Added cross-platform fixed-aspect crop and 90° rotation geometry (keeping strokes and crops pixel-locked with full undo/redo/clear), large-image OOM limits and HD export sizing helpers, and managed `anet-img-edit/` temp-file cleanup with cold-start orphan sweeping (100% local processing with zero path or payload logging).
+
             What's new in 0.2.851:
             - **跨 Hub 联邦消息展示解包（#2661）**：在客户端聊天展示层解包 Hub 跨 Hub 联邦消息的 `externalText` 防注入外壳，自动还原真实换行、Markdown 排版与转义字符并剥离危险 bidi/行分隔控制符；覆盖聊天消息气泡、复制、转发、展开预览、会话搜索、Agent 列表摘要与收件箱预览，同时保留「外部 Hub」来源徽标且对非标准格式严格原样返回。
             - **Cross-Hub federated message display unwrapping (#2661)**: Unwraps the Hub `externalText` safety envelope in the client display layer to restore real newlines, Markdown formatting, and escaped characters while stripping dangerous bidi and line-separator controls across chat bubbles, copy, forward, expanded previews, in-chat search, Agent list previews, and inbox previews; preserves the "External Hub" origin badge and fails closed on non-matching text.
@@ -1579,66 +1587,6 @@ jobs:
             - 名片里点「查看原始 AGENTS.md」不再只是链接：直接打开该节点的详情并定位到规则区，
               复用现有的 read_node_rules_file 只读渲染。
             - 依赖节点上报的规则能力；老 Hub / 未上报时不显示该链接，不产生死链。
-
-            What's new in 0.2.697:
-            数字员工名片入口接线（#6140 part 2 / PR #1981）
-
-            - 会话 / Agent 列表头像、组织架构行头像、组织架构矩阵节点头像 → 打开数字员工名片
-              （头像点击不冒泡到行，点行仍是进会话 / 进节点）。
-            - 聊天头像保持原「发送者信息」面板；面板内新增名片块（仅托管节点显示），
-              老 Hub 0.9.3 返回 404 或无托管块时平滑退化为原面板，不报错。
-            - 全局只有一份名片宿主，随 App 生命周期存在；名片内「发消息」复用现有会话导航。
-
-            What's new in 0.2.696:
-            - 新增：聊天支持「只看与我相关」过滤开关，按账号记住状态（#6143）。
-
-            What's new in 0.2.695:
-            - 新增：外观支持多主题，默认中性（Neutral），可选「暖光」主题（#6142）。
-            - 新增：Git worktree 向导开关、详情卡片与安全删除选项（#6141）。
-            - 修复：组织矩阵子团队数量文案的单花括号插值，并给全部 i18n 表加守卫（#6129）。
-
-            What's new in 0.2.694:
-            - 新增：桌面与移动端「需要你」零噪音提醒条，把待你处理的事项集中到一处（#6134）。
-            - 新增：Codex 登录改为单节点 Device Code 弹窗，并显示脱敏账号卡片（#6138）。
-
-            What's new in 0.2.693:
-            - 修复：手机端组织详情里子团队被嵌套滚动高度截断，第 7 行之后滚不出来（#6128）。
-            - 新增：桌面端组织矩阵默认展开二级子团队、保留 0 人空团队，并支持多级逐层下钻面包屑（#6129）。
-
-            What's new in 0.2.692:
-            - 修复：聊天窗整窗暖桃洗色移除，浅色回到 #f6f7f9 底 + 白卡片，强调色只用 #375ada；手机端同步停用烘焙图（#6127）。
-
-            What's new in 0.2.691:
-            - 改进：节点/人员列表改用轻量接口（light=1）并启用 ETag 条件请求，命中 304 时不再重复下载；老 Hub 自动回退到原接口（#5367）。
-
-            What's new in 0.2.690:
-            - 新增：组织「架构图」接入实时协作泡泡、真实交付物飘动动效、按需任务详情抽屉，并加离屏停摆性能护栏；Hub 侧未升级时自动降级（#6121）。
-
-            What's new in 0.2.689:
-            - 新增：组织「架构图」支持「产品线 × 岗位职能」矩阵视图（全局大图 + 分产品线聚焦），首帧秒开、复用已加载数据、零额外网络请求（#6120）。
-
-            What's new in 0.2.688:
-            - 修复：macOS 安装包的最低系统版本声明更正为 11.0（此前声明 10.13，但包为 Apple Silicon 专用，10.x 上会装完打不开）。
-
-            What's new in 0.2.687:
-            - 改进：agy 额度卡片显示当前登录账号（已脱敏），并提供一键重新登录 / 切换账号；节点详情页同步这段状态（#6115）。
-
-            What's new in 0.2.686:
-            - 改进：本地节点日志的读取改为由桌面端从受信任的配置存储里取 Hub 认证，页面不再直接持有凭据，减少凭据暴露面（#5988）。
-
-            What's new in 0.2.685:
-            - 修复：任务甘特图在手机上进度条不再被裁切，横向滚动时表头同步移动，当前聚焦的任务更容易辨认（#5424）。
-            - 修复：仪表盘手机端的迷你趋势图不再和相邻内容重叠（#5423）。
-            - 修复：Agent 列表不再重复显示 `[别名]` 前缀；Hub 版本号带 `v` 前缀也能识别；手机端 CPU 负载显示不再挤成一行（#5429）。
-
-            What's new in 0.2.684:
-            - 新增：Hub Provider 新建向导里可以直接挑「已验证」的全局 Provider 快速填入；聊天里遇到鉴权错误时可以一键跳到对应设置（#6105）。
-            - 修复：聊天附件卡片上方不再重复出现「[附件]」「📎 附件」这类多余文案，同一个附件只说明一次（#6110）。
-
-            What's new in 0.2.683:
-            - 改进：桌面「有新版本」提示可以关掉，关闭后本会话内不再反复弹出（#6101）。
-            - 新增：Hub Provider 支持连通性测试与诊断视图（含漂移对照、批量同步），粘贴的 Key 会自动去掉首尾空白（#6103）。
-            - 修复：Hub Provider 的测试结果与绑定契约对齐——未测试、主机不在白名单、空别名、Claude Agent SDK、已发现模型这些情形不再误报（#6107）。
           releaseDraft: true
           prerelease: false
           updaterJsonPreferNsis: true
