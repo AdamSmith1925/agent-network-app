@@ -332,6 +332,12 @@ export const chatTranslations = {
   'chat.processing': ['••• 正在处理…', '••• Working…'],
   'chat.cannotOpen': ['无法打开', 'Could not open'],
   // 已知的 Android 系统级选择器失效(expo/expo#50386)：说清楚怎么办，而不是扔一段 Java 异常。
+  'chat.albumPermission': ['无法访问相册。请在系统设置中允许 ANet 访问要发送的照片或视频。', 'Allow ANet to access the photos or videos you want to send in system settings.'],
+  'chat.cameraPermission': ['无法使用相机。请在系统设置中允许 ANet 使用相机。', 'Allow ANet to use the camera in system settings.'],
+  'chat.pickerSettings': ['打开设置', 'Open settings'],
+  'chat.pickerManualSettings': ['无法打开设置。请手动打开系统设置，找到 ANet 并检查应用权限。', 'Could not open settings. Open system settings, find ANet and check its permissions.'],
+  'chat.albumFailed': ['无法读取照片或视频。请检查文件是否可用及设备剩余空间，然后重试。', 'Could not read the photo or video. Check that it is available and your device has enough free space, then try again.'],
+  'chat.cameraFailed': ['无法拍照。请检查相机是否可用及设备剩余空间，然后重试。', 'Could not take a photo. Check that the camera is available and your device has enough free space, then try again.'],
   'chat.pickerNeedsRestart': ['图片/文件选择器暂时用不了，请完全退出本 App 再重新打开后重试', 'The photo/file picker is temporarily unavailable — please fully quit and reopen the app, then try again'],
   'chat.back': ['返回', 'Back'],
   'chat.toolRail.tasks': ['任务', 'Tasks'],
