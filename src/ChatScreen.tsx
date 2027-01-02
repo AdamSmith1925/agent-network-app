@@ -2129,14 +2129,19 @@ export default function ChatScreen({ cfg: accountCfg, alias, networkId, onBack, 
         return;
       }
     }
-    const inApp = openGallery(gallery, key, resolvedUri);
-    if (imagePreviewSurface(viewerEnv) !== 'window' || gallery.some(g => g.editable)) { setViewer(inApp); return; }
+    const hasEditable = gallery.some(g => g.editable);
+    // messages 是倒序(最新在前);会话图库按从旧到新、每条先发出的气泡再回复气泡。
+    const conversation = hasEditable
+      ? []
+      : conversationGallery([...messages].reverse().map(item => galleryOf([
+          ...(item._proactive ? [] : sentAttachmentViews(item, cfg.serverUrl)),
+          ...replyAttachmentViews(item, cfg.serverUrl),
+        ])));
+    const inAppGallery = !hasEditable && conversation.some(g => g.key === key) ? conversation : gallery;
+    const inApp = openGallery(inAppGallery, key, resolvedUri);
+    if (imagePreviewSurface(viewerEnv) !== 'window' || hasEditable) { setViewer(inApp); return; }
     const payload = imageWindowPayload({
-      // messages 是倒序(最新在前);会话图库按从旧到新、每条先发出的气泡再回复气泡。
-      conversation: conversationGallery([...messages].reverse().map(item => galleryOf([
-        ...(item._proactive ? [] : sentAttachmentViews(item, cfg.serverUrl)),
-        ...replyAttachmentViews(item, cfg.serverUrl),
-      ]))),
+      conversation,
       message: gallery,
       tappedKey: key,
       profileId: cfg.profileId,

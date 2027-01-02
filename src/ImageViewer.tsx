@@ -316,18 +316,56 @@ export default function ImageViewer({ state, onClose, serverUrl, token, onEdit }
           </Pressable>
         </View>
 
-        {Platform.OS === 'web' && count > 1 ? (
+        {count > 1 ? (
           <>
-            {index > 0 ? (
-              <Pressable accessibilityRole="button" accessibilityLabel="上一张" style={[styles.arrow, styles.arrowLeft]} onPress={() => go('prev', false)}>
-                <Ionicons name="chevron-back" size={26} color="#fff" />
-              </Pressable>
-            ) : null}
-            {index < count - 1 ? (
-              <Pressable accessibilityRole="button" accessibilityLabel="下一张" style={[styles.arrow, styles.arrowRight]} onPress={() => go('next', false)}>
-                <Ionicons name="chevron-forward" size={26} color="#fff" />
-              </Pressable>
-            ) : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="上一张"
+              testID="image-viewer-prev"
+              disabled={index <= 0}
+              hitSlop={8}
+              onPress={() => {
+                if (tapTimer.current) {
+                  clearTimeout(tapTimer.current);
+                  tapTimer.current = null;
+                }
+                go('prev', Platform.OS !== 'web');
+              }}
+              style={({ hovered, pressed }: any) => [
+                styles.arrow,
+                styles.arrowLeft,
+                { left: 16 + safe.paddingLeft },
+                hovered && index > 0 && styles.arrowHover,
+                pressed && index > 0 && styles.arrowPressed,
+                index <= 0 && styles.arrowDisabled,
+              ]}
+            >
+              <Ionicons name="chevron-back" size={26} color="#fff" />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="下一张"
+              testID="image-viewer-next"
+              disabled={index >= count - 1}
+              hitSlop={8}
+              onPress={() => {
+                if (tapTimer.current) {
+                  clearTimeout(tapTimer.current);
+                  tapTimer.current = null;
+                }
+                go('next', Platform.OS !== 'web');
+              }}
+              style={({ hovered, pressed }: any) => [
+                styles.arrow,
+                styles.arrowRight,
+                { right: 16 + safe.paddingRight },
+                hovered && index < count - 1 && styles.arrowHover,
+                pressed && index < count - 1 && styles.arrowPressed,
+                index >= count - 1 && styles.arrowDisabled,
+              ]}
+            >
+              <Ionicons name="chevron-forward" size={26} color="#fff" />
+            </Pressable>
           </>
         ) : null}
 
@@ -441,9 +479,12 @@ const styles = StyleSheet.create({
   topBar: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   index: { color: '#fff', fontSize: 15, fontWeight: '600', paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill, backgroundColor: 'rgba(0,0,0,0.45)', overflow: 'hidden' },
   close: { width: 36, height: 36, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.45)' },
-  arrow: { position: 'absolute', top: '50%', marginTop: -24, width: 48, height: 48, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.45)' },
+  arrow: { position: 'absolute', top: '50%', marginTop: -24, width: 48, height: 48, borderRadius: radius.pill, borderWidth: 1, borderColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.48)' },
   arrowLeft: { left: 16 },
   arrowRight: { right: 16 },
+  arrowHover: { backgroundColor: 'rgba(0,0,0,0.72)' },
+  arrowPressed: { backgroundColor: 'rgba(0,0,0,0.82)' },
+  arrowDisabled: { opacity: 0.28 },
   bottomBar: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
   bottomActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12 },
   editBtn: {

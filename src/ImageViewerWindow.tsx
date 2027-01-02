@@ -287,34 +287,72 @@ export default function ImageViewerWindow() {
 
   return (
     <View style={styles.root} testID="image-window">
-      <View
-        ref={stageRef}
-        style={[styles.stage, { cursor: canPan ? (dragging ? 'grabbing' : 'grab') : 'default' } as any]}
-        testID="image-window-stage"
-        onLayout={e => setViewport({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}
-      >
-        {currentLoaded && natural && viewport.width > 0 ? (
-          <Image
-            source={{ uri: currentLoaded.objectUrl }}
-            accessibilityLabel={current?.name}
-            testID="image-window-image"
-            resizeMode="stretch"
-            style={{
-              position: 'absolute',
-              width: w,
-              height: h,
-              left: viewport.width / 2 + view.x - w / 2,
-              top: viewport.height / 2 + view.y - h / 2,
-            }}
-          />
-        ) : error ? (
-          <Pressable accessibilityRole="button" onPress={() => { setLoadError({}); setAttempt(a => a + 1); }} style={styles.center}>
-            <Text style={styles.message}>{accountError ?? `图片加载失败(${error}) · 点击重试`}</Text>
-          </Pressable>
-        ) : (
-          <View style={styles.center}>{payload ? <ActivityIndicator color="#fff" /> : <Text style={styles.message}>等待图片…</Text>}</View>
-        )}
-        {note ? <Text style={styles.note} testID="image-window-note">{note}</Text> : null}
+      <View style={styles.stageWrap}>
+        <View
+          ref={stageRef}
+          style={[styles.stage, { cursor: canPan ? (dragging ? 'grabbing' : 'grab') : 'default' } as any]}
+          testID="image-window-stage"
+          onLayout={e => setViewport({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}
+        >
+          {currentLoaded && natural && viewport.width > 0 ? (
+            <Image
+              source={{ uri: currentLoaded.objectUrl }}
+              accessibilityLabel={current?.name}
+              testID="image-window-image"
+              resizeMode="stretch"
+              style={{
+                position: 'absolute',
+                width: w,
+                height: h,
+                left: viewport.width / 2 + view.x - w / 2,
+                top: viewport.height / 2 + view.y - h / 2,
+              }}
+            />
+          ) : error ? (
+            <Pressable accessibilityRole="button" onPress={() => { setLoadError({}); setAttempt(a => a + 1); }} style={styles.center}>
+              <Text style={styles.message}>{accountError ?? `图片加载失败(${error}) · 点击重试`}</Text>
+            </Pressable>
+          ) : (
+            <View style={styles.center}>{payload ? <ActivityIndicator color="#fff" /> : <Text style={styles.message}>等待图片…</Text>}</View>
+          )}
+          {note ? <Text style={styles.note} testID="image-window-note">{note}</Text> : null}
+        </View>
+        {images.length > 1 ? (
+          <>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="上一张 (←)"
+              testID="image-window-stage-prev"
+              disabled={index <= 0}
+              onPress={() => step('prev')}
+              style={({ hovered, pressed }: any) => [
+                styles.stageArrow,
+                styles.stageArrowLeft,
+                hovered && index > 0 && styles.stageArrowHover,
+                pressed && index > 0 && styles.stageArrowPressed,
+                index <= 0 && styles.stageArrowDisabled,
+              ]}
+            >
+              <Ionicons name="chevron-back" size={26} color="#fff" />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="下一张 (→)"
+              testID="image-window-stage-next"
+              disabled={index >= images.length - 1}
+              onPress={() => step('next')}
+              style={({ hovered, pressed }: any) => [
+                styles.stageArrow,
+                styles.stageArrowRight,
+                hovered && index < images.length - 1 && styles.stageArrowHover,
+                pressed && index < images.length - 1 && styles.stageArrowPressed,
+                index >= images.length - 1 && styles.stageArrowDisabled,
+              ]}
+            >
+              <Ionicons name="chevron-forward" size={26} color="#fff" />
+            </Pressable>
+          </>
+        ) : null}
       </View>
 
       <View style={styles.toolbar} testID="image-window-toolbar">
@@ -368,7 +406,27 @@ const CONTROL = 32;
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: BG },
+  stageWrap: { flex: 1, position: 'relative' },
   stage: { flex: 1, overflow: 'hidden', backgroundColor: BG, userSelect: 'none' } as any,
+  stageArrow: {
+    position: 'absolute',
+    top: '50%',
+    marginTop: -24,
+    width: 48,
+    height: 48,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.48)',
+    cursor: 'pointer',
+  } as any,
+  stageArrowLeft: { left: 16 },
+  stageArrowRight: { right: 16 },
+  stageArrowHover: { backgroundColor: 'rgba(0,0,0,0.72)' },
+  stageArrowPressed: { backgroundColor: 'rgba(0,0,0,0.82)' },
+  stageArrowDisabled: { opacity: 0.28, cursor: 'default' } as any,
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   message: { color: '#c8c8cc', fontSize: 13 },
   note: { position: 'absolute', bottom: 12, alignSelf: 'center', color: '#fff', fontSize: 13, paddingVertical: 6, paddingHorizontal: 14, borderRadius: radius.pill, backgroundColor: 'rgba(0,0,0,0.6)', overflow: 'hidden' },

@@ -2,6 +2,7 @@
 // which surface a click opens, the payload (and that it never carries a token), the conversation
 // gallery + navigation index, window geometry, zoom/pan, keys, and the opener's window reuse
 // (openImageWindow against a stubbed Tauri bridge).
+import { readFileSync } from 'node:fs';
 import * as m from './image-window-model';
 import { stepViewerIndex, viewerIndexLabel, type ViewerImage } from './image-viewer-model';
 
@@ -180,6 +181,18 @@ ck('0 fit, 1 actual, +/- zoom', m.windowKeyAction({ key: '0' }) === 'fit' && m.w
   delete g.__TAURI_INTERNALS__;
   ck('no Tauri → false', (await openImageWindow(pay('b', Date.now()))) === false);
   console.warn = origWarn;
+}
+
+// ── stage left/right navigation buttons wiring ──────────────────────────────
+{
+  const winSrc = readFileSync(new URL('./ImageViewerWindow.tsx', import.meta.url), 'utf8').replace(/\r\n?/g, '\n');
+  ck('ImageViewerWindow renders left/right stage browse buttons outside stageRef (no drag/dblclick bleed)',
+    winSrc.includes('testID="image-window-stage-prev"')
+    && winSrc.includes('testID="image-window-stage-next"')
+    && winSrc.includes("onPress={() => step('prev')}")
+    && winSrc.includes("onPress={() => step('next')}")
+    && winSrc.indexOf('testID="image-window-stage"') < winSrc.indexOf('testID="image-window-stage-prev"')
+    && winSrc.indexOf('testID="image-window-stage-prev"') < winSrc.indexOf('testID="image-window-toolbar"'));
 }
 
 console.log(`\nimage-window-model: ${p}/${t} passed`);

@@ -284,6 +284,16 @@ async function openChat(page) {
   await page.keyboard.press('ArrowLeft');
   await page.waitForTimeout(300);
   ck(tag, '← → back to 1/4', (await page.getByTestId('image-window-index').innerText()) === '1/4');
+  // side overlay prev/next buttons on the image stage
+  const stagePrev = page.getByTestId('image-window-stage-prev');
+  const stageNext = page.getByTestId('image-window-stage-next');
+  ck(tag, 'stage prev/next buttons visible on left/right of image', (await stagePrev.count()) === 1 && (await stageNext.count()) === 1);
+  await stageNext.click();
+  await page.waitForFunction(() => document.querySelector('[data-testid="image-window-index"]')?.textContent === '2/4', null, { timeout: 5000 }).catch(() => {});
+  ck(tag, 'stage next button → 2/4', (await page.getByTestId('image-window-index').innerText()) === '2/4');
+  await stagePrev.click();
+  await page.waitForFunction(() => document.querySelector('[data-testid="image-window-index"]')?.textContent === '1/4', null, { timeout: 5000 }).catch(() => {});
+  ck(tag, 'stage prev button → back to 1/4', (await page.getByTestId('image-window-index').innerText()) === '1/4');
   const sb = await page.getByTestId('image-window-stage').boundingBox();
   await page.mouse.move(sb.x + sb.width * 0.7, sb.y + sb.height * 0.4);
   await page.mouse.wheel(0, -300);
