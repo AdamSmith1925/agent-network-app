@@ -12,7 +12,7 @@ type Session = ReturnType<typeof albumSession>;
 type Page = 'selected' | 'preview' | 'edit';
 type State = { session: Session; page: Page; index: number; original: boolean };
 
-export function useAlbumPreview({ scope, enabled, desktop, attached, attachedRef, setAttached, append, submit, setSendOriginal, hasText }: {
+export function useAlbumPreview({ scope, enabled, desktop, attached, attachedRef, setAttached, append, sendOriginal, setSendOriginal }: {
   scope: string | null;
   enabled: boolean;
   desktop: boolean;
@@ -20,15 +20,13 @@ export function useAlbumPreview({ scope, enabled, desktop, attached, attachedRef
   attachedRef: { current: PickedImage[] };
   setAttached: (items: PickedImage[]) => void;
   append: (items: PickedImage[]) => void;
-  submit: () => Promise<void>;
+  sendOriginal: boolean;
   setSendOriginal: (original: boolean) => void;
-  hasText: boolean;
 }) {
   const mobile = !desktop && ['android', 'ios'].includes(layoutOs());
   const [state, setState] = useState<State | null>(null);
   const active = useRef<Session | null>(null);
   const generation = useRef(0);
-  const pending = useRef<PickedImage[] | null>(null);
   const available = mobile && enabled;
 
   useLayoutEffect(() => {
@@ -37,29 +35,23 @@ export function useAlbumPreview({ scope, enabled, desktop, attached, attachedRef
       generation.current++;
       active.current?.cancel();
       active.current = null;
-      pending.current = null;
     };
   }, [scope, available]);
 
   useLayoutEffect(() => {
-    // Only submit a complete batch committed in this conversation.
-    if (pending.current === attached) {
-      pending.current = null;
-      void submit();
-    }
     if (active.current && active.current.base !== attached) {
       active.current.cancel();
       active.current = null;
       setState(null);
     }
-  }, [attached, submit]);
+  }, [attached]);
 
   function open(picks: PickedImage[] | null) {
     const session = albumSession(attachedRef.current, picks, releasePhotoAttachment);
     if (!session.count) { session.cancel(); return; }
     active.current?.cancel();
     active.current = session;
-    setState({ session, page: picks ? 'selected' : 'preview', index: 0, original: true });
+    setState({ session, page: picks ? 'selected' : 'preview', index: 0, original: picks ? true : sendOriginal });
   }
 
   async function pick() {
@@ -82,18 +74,19 @@ export function useAlbumPreview({ scope, enabled, desktop, attached, attachedRef
     open(picks);
   }
 
-  function finish(send: boolean) {
+  // Confirming from either selection or preview always stages items into the composer draft
+  // and returns to chat without calling send (#115).
+  function finish(applyOriginal: boolean) {
     if (!state || active.current !== state.session) return;
-    const next = state.session.commit(attachedRef.current, send && state.original);
+    const next = state.session.commit(attachedRef.current, applyOriginal && state.original);
     if (!next) return;
     active.current = null;
     setState(null);
-    if (!send) {
+    if (applyOriginal) setSendOriginal(state.original);
+    if (state.session.fromPicker) {
       append(next.slice(state.session.base.length));
       return;
     }
-    pending.current = next;
-    if (!state.original) setSendOriginal(false);
     attachedRef.current = next;
     setAttached(next);
   }
@@ -118,8 +111,7 @@ export function useAlbumPreview({ scope, enabled, desktop, attached, attachedRef
   } : undefined;
   const preview: AlbumControls | undefined = state?.page === 'preview' ? {
     index: state.index, count: state.session.count, original: state.original,
-    sendCount: attached.length + (state.session.fromPicker ? state.session.count : 0),
-    withDraft: hasText || attached.length > (state.session.fromPicker ? 0 : state.session.count),
+    sendCount: state.session.count,
     move: by => setState(prev => prev && prev.session === state.session
       ? { ...prev, index: Math.max(0, Math.min(prev.session.count - 1, prev.index + by)) } : prev),
     toggleOriginal: () => setState({ ...state, original: !state.original }),

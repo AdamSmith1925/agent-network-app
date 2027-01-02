@@ -28,18 +28,18 @@ function setup(preview = true, draft: PickedImage[] = []) {
 }
 
 for (const source of [a, [a]]) {
-  for (const result of [a, edited]) {
+  for (const [result, wasEdited] of [[a, false], [edited, true]] as const) {
     const { session, state } = setup(true, [b]);
     session.picked(source);
     assert.equal(state.shown, a);
     assert.deepEqual(state.draft, [b]);
     assert.equal(session.takeSend(state.draft), false);
-    session.send(a, a.uri, result);
-    session.send(a, a.uri, result);
+    session.send(a, a.uri, result, wasEdited);
+    session.send(a, a.uri, result, wasEdited);
     session.close(a);
     assert.equal(state.shown, null);
-    assert.deepEqual(state.draft, [b, { ...result, preserveImageBytes: true }]);
-    assert.equal(session.takeSend(state.draft), true);
+    assert.deepEqual(state.draft, [b, wasEdited ? { ...result, preserveImageBytes: true } : result]);
+    // #115: confirming only stages into draft and NEVER triggers immediate send.
     assert.equal(session.takeSend(state.draft), false);
     assert.deepEqual(state.released, []);
   }
@@ -50,13 +50,13 @@ for (const source of [a, [a]]) {
   session.picked([]);
   session.picked(a);
   session.close(a);
-  session.send(a, a.uri, edited);
+  session.send(a, a.uri, edited, true);
   assert.equal(session.takeSend(state.draft), false);
   assert.deepEqual(state.released, [edited]);
   session.picked(a);
   leave();
   session.picked(b);
-  session.send(a, a.uri, edited);
+  session.send(a, a.uri, edited, true);
   assert.deepEqual(state.draft, []);
   assert.equal(session.takeSend(state.draft), false);
 }
@@ -70,8 +70,18 @@ for (const [preview, items] of [[false, [a]], [true, [video]], [true, [a, b]], [
 {
   const { session, state } = setup(true, Array(MAX_DRAFT_IMAGES).fill(b));
   session.picked(a);
-  session.send(a, a.uri, edited);
+  session.send(a, a.uri, edited, true);
   assert.equal(state.released.length, 1);
+  assert.equal(session.takeSend(state.draft), false);
+}
+{
+  // Accumulating multiple single-photo confirmations into the same composer draft without auto-sending.
+  const { session, state } = setup(true, []);
+  session.picked(a);
+  session.send(a, a.uri, a, false);
+  session.picked(b);
+  session.send(b, b.uri, edited, true);
+  assert.deepEqual(state.draft, [a, { ...edited, preserveImageBytes: true }]);
   assert.equal(session.takeSend(state.draft), false);
 }
 {
@@ -87,4 +97,4 @@ for (const [preview, items] of [[false, [a]], [true, [video]], [true, [a, b]], [
   outboxRemove('first');
   assert.deepEqual(outboxAttachmentUris(), new Set([b.uri]));
 }
-console.log('PASS camera, album, direct and edited send, duplicate callbacks, cancel, stale chat, batch order, rejection');
+console.log('PASS camera, album, direct and edited draft staging, zero auto-send, duplicate callbacks, cancel, stale chat, batch order, rejection');

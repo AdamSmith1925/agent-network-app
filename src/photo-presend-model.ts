@@ -12,7 +12,6 @@ export function createPhotoPresend({
 }) {
   let active = false;
   let editing: Photo | null = null;
-  let pending: Photo | null = null;
   let committed: string | null = null;
   function close(image: Photo | null) {
     if (!image || editing !== image) return;
@@ -26,13 +25,12 @@ export function createPhotoPresend({
       return () => {
         active = false;
         editing = null;
-        pending = null;
       };
     },
     picked(selection: Photo[] | Photo | null) {
       const items = Array.isArray(selection) ? selection : selection ? [selection] : [];
       if (!active) return items.forEach(release);
-      // Never send a batch from a screen that previews just one item.
+      // Never preview a batch from a screen that edits just one item.
       if (!preview || items.length !== 1 || !canAnnotateDraftItem(items[0])) {
         if (items.length) append(items);
         return;
@@ -41,7 +39,7 @@ export function createPhotoPresend({
       display(editing);
     },
     close,
-    send(image: Photo | null, originalUri: string, result: Photo) {
+    send(image: Photo | null, originalUri: string, result: Photo, edited?: boolean) {
       if (!active || !image || editing !== image || originalUri !== image.uri) {
         // A stale export still owns its output, unless a duplicate callback
         // refers to the exact file already handed over to the draft.
@@ -50,13 +48,13 @@ export function createPhotoPresend({
       }
       committed = result.uri;
       close(image);
-      pending = { ...result, preserveImageBytes: true };
-      append([pending]);
+      const wasEdited = edited ?? result.uri !== originalUri;
+      append([wasEdited ? { ...result, preserveImageBytes: true } : result]);
     },
-    takeSend(accepted: readonly Photo[]): boolean {
-      const item = pending;
-      pending = null;
-      return active && !!item && accepted.includes(item);
+    takeSend(_accepted: readonly Photo[]): boolean {
+      // Confirming in the pre-send editor only adds the photo to the composer draft;
+      // users manually trigger chat send after typing optional text (#115).
+      return false;
     },
   };
 }
