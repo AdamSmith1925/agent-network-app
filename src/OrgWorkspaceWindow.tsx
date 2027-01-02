@@ -10,7 +10,8 @@ import type { HubConfig } from './api';
 import { loadConfig, loadHubProfile, onDesktopThemeStorageChange } from './storage';
 import { sameServer } from './image-window-model';
 import { applyWindowBackground } from './window-background';
-import { followThemeInSettingsTitleBar, openSettingsWindow, SETTINGS_SESSION_EVENT } from './desktop-settings-window';
+import { followThemeInSettingsTitleBar, openSettingsWindow, setCurrentWindowSettingsContext, SETTINGS_SESSION_EVENT } from './desktop-settings-window';
+import { currentWindowLabel } from './window-shell';
 import { openRememberedChatWindow } from './desktop-chat-windows';
 import { maskedHubHost } from './mask-hub-address';
 import { LOCAL_HUB_PROFILE_ID } from './local-hub';
@@ -63,6 +64,13 @@ export default function OrgWorkspaceWindow() {
     doc.addEventListener('keydown', onKeyDown);
     return () => { doc.removeEventListener('keydown', onKeyDown); };
   }, []);
+
+  useEffect(() => {
+    setCurrentWindowSettingsContext({
+      profileId: cfg?.profileId ?? scope?.profileId ?? null,
+      ownerWindow: currentWindowLabel() ?? undefined,
+    });
+  }, [cfg?.profileId, scope?.profileId]);
 
   useEffect(() => {
     let alive = true;

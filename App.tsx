@@ -36,7 +36,7 @@ import { loadAiAssistantPrefs, setAiAssistantEnabled } from './src/ai-assistant-
 import type { AssistantAction } from './src/ai-assistant-model';
 import { persistUiScale } from './src/UiScaleSettings';
 import { clientLabelForLogin } from './src/login-sessions';
-import { isWindowsTauriShell, popoutChatChrome, tauriShellPlatform } from './src/window-shell';
+import { currentWindowLabel, isWindowsTauriShell, popoutChatChrome, tauriShellPlatform } from './src/window-shell';
 import DmChatScreen, { type GroupChatRef } from './src/DmChatScreen';
 import { groupNameFor, rememberGroupName } from './src/group-chat-bus';
 import type { Human } from './src/human-dm';
@@ -157,8 +157,8 @@ import OrgGoalEditorWindow from './src/OrgGoalEditorWindow';
 import { readOrgWorkspaceWindow } from './src/org-workspace-window';
 import OrgWorkspaceWindow from './src/OrgWorkspaceWindow';
 import { GlobalCallProvider } from './src/GlobalCallHost';
-import { formatPinCarrySourceLabel, loadPinnedChats, openWorkspaceWindow, requestedChatAlias, requestedChatProfileId, requestedWorkspaceProfileId, sameHubOtherProfilePins, savePinnedChats, workspaceWindowTitle, type AccountSwitchOrigin, type PinCarryCandidate } from './src/desktop-chat-menu';
-import { SETTINGS_CATEGORY_EVENT, SETTINGS_SESSION_EVENT, SETTINGS_WINDOW_LABEL, closeSettingsWindow, followThemeInSettingsTitleBar, notifySessionChanged, openSettingsWindow, requestedSettingsCategory, requestedSettingsDetail, requestedSettingsWindow, sameSessionSnapshot, settingsCategoryFromQuery, shouldApplySessionEvent, type SessionChangedPayload } from './src/desktop-settings-window';
+import { formatPinCarrySourceLabel, loadPinnedChats, openWorkspaceWindow, requestedChatAlias, requestedChatProfileId, requestedWorkspaceProfileId, sameHubOtherProfilePins, savePinnedChats, workspaceWindowLabel, workspaceWindowTitle, type AccountSwitchOrigin, type PinCarryCandidate } from './src/desktop-chat-menu';
+import { MAIN_WINDOW_LABEL, SETTINGS_CATEGORY_EVENT, SETTINGS_SESSION_EVENT, SETTINGS_WINDOW_LABEL, closeSettingsWindow, followThemeInSettingsTitleBar, loadSessionForWindow, notifySessionChanged, openSettingsWindow, requestedSettingsCategory, requestedSettingsDetail, requestedSettingsOwnerWindow, requestedSettingsProfileId, requestedSettingsWindow, sameSessionSnapshot, setCurrentWindowSettingsContext, settingsCategoryFromQuery, shouldApplySessionEvent, shouldUseBorrowedProfileSwitch, type SessionChangedPayload, type SettingsCategoryPayload } from './src/desktop-settings-window';
 import { loadChatPins, saveChatPins, togglePinned } from './src/chat-pins';
 import { ROW_MENU_EMPTY_HINT } from './src/agent-row-menu';
 import { bindUnreadProfile, getUnreadSnapshot } from './src/unread-store';
@@ -555,6 +555,7 @@ function AppRoot() {
   const { t, preference: langPreference, setPreference: setLangPreference } = useTranslation();
   const [cfg, setCfg] = useState<HubConfig | null>(null);
   useEffect(() => cfg ? watchModelDisplayPrefs(cfg) : undefined, [cfg?.serverUrl, cfg?.token, cfg?.profileId, cfg?.username]);
+  const emitSessionSyncRef = useRef<(nextProfileId: string | null | undefined) => Promise<void>>(async () => {});
   // #552 —— 保存的网络过期了(登录时落的是个人网络,之后管理员把人拉进团队并授权 Agent):改内存里的 cfg、
   // 落到这个账号上(不切当前账号),并换一个新 cfg 对象让各页面按新网络重读。发送路径(api.ts sendTask)
   // 和下面的启动 / 切账号复核都走这里。
@@ -566,8 +567,8 @@ function AppRoot() {
     target.networkId = networkId;
     void persistProfileNetworkId(target, networkId)
       .then(() => {
-        if (prevNetworkId !== networkId && tauriDesktop && !initialWorkspaceProfile && !initialChat) {
-          void notifySessionChanged(settingsWindow ? SETTINGS_WINDOW_LABEL : 'main');
+        if (prevNetworkId !== networkId) {
+          void emitSessionSyncRef.current(sessionIdOf(target) ?? null);
         }
       })
       .catch(() => { /* 下次启动的复核会再改一次 */ });
@@ -652,6 +653,8 @@ function AppRoot() {
   const initialChatProfile = useMemo(() => requestedChatProfileId(), []);
   // 应用多开(Vincent 2026-09-07):?workspace=<profileId> 的窗口只「借用」那个账号,不动全局「当前账号」。
   const initialWorkspaceProfile = useMemo(() => requestedWorkspaceProfileId(), []);
+  const initialSettingsProfile = useMemo(() => requestedSettingsProfileId(), []);
+  const initialSettingsOwnerWindow = useMemo(() => requestedSettingsOwnerWindow(), []);
   const borrowedProfile = initialWorkspaceProfile ?? initialChatProfile;
   // Repaint after each valid channel edit without losing the open menu, input focus or map.
   useSyncExternalStore(onThemeChange, themeVisualKey, themeVisualKey);
@@ -850,6 +853,54 @@ function AppRoot() {
   // 0.2.76 系统栏托盘:只有主窗口接(分离聊天窗/工作区窗/设置窗不接,否则一个 app 多个托盘项)。
   // 托盘点某个 agent → 打开那个会话。
   const trayWindow = tauriDesktop && !initialChat && !initialWorkspaceProfile && !settingsWindow;
+  const workspaceWindow = tauriDesktop && !!initialWorkspaceProfile && !initialChat && !settingsWindow;
+  const syncsWithSettings = trayWindow || workspaceWindow || settingsWindow;
+  const myWindowLabel = useMemo(() => {
+    if (settingsWindow) return SETTINGS_WINDOW_LABEL;
+    const detected = currentWindowLabel();
+    if (initialWorkspaceProfile) {
+      return detected && detected !== MAIN_WINDOW_LABEL ? detected : workspaceWindowLabel(initialWorkspaceProfile);
+    }
+    return detected ?? MAIN_WINDOW_LABEL;
+  }, [settingsWindow, initialWorkspaceProfile]);
+  // #102: 独立设置窗记录触发它的窗口标识与绑定账号，切窗点 ⚙️ 复用或 focus 时严格跟随触发窗口，不回退全局本机工作区。
+  const settingsOwnerWindowRef = useRef<string>(initialSettingsOwnerWindow ?? MAIN_WINDOW_LABEL);
+  const settingsBoundProfileIdRef = useRef<string | null>(initialSettingsProfile);
+  const sessionReloadSeqRef = useRef(0);
+  useLayoutEffect(() => {
+    if (settingsWindow) return;
+    setCurrentWindowSettingsContext({
+      profileId: sessionIdOf(cfg) ?? null,
+      ownerWindow: myWindowLabel,
+    });
+  }, [cfg?.profileId, myWindowLabel, settingsWindow]);
+  const emitSessionSync = async (nextProfileId: string | null | undefined) => {
+    if (!syncsWithSettings && !tauriDesktop) return;
+    const resolvedId = nextProfileId?.trim() || null;
+    if (settingsWindow) {
+      settingsBoundProfileIdRef.current = resolvedId;
+      await notifySessionChanged({
+        source: SETTINGS_WINDOW_LABEL,
+        targetWindow: settingsOwnerWindowRef.current,
+        profileId: resolvedId,
+        explicitProfile: true,
+      });
+      return;
+    }
+    if (trayWindow || workspaceWindow) {
+      await notifySessionChanged({
+        source: myWindowLabel,
+        targetWindow: SETTINGS_WINDOW_LABEL,
+        profileId: resolvedId,
+        explicitProfile: true,
+      });
+      return;
+    }
+    if (tauriDesktop) {
+      await notifySessionChanged({ source: myWindowLabel, profileId: resolvedId, explicitProfile: true });
+    }
+  };
+  emitSessionSyncRef.current = emitSessionSync;
   // #7017: 主窗口与独立工作区窗口标题同步展示本地备注名 + 脱敏 Hub，便于双窗并行一眼区分。
   useEffect(() => {
     if (!cfg || dedicatedChatWindow || settingsWindow) return;
@@ -878,7 +929,10 @@ function AppRoot() {
   }, [cfg?.profileId, cfg?.serverUrl, trayWindow]);
   const cfgRef = useRef<HubConfig | null>(cfg);
   cfgRef.current = cfg;
-  const reloadMainSession = useRef<(resetScreen?: boolean) => Promise<void>>(async () => {});
+  const reloadMainSession = useRef<(
+    resetScreen?: boolean,
+    opts?: { profileId?: string | null; explicitProfile?: boolean; ownerWindow?: string | null; leaveLogin?: boolean },
+  ) => Promise<void>>(async () => {});
   const verifyRestoredAccountChat = (gen: number, targetProfileId: string, targetCfg: HubConfig, restoredEntry: RecalledAccountLastChat) => {
     const restored = restoredEntry.screen;
     void (async () => {
@@ -908,12 +962,46 @@ function AppRoot() {
     })();
   };
 
-  reloadMainSession.current = async (resetScreen = true) => {
+  reloadMainSession.current = async (resetScreen = true, opts) => {
+    const reloadSeq = ++sessionReloadSeqRef.current;
     const startGen = accountRestoreGenRef.current;
+    if (settingsWindow && opts?.ownerWindow?.trim()) {
+      settingsOwnerWindowRef.current = opts.ownerWindow.trim();
+    }
+    if (settingsWindow && opts?.explicitProfile) {
+      settingsBoundProfileIdRef.current = opts.profileId?.trim() || null;
+    }
+    const targetProfileId = opts?.explicitProfile
+      ? (opts.profileId?.trim() || null)
+      : settingsWindow
+        ? settingsBoundProfileIdRef.current
+        : workspaceWindow
+          ? (sessionIdOf(cfgRef.current) ?? initialWorkspaceProfile)
+          : undefined;
+    const ownerWindow = settingsWindow ? settingsOwnerWindowRef.current : myWindowLabel;
     const prevCfg = cfgRef.current;
-    const next = await loadConfig();
-    if (accountRestoreGenRef.current !== startGen) return;
-    if (sameSessionSnapshot(cfgRef.current, next)) return;
+    let next: HubConfig | null = opts?.explicitProfile && !targetProfileId
+      ? null
+      : await loadSessionForWindow(targetProfileId, ownerWindow, {
+          loadProfile: loadHubProfile,
+          loadActive: loadConfig,
+          sessionIdOf,
+        });
+    if (sessionReloadSeqRef.current !== reloadSeq || accountRestoreGenRef.current !== startGen) return;
+    if (tauriDesktop && next?.profileId === LOCAL_HUB_PROFILE_ID) {
+      const local = await startLocalHub().catch(() => null);
+      if (sessionReloadSeqRef.current !== reloadSeq || accountRestoreGenRef.current !== startGen) return;
+      if (local?.session) next = local.session;
+    }
+    if (settingsWindow && next) {
+      settingsBoundProfileIdRef.current = sessionIdOf(next) ?? settingsBoundProfileIdRef.current;
+    }
+    if (sameSessionSnapshot(cfgRef.current, next)) {
+      if (settingsWindow && opts?.leaveLogin && next) {
+        setScreen(curr => (curr.name === 'login' ? { name: 'agents' } : curr));
+      }
+      return;
+    }
     const gen = ++accountRestoreGenRef.current;
     clearConditionalReads();
     clearSwrMemoryCaches();
@@ -935,33 +1023,46 @@ function AppRoot() {
       if (next && nextId && restoredEntry) verifyRestoredAccountChat(gen, nextId, next, restoredEntry);
     }
     else if (!next) setScreen({ name: 'login' });
+    else if (settingsWindow && opts?.leaveLogin) setScreen(curr => (curr.name === 'login' ? { name: 'agents' } : curr));
   };
   useEffect(() => {
-    if (!trayWindow && !settingsWindow) return;
-    const myLabel = settingsWindow ? SETTINGS_WINDOW_LABEL : 'main';
+    if (!syncsWithSettings) return;
     let dead = false;
     let unlisten: (() => void) | undefined;
     void import('@tauri-apps/api/event').then(async ({ listen }) => {
       const stop = await listen<SessionChangedPayload>(SETTINGS_SESSION_EVENT, (event) => {
-        if (!shouldApplySessionEvent(myLabel, event.payload)) return;
-        void reloadMainSession.current(trayWindow);
+        const boundOwner = settingsWindow ? settingsOwnerWindowRef.current : undefined;
+        if (!shouldApplySessionEvent(myWindowLabel, event.payload, boundOwner)) return;
+        const payload = event.payload;
+        void reloadMainSession.current(!settingsWindow, {
+          ownerWindow: payload?.ownerWindow,
+          profileId: payload?.profileId,
+          explicitProfile: payload?.explicitProfile,
+          leaveLogin: Boolean(payload?.ownerWindow),
+        });
       });
       if (dead) stop();
       else unlisten = stop;
     }).catch(() => {});
     return () => { dead = true; unlisten?.(); };
-  }, [trayWindow, settingsWindow]);
+  }, [syncsWithSettings, settingsWindow, myWindowLabel]);
   useEffect(() => {
     if (!settingsWindow) return;
     let dead = false;
     let unlisten: (() => void) | undefined;
     void import('@tauri-apps/api/event').then(async ({ listen }) => {
-      const stop = await listen<{ category?: string; detail?: string }>(SETTINGS_CATEGORY_EVENT, (event) => {
-        void reloadMainSession.current(false);
-        const category = settingsCategoryFromQuery(event.payload?.category ?? null);
+      const stop = await listen<SettingsCategoryPayload>(SETTINGS_CATEGORY_EVENT, (event) => {
+        const payload = event.payload;
+        void reloadMainSession.current(false, {
+          ownerWindow: payload?.ownerWindow,
+          profileId: payload?.profileId,
+          explicitProfile: payload?.explicitProfile,
+          leaveLogin: true,
+        });
+        const category = settingsCategoryFromQuery(payload?.category ?? null);
         if (!category) return;
         rememberSettingsCategory(category);
-        const detail = settingsDetailFromQuery(event.payload?.detail);
+        const detail = settingsDetailFromQuery(payload?.detail);
         if (detail) requestSettingsDetail(detail);
         setSettingsViewKey(n => n + 1);
       });
@@ -1022,11 +1123,9 @@ function AppRoot() {
     setReauthProfile(null);
     setShowRemoteLogin(false);
     setScreen({ name: 'login' });
-    if (settingsWindow || trayWindow) {
-      await notifySessionChanged(settingsWindow ? SETTINGS_WINDOW_LABEL : 'main');
+    if (syncsWithSettings || tauriDesktop) {
+      await emitSessionSync(null);
       if (settingsWindow) await closeSettingsWindow();
-    } else if (tauriDesktop) {
-      await notifySessionChanged();
     }
   };
 
@@ -1047,8 +1146,8 @@ function AppRoot() {
     if (!(await hydrateProfileLocalState(next, gen)) || accountRestoreGenRef.current !== gen) return;
     setCfg(next);
     setScreen(next ? { name: 'agents' } : { name: 'login' });
-    if (settingsWindow || trayWindow) {
-      await notifySessionChanged(settingsWindow ? SETTINGS_WINDOW_LABEL : 'main');
+    if (syncsWithSettings) {
+      await emitSessionSync(sessionIdOf(next) ?? null);
       if (settingsWindow && !next) await closeSettingsWindow();
     }
   };
@@ -1064,19 +1163,24 @@ function AppRoot() {
     setCfg(next);
     setShowRemoteLogin(false);
     setScreen(next ? { name: 'agents' } : { name: 'login' });
-    if (settingsWindow || trayWindow) await notifySessionChanged(settingsWindow ? SETTINGS_WINDOW_LABEL : 'main');
+    if (syncsWithSettings) await emitSessionSync(sessionIdOf(next) ?? null);
   };
 
   const activateProfile = async (profileId: string, stay = false) => {
     // Local workspace:先启动本地 Hub(钥匙串凭据丢了会在这里自动恢复),再切 profile。
-    // 工作区窗口里切账号只换这个窗口,不改主窗口的「当前账号」。
+    // 工作区窗口（及绑定到工作区窗口的独立设置窗）里切账号只换该窗口，不改主窗口的「当前账号」。
     // #467:条件 GET 记着的正文按账号分开,换账号时仍整个清掉(conditional-get.ts)。
     const gen = ++accountRestoreGenRef.current;
     const prevCfg = cfgRef.current;
     clearConditionalReads();
     clearSwrMemoryCaches();
     clearWarmResumeState();
-    const next = await activateHubProfile(profileId, { isDesktop: () => tauriDesktop, startLocalHub, switchHubProfile: initialWorkspaceProfile ? loadHubProfile : switchHubProfile });
+    const borrowSwitch = shouldUseBorrowedProfileSwitch({
+      isWorkspaceWindow: Boolean(initialWorkspaceProfile),
+      isSettingsWindow: settingsWindow,
+      settingsOwnerWindow: settingsOwnerWindowRef.current,
+    });
+    const next = await activateHubProfile(profileId, { isDesktop: () => tauriDesktop, startLocalHub, switchHubProfile: borrowSwitch ? loadHubProfile : switchHubProfile });
     if (accountRestoreGenRef.current !== gen) return;
     if (!(await hydrateProfileLocalState(next, gen)) || accountRestoreGenRef.current !== gen) return;
     const prevId = sessionIdOf(prevCfg);
@@ -1092,8 +1196,8 @@ function AppRoot() {
       if (nextId && restoredEntry) verifyRestoredAccountChat(gen, nextId, next, restoredEntry);
     }
     prefetchStatus(next);
-    if (settingsWindow || (trayWindow && !initialWorkspaceProfile)) {
-      await notifySessionChanged(settingsWindow ? SETTINGS_WINDOW_LABEL : 'main');
+    if (syncsWithSettings) {
+      await emitSessionSync(nextId ?? profileId);
     }
   };
   // 设置 →「编辑」改了当前账号的 Hub 地址:从存储重新读这个账号(新地址 + 原来的令牌)、按新地址重连,人留在设置里。
@@ -1166,8 +1270,17 @@ function AppRoot() {
   // the app usable, log the diagnostic, and require a fresh login whose save
   // path now reports the error visibly.
   useEffect(() => {
-    // 分离聊天窗 / 工作区窗都按窗口借用账号(以前聊天窗用 switchHubProfile,会把主窗口的「当前账号」一起切走)。
-    Promise.all([borrowedProfile ? loadHubProfile(borrowedProfile).catch(() => loadConfig()) : loadConfig(), loadThemeMode(), loadThemeStyle(), loadThemeWhitePoint()]).then(async ([stored, mode, style, whitePoint]) => {
+    // 分离聊天窗 / 工作区窗 / 绑定账号的独立设置窗都按各自目标账号加载，避免多开时误落全局 active_profile_id。
+    const sessionLoader = settingsWindow
+      ? loadSessionForWindow(initialSettingsProfile, initialSettingsOwnerWindow ?? MAIN_WINDOW_LABEL, {
+          loadProfile: loadHubProfile,
+          loadActive: loadConfig,
+          sessionIdOf,
+        })
+      : borrowedProfile
+        ? loadHubProfile(borrowedProfile).catch(() => loadConfig())
+        : loadConfig();
+    Promise.all([sessionLoader, loadThemeMode(), loadThemeStyle(), loadThemeWhitePoint()]).then(async ([stored, mode, style, whitePoint]) => {
       if (trayWindow && !stored) setNewDesktopUser(true);
       let saved = stored;
       if (tauriDesktop && stored?.profileId === LOCAL_HUB_PROFILE_ID) {
@@ -1185,6 +1298,9 @@ function AppRoot() {
       // PR3 判据C:恢复未送达 outbox(pending 一律恢复为 failed=命运未知按未送达),
       // 注入落盘写手——此后 提交即落盘/确认才删。
       if (saved) {
+        if (settingsWindow) {
+          settingsBoundProfileIdRef.current = sessionIdOf(saved) ?? settingsBoundProfileIdRef.current;
+        }
         setCfg(saved);
         revalidateNetworkId(saved);
         const resumed = initialChat ? null : recallWarmScreen<Screen>(agentQueryScope(saved));
@@ -1199,7 +1315,7 @@ function AppRoot() {
       console.error('Failed to restore desktop session', error);
       setBooting(false);
     });
-  }, [initialChat, borrowedProfile, initialWorkspaceProfile, tauriDesktop, trayWindow]);
+  }, [initialChat, borrowedProfile, initialWorkspaceProfile, initialSettingsProfile, initialSettingsOwnerWindow, settingsWindow, tauriDesktop, trayWindow]);
 
   // R1 avatar (通信龙 07-31): hydrate the hub avatar layer from GET /api/nodes
   // so node-backed aliases render their cross-device avatar_url (Vincent changed
@@ -1607,7 +1723,7 @@ function AppRoot() {
                 setCfg(local.session);
                 setScreen(daemonSetup.landing === 'picker' ? { name: 'picker' } : { name: 'agents' });
                 prefetchStatus(local.session);
-                if (trayWindow) void notifySessionChanged('main');
+                if (syncsWithSettings) void emitSessionSync(sessionIdOf(local.session) ?? null);
               } catch (error) {
                 setLocalHubError(error instanceof Error ? error.message : String(error));
               } finally {
@@ -1627,8 +1743,8 @@ function AppRoot() {
               await hydrateProfileLocalState(saved);
               setCfg(saved);
               setScreen(initialChat ? { name: 'chat', alias: initialChat } : { name: 'agents' });
-              if (requestedSettingsWindow() || trayWindow) {
-                void notifySessionChanged(requestedSettingsWindow() ? SETTINGS_WINDOW_LABEL : 'main');
+              if (syncsWithSettings) {
+                void emitSessionSync(sessionIdOf(saved) ?? null);
               }
             }}
             onOpenCustomLogin={() => setShowRemoteLogin(true)}
@@ -1672,8 +1788,8 @@ function AppRoot() {
             await hydrateProfileLocalState(saved);
             setCfg(saved);
             setScreen(initialChat ? { name: 'chat', alias: initialChat } : { name: 'agents' });
-            if (requestedSettingsWindow() || trayWindow) {
-              void notifySessionChanged(requestedSettingsWindow() ? SETTINGS_WINDOW_LABEL : 'main');
+            if (syncsWithSettings) {
+              void emitSessionSync(sessionIdOf(saved) ?? null);
             }
           }}
         />
