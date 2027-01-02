@@ -15,6 +15,7 @@ import { useChatTheme } from './chat-theme';
 import { uiScale } from './ui-scale';
 import { elevated } from './elevation';
 import { useModalSafePadding } from './safe-area-runtime';
+import { WEB_DEFAULT_CURSOR_STYLE, WEB_NON_INTERACTIVE_PRESSABLE_PROPS } from './web-cursor';
 import { withBasePadding } from './modal-safe-area';
 import ModalKeyboardAvoider from './ModalKeyboardAvoider';
 
@@ -228,7 +229,7 @@ export default function DialogFrame({
         <View style={[styles.backdrop, bottomSheet ? { ...safe, paddingBottom: 0, justifyContent: 'flex-end' } : withBasePadding(safe, spacing.lg)]}
           testID={`${testID}-backdrop`}>
           {bottomSheet ? (
-            <Pressable accessible={false} focusable={false} style={StyleSheet.absoluteFill} onPress={onClose}
+            <Pressable {...WEB_NON_INTERACTIVE_PRESSABLE_PROPS} accessible={false} focusable={false} style={[StyleSheet.absoluteFill, WEB_DEFAULT_CURSOR_STYLE]} onPress={onClose}
               testID={`${testID}-scrim`} />
           ) : null}
           <View

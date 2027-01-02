@@ -24,6 +24,7 @@ import {
 import { colors as appColors, radius, onThemeChange } from './theme';
 import { useTranslation } from './i18n-react';
 import { useModalSafePadding } from './safe-area-runtime';
+import { WEB_DEFAULT_CURSOR_STYLE, WEB_NON_INTERACTIVE_PRESSABLE_PROPS } from './web-cursor';
 import './i18n-chat';
 
 export function TextPreviewLink({ onPress, name }: { onPress: () => void; name: string }) {
@@ -88,8 +89,8 @@ export default function AttachmentTextPreview({ url, token, name, mime, localFil
     : '';
   return (
     <Modal transparent animationType="fade" visible onRequestClose={onClose}>
-      <Pressable style={[styles.backdrop, { paddingTop: safe.paddingTop + 16, paddingBottom: safe.paddingBottom + 16, paddingLeft: safe.paddingLeft + 16, paddingRight: safe.paddingRight + 16 }]} onPress={onClose} accessibilityLabel={t('chat.file.previewClose')}>
-        <Pressable style={styles.sheet} onPress={() => {}} testID="attachment-text-preview">
+      <Pressable {...WEB_NON_INTERACTIVE_PRESSABLE_PROPS} style={[styles.backdrop, WEB_DEFAULT_CURSOR_STYLE, { paddingTop: safe.paddingTop + 16, paddingBottom: safe.paddingBottom + 16, paddingLeft: safe.paddingLeft + 16, paddingRight: safe.paddingRight + 16 }]} onPress={onClose} accessibilityLabel={t('chat.file.previewClose')}>
+        <Pressable {...WEB_NON_INTERACTIVE_PRESSABLE_PROPS} style={[styles.sheet, WEB_DEFAULT_CURSOR_STYLE]} onPress={() => {}} testID="attachment-text-preview">
           <View style={styles.header}>
             <Text style={styles.title} numberOfLines={1} testID="attachment-text-preview-name">{name}</Text>
             {canToggleRaw && state.kind === 'ready' ? (

@@ -6,13 +6,14 @@ import { colors, onThemeChange, radius, spacing } from './theme';
 import { t as tr } from './i18n';
 import './i18n-users';
 import { useModalSafePadding } from './safe-area-runtime';
+import { WEB_DEFAULT_CURSOR_STYLE, WEB_NON_INTERACTIVE_PRESSABLE_PROPS } from './web-cursor';
 
 export default function RemoveSheet({ name, busy, onCancel, onConfirm, message, confirmLabel }: { name: string; busy: boolean; onCancel: () => void; onConfirm: () => void; message?: string; confirmLabel?: string }) {
   const safe = useModalSafePadding('fullScreen');
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onCancel}>
-      <Pressable style={styles.sheetBackdrop} onPress={onCancel} testID="member-remove-backdrop">
-        <Pressable style={[styles.sheet, { paddingBottom: Math.max(safe.paddingBottom ?? 0, spacing.sm) }]} onPress={() => {}} testID="member-remove-sheet">
+      <Pressable {...WEB_NON_INTERACTIVE_PRESSABLE_PROPS} style={[styles.sheetBackdrop, WEB_DEFAULT_CURSOR_STYLE]} onPress={onCancel} testID="member-remove-backdrop">
+        <Pressable {...WEB_NON_INTERACTIVE_PRESSABLE_PROPS} style={[styles.sheet, WEB_DEFAULT_CURSOR_STYLE, { paddingBottom: Math.max(safe.paddingBottom ?? 0, spacing.sm) }]} onPress={() => {}} testID="member-remove-sheet">
           <Text style={styles.sheetText}>{message ?? tr('users.removeConfirm', { name })}</Text>
           <Pressable accessibilityRole="button" disabled={busy} onPress={onConfirm} style={({ pressed }) => [styles.sheetBtn, styles.sheetDivider, pressed && styles.pressed]} testID="member-remove-confirm">
             {busy ? <ActivityIndicator size="small" color={colors.failed} /> : <Text style={styles.sheetDanger}>{confirmLabel ?? tr('users.removeYes')}</Text>}

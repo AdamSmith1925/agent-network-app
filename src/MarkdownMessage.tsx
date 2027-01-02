@@ -12,6 +12,7 @@ import { useTranslation } from './i18n-react';
 import { listIndent, markdownLayout } from './bubble-layout';
 import { openExternal } from './open-external';
 import { registerEdgeSwipeBlock } from './edge-swipe-back-store';
+import { withWebTextCursor } from './web-cursor';
 import {
   cellA11yLabel,
   computeScrollHintState,
@@ -345,6 +346,7 @@ function TableBlock({ rows, rowLines, src = NO_SRC, rootProps, width, mouse }: {
                 ]}
               >
                 <Text
+                  {...withWebTextCursor()}
                   style={[
                     styles.tableCellText,
                     cellTextMetrics,
@@ -388,6 +390,7 @@ function TableBlock({ rows, rowLines, src = NO_SRC, rootProps, width, mouse }: {
                     ]}
                   >
                     <Text
+                      {...withWebTextCursor()}
                       style={[
                         styles.tableCellText,
                         cellTextMetrics,
@@ -551,16 +554,16 @@ function MarkdownMessage({ children, onHeadingLayout, sourceLines, onBlockLayout
           const nth = headingIndex++;
           const report = lay(id, block.line, block.endLine) as { onLayout?: (event: any) => void };
           const onLayout = onHeadingLayout || report.onLayout ? (event: any) => { if (onHeadingLayout) onHeadingLayout(nth, event.nativeEvent.layout.y); report.onLayout?.(event); } : undefined;
-          return <Text key={index} {...src(block.line, block.endLine)} onLayout={onLayout} style={[styles.text, styles.heading, { fontSize: Math.max(15, 20 - block.level) }]}><Inline text={block.text} /></Text>;
+          return <Text key={index} {...withWebTextCursor(src(block.line, block.endLine) as { dataSet?: Record<string, string> })} onLayout={onLayout} style={[styles.text, styles.heading, { fontSize: Math.max(15, 20 - block.level) }]}><Inline text={block.text} /></Text>;
         }
         if (block.kind === 'list') {
           const indent = listIndent(block.items.length, block.ordered);
-          return <View key={index} style={styles.block} {...lay(id, block.line, block.endLine)}>{block.items.map((item, itemIndex) => <View key={itemIndex} style={[styles.listRow, indent.row]} {...src(block.itemLines?.[itemIndex])} {...lay(`${id}.${itemIndex}`, block.itemLines?.[itemIndex], block.itemLines?.[itemIndex], id)}><Text style={[styles.marker, indent.marker]} numberOfLines={1}>{block.ordered ? `${itemIndex + 1}.` : '•'}</Text><Text style={[styles.text, styles.listText]}><Inline text={item} /></Text></View>)}</View>;
+          return <View key={index} style={styles.block} {...lay(id, block.line, block.endLine)}>{block.items.map((item, itemIndex) => <View key={itemIndex} style={[styles.listRow, indent.row]} {...src(block.itemLines?.[itemIndex])} {...lay(`${id}.${itemIndex}`, block.itemLines?.[itemIndex], block.itemLines?.[itemIndex], id)}><Text style={[styles.marker, indent.marker]} numberOfLines={1}>{block.ordered ? `${itemIndex + 1}.` : '•'}</Text><Text {...withWebTextCursor()} style={[styles.text, styles.listText]}><Inline text={item} /></Text></View>)}</View>;
         }
-        if (block.kind === 'quote') return <View key={index} style={styles.quote} {...src(block.line, block.endLine)} {...lay(id, block.line, block.endLine)}><Text style={styles.text}><Inline text={block.text} /></Text></View>;
+        if (block.kind === 'quote') return <View key={index} style={styles.quote} {...src(block.line, block.endLine)} {...lay(id, block.line, block.endLine)}><Text {...withWebTextCursor()} style={styles.text}><Inline text={block.text} /></Text></View>;
         if (block.kind === 'code') return <CodeBlock key={index} text={block.text} srcProps={{ ...src(block.line, block.endLine), ...lay(id, block.line, block.endLine) }} />;
         if (block.kind === 'table') return <TableBlock key={index} rows={block.rows} rowLines={block.rowLines} width={contentWidth} mouse={mouse} src={src} rootProps={lay(id, block.line, block.endLine)} />;
-        return <Text key={index} {...src(block.line, block.endLine)} {...lay(id, block.line, block.endLine)} style={[styles.text, styles.block]}><Inline text={block.text} /></Text>;
+        return <Text key={index} {...withWebTextCursor(src(block.line, block.endLine) as { dataSet?: Record<string, string> })} {...lay(id, block.line, block.endLine)} style={[styles.text, styles.block]}><Inline text={block.text} /></Text>;
       })}
       {longToggleLabel ? (
         <Pressable
@@ -594,7 +597,7 @@ const makeStyles = (colors = appColors, L = markdownLayout(), ink?: { text: stri
   // 我发出的实底气泡里:行内代码用气泡字色 + 半透明白底(深浅主题下都是同一块浅一档的蓝),不再是一块输入框底色。
   inlineCode: { color: ink?.text ?? colors.text, backgroundColor: ink ? 'rgba(255,255,255,0.18)' : colors.inputBg, fontFamily: 'monospace', fontSize: 13, ...WRAP_ANYWHERE },
   rule: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, alignSelf: 'stretch' },
-  link: { color: ink?.link ?? colors.accent, textDecorationLine: 'underline' },
+  link: { color: ink?.link ?? colors.accent, textDecorationLine: 'underline', ...(!NATIVE ? ({ cursor: 'pointer' } as any) : {}) },
   listRow: L.listRow,
   marker: { color: ink?.text ?? colors.textSecondary, fontSize: 14, lineHeight: 21, textAlign: 'right', ...L.marker },
   listText: L.listText,

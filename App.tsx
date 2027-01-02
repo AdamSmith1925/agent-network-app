@@ -121,6 +121,7 @@ import { onUiScaleChange, parseStoredUiScale, parseUiScaleSim, setOsFontScale, s
 import { colors, onThemeChange, parseStoredThemePreference, parseStoredThemeStyle, parseStoredWhitePoint, setThemeMode, setThemePreference, setThemeStyle, setThemeWhitePoint, spacing, themeMode, themePreference, themeVisualKey, themeWorkspaceKey, appIconRadius, radius } from './src/theme';
 import { installSystemThemeFollower } from './src/system-color-scheme';
 import { installWebScrollbarTheme } from './src/web-scrollbar';
+import { installWebCursorPolicy } from './src/web-cursor';
 import MacTitleStrip from './src/mac-title-strip';
 import WindowGlowRoot from './src/window-glow-root';
 import GlassContent from './src/glass-content';
@@ -679,6 +680,7 @@ function AppRoot() {
   // Scrollbars are painted by the browser, outside React Native's style
   // system, so they need the palette pushed to them explicitly.
   useEffect(() => installWebScrollbarTheme(), []);
+  useEffect(() => installWebCursorPolicy(), []);
   // 别的窗口改了偏好(localStorage 的 storage 事件):light / dark / system 都要认,
   // 否则在主窗选「跟随系统」,分离聊天窗不跟。
   useEffect(() => onDesktopThemeStorageChange(mode => {
