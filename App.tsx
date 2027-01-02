@@ -1052,17 +1052,16 @@ function AppRoot() {
     let unlisten: (() => void) | undefined;
     void import('@tauri-apps/api/event').then(async ({ listen }) => {
       const stop = await listen<SettingsCategoryPayload>(SETTINGS_CATEGORY_EVENT, (event) => {
-        const payload = event.payload;
         void reloadMainSession.current(false, {
-          ownerWindow: payload?.ownerWindow,
-          profileId: payload?.profileId,
-          explicitProfile: payload?.explicitProfile,
+          ownerWindow: event.payload?.ownerWindow,
+          profileId: event.payload?.profileId,
+          explicitProfile: event.payload?.explicitProfile,
           leaveLogin: true,
         });
-        const category = settingsCategoryFromQuery(payload?.category ?? null);
+        const category = settingsCategoryFromQuery(event.payload?.category ?? null);
         if (!category) return;
         rememberSettingsCategory(category);
-        const detail = settingsDetailFromQuery(payload?.detail);
+        const detail = settingsDetailFromQuery(event.payload?.detail);
         if (detail) requestSettingsDetail(detail);
         setSettingsViewKey(n => n + 1);
       });
