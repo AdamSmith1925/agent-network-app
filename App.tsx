@@ -2471,8 +2471,8 @@ function DesktopWorkspace({ mainWindow, newUser, cfg, screen, setScreen, onSelec
     {/* admin 2026-11-19「左侧也需要一样的」「学学这个配色」：整窗一层渐变（chat-glow-gradient.ts），
         侧栏 / 会话列表 / 内容区底色都让出来，光连成一片。 */}
     <View style={[desktopStyles.shell, { backgroundColor: studioWorkspace ? studioPalette.shellBg : 'transparent' }]} testID="desktop-shell">
-      <View style={[desktopStyles.rail, studioWorkspace && {
-        backgroundColor: studioPalette.railBg, borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: studioPalette.railBorder,
+      <View style={[desktopStyles.rail, themeStyle() === 'neutral' && { backgroundColor: colors.railBg }, studioWorkspace && {
+        backgroundColor: studioPalette.railBg, borderRightColor: studioPalette.railBorder,
       }]} testID="desktop-rail">
         {/* The rail carries the theme mark, not the plated app icon. Scheme 16's
             plate is bright blue; at 36px it still reads as a tile and collides
@@ -2725,7 +2725,7 @@ const makeDesktopStyles = () => StyleSheet.create({
   shell: { flex: 1, flexDirection: 'row', backgroundColor: colors.bg },
   // 微信/飞书式 rail:64 宽、中性主题用比列表深一档的底;按钮 40×40 等距 12;
   // 激活 = 10 圆角淡 accent 底;悬停/聚焦 = 浅底;提示条挂在右侧。
-  rail: { width: ds(64), backgroundColor: themeStyle() === 'neutral' ? colors.railBg : 'transparent', alignItems: 'center', paddingTop: ds(14), paddingBottom: ds(10), zIndex: 10, overflow: 'visible' },
+  rail: { width: ds(64), backgroundColor: 'transparent', borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: colors.border, alignItems: 'center', paddingTop: ds(14), paddingBottom: ds(10), zIndex: 10, overflow: 'visible' },
   railBrand: { width: ds(36), height: ds(36), alignItems: 'center', justifyContent: 'center' },
   railBrandMark: { width: ds(22), height: ds(22) },
   railTabs: { flex: 1, paddingTop: ds(18), gap: ds(12), alignItems: 'center' },
