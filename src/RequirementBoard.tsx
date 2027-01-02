@@ -46,7 +46,7 @@ import { statusChoices, supportsAbandoned, isClosedColumn, statusCapsuleText } f
 import { abandonedShown, hiddenAbandonedCount, applyFilter, EMPTY_FILTER, applyMove, boardColumns, createInput, DEFAULT_SORT, DRAG_IDLE, dragReduce, dropIndex, emptyDraft, activeProjects, defaultProjectFor, NO_PROJECT, projectCounts, projectFilterAfterPick, filterActive, hasRoles, ownerFilterSections, roleKinds, localToday, addChecklistItem, moveChecklistItem, removeChecklistItem, setChecklistDone, neighbourColumn, nextSort, revertMove, sortRows, toggleIn, hidesDone, toggleHideDone, UNASSIGNED, quickFilterOn, toggleQuickFilter, type QuickFilter, type CreateDraft, type DragEvent, type DragState, type EditPatch, type SortKey, type SortSpec } from './task-board-model';
 import { aggregateCounts, descendantIds, projectRows } from './task-tree';
 import { applyChanges, checklistCounts, cursorAfterList, hasFullText, mergeListRows, needsFullText, planBoardRead, type BoardSyncState } from './board-sync';
-import { enterTaskScope, noteTagsUsed, patchTaskBoard, setCreatingProject, setManagingProjects, setManagingTags, setSideMenu, type ManagerOps, setTaskFilter, setTaskSearch, setTaskSection, taskBoardState, taskScopeKey, updateTaskItems, useTaskBoard, type TaskSection } from './task-board-store';
+import { setArchiveView, enterTaskScope, noteTagsUsed, patchTaskBoard, setCreatingProject, setManagingProjects, setManagingTags, setSideMenu, type ManagerOps, setTaskFilter, setTaskSearch, setTaskSection, taskBoardState, taskScopeKey, updateTaskItems, useTaskBoard, type TaskSection } from './task-board-store';
 import { recallBoard, rememberBoard } from './swr-cache';
 import { PRIORITY_CODE, priorityChoices, priorityLabel, supportsLowest } from './task-priority';
 import { BOARD_RADIUS, CONTROL_H, cardBg, CardActivityLine, CardMeta, CardSeqBadge, ChecklistCompact, ChecklistProgress, Chip, QuickChip, ParticipantStack, DueChip, OwnerBadge, PriorityDot, Segmented, STATUS_TONE, useTaskStyles, type TaskStyles, a11yState } from './TaskBoardParts';
@@ -76,6 +76,8 @@ import { SelectMenu } from './TaskSelectMenu';
 import { changeConcernsMe, parseTaskChanged } from './task-window-model';
 import { currentWindowLabel, emitTaskChanged, listenTaskChanged, openTaskWindow } from './task-window';
 import { menuMaxHeight } from './modal-bounds';
+import { taskListSnapshot, toggleArchiveView, type Coverage } from './task-list-archive';
+import TaskListSummary from './TaskListSummary';
 import { EMPTY_SEARCH, filterHiddenCount, focusKindOf, isSearchShortcut, needsServerSearch, SEARCH_DEBOUNCE_MS, searchedTasks, searchTerms, searchSequence, titleSuggestion, numberMatch, searchMembershipChanged } from './task-search';
 import { ArchivedTag, ReadOnlyTag, highlight, SearchCancel, SearchMatchHint, SearchEmpty, SearchField, SearchIconButton, SearchStatusBar } from './TaskSearch';
 import { comboFromEvent, shortcutForCombo } from './shortcuts-model';
@@ -145,8 +147,14 @@ function ScopedRequirementBoard({ cfg, desktop, dispatch, onOpenVoiceSettings, s
   const priorityOptions = useMemo(() => priorityChoices(lowestPriority), [lowestPriority]);
   const filter = useTaskBoard(st => st.filter);
   // 换网络时整块看板按 scope 重新挂载;第一帧 store 还是上一个网络的,别把它的搜索词带过来。
-  const search = useTaskBoard(st => (st.scope === scope ? st.search : EMPTY_SEARCH));
+  const storedSearch = useTaskBoard(st => (st.scope === scope ? st.search : EMPTY_SEARCH));
   const archivedCapable = useTaskBoard(st => st.scope === scope && st.capabilities.includes('archived'));
+  const inList = section === 'list' && !single;
+  const listArchive = inList && archivedCapable;
+  const archiveView = useTaskBoard(st => listArchive ? st.archiveView : 'active');
+  // Read both sets for the three counts, then project the chosen view. Other views keep their own search option.
+  const search = useMemo(() => listArchive ? { ...storedSearch, archived: true } : storedSearch, [listArchive, storedSearch]);
+  const includeArchived = listArchive ? archiveView !== 'active' : search.archived;
   // 「废弃」(#724):Hub capabilities 含 column_abandoned 才给选;旧 Hub 写它会 400,所以整个藏起来。
   const abandonedOk = useTaskBoard(st => st.scope === scope && supportsAbandoned(st.capabilities));
   const statusOptions = useMemo(() => statusChoices(abandonedOk), [abandonedOk]);
@@ -244,37 +252,44 @@ function ScopedRequirementBoard({ cfg, desktop, dispatch, onOpenVoiceSettings, s
   // 省流读(board-sync.ts):增量的游标和上次整读的时刻。换账号 / 网络 = 从整读重新开始。
   const sync = useRef<BoardSyncState>({ cursor: null, fullAt: 0 });
   const today = localToday();
-  // ── 搜索(task-search.ts):输入框里的字去抖后才进共享状态;归档的卡只在勾了「包含已归档」时另读 ──
+  // ── 搜索(task-search.ts):输入框里的字去抖后才进共享状态 ──
   const [searchText, setSearchText] = useState(search.q);
   const [searchOpen, setSearchOpen] = useState(!!search.q);
   const [archivedRows, setArchivedRows] = useState<Requirement[]>([]);
   const searchRef = useRef<any>(null);
   useEffect(() => {
     if (searchText === search.q) return;
-    const t = setTimeout(() => setTaskSearch({ q: searchText, archived: search.archived }), SEARCH_DEBOUNCE_MS);
+    const t = setTimeout(() => setTaskSearch({ q: searchText, archived: storedSearch.archived }), SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(t);
-  }, [searchText, search]);
-  const changeQuery = (q: string) => { setSearchText(q); setTaskSearch({ q, archived: search.archived }); };
+  }, [searchText, search, storedSearch]);
+  const changeQuery = (q: string) => { setSearchText(q); setTaskSearch({ q, archived: storedSearch.archived }); };
   const clearSearch = () => changeQuery('');
-  const toggleArchived = () => setTaskSearch({ q: searchText, archived: !search.archived, seqOnly: searchText === search.q && search.seqOnly });
+  const toggleArchived = () => listArchive ? setArchiveView(toggleArchiveView(archiveView)) : setTaskSearch({ q: searchText, archived: !search.archived, seqOnly: searchText === search.q && search.seqOnly });
   // Hub 支持服务端搜索(capability search):有搜索词就问服务端(归档的一起,?include_archived=1),一页一页读;
   // 旧 Hub:「包含已归档」照旧读一次归档的整张表,本机搜。
   const serverSearchCap = useTaskBoard(st => st.scope === scope && st.capabilities.includes('search'));
   const truncated = useTaskBoard(st => st.scope === scope && st.truncated);
-  const wantArchived = archivedCapable && search.archived && !!searchTerms(search.q).length && !serverSearchCap;
+  const askServer = needsServerSearch(serverSearchCap ? ['search'] : [], search);
+  const wantArchived = !askServer && (listArchive || (archivedCapable && search.archived && !!searchTerms(search.q).length));
+  const [archivePartial, setArchivePartial] = useState(false);
+  const [archiveRefresh, setArchiveRefresh] = useState(0);
+  // If the initial board fetch stopped at one page, expand it when entering the list.
+  useEffect(() => {
+    if (inList && taskBoardState().truncated) setReloadKey(n => n + 1);
+  }, [inList]);
   const [searchRetry, setSearchRetry] = useState(0);
   const [archiveState, setArchiveState] = useState<'loading' | 'ready' | 'failed'>('loading');
   useEffect(() => {
-    if (!wantArchived) { setArchiveState('loading'); return; }
+    if (!wantArchived) { setArchiveState('loading'); setArchivedRows([]); return; }
     let dead = false;
-    setArchiveState('loading');
     listArchivedRequirements(cfg)
-      .then(rows => { if (!dead) { setArchivedRows(rows); setArchiveState('ready'); } })
-      .catch(() => { if (!dead) setArchiveState('failed'); });
+      .then(({ rows, truncated }) => {
+        if (!dead) { setArchivedRows(rows); setArchivePartial(truncated); setArchiveState('ready'); }
+      })
+      .catch(() => { if (!dead) { setArchivedRows([]); setArchiveState('failed'); } });
     return () => { dead = true; };
-  }, [wantArchived, cfg.serverUrl, cfg.token, cfg.networkId, searchRetry]);
+  }, [wantArchived, cfg.serverUrl, cfg.token, cfg.networkId, searchRetry, archiveRefresh]);
   const archived = wantArchived ? archivedRows : NO_SEARCH_ROWS;
-  const askServer = needsServerSearch(serverSearchCap ? ['search'] : [], search);
   const includeArchivedOnServer = archivedCapable && search.archived;
   const numberQuery = seqCapable ? searchSequence(search.q) : null;
   const exactSeq = search.seqOnly ? numberQuery : null;
@@ -341,7 +356,7 @@ function ScopedRequirementBoard({ cfg, desktop, dispatch, onOpenVoiceSettings, s
         await migrateLocalRequirements(cfg, () => readRequirements(localKey), rows => writeRequirements(localKey, rows));
         sync.current = { cursor: null, fullAt: 0 };
         // Hub 声明过 list_summary(上次启动存下的能力)就读精简列表;第一次连这个 Hub 读完整的,顺便拿到能力。
-        const { rows: fetched, capabilities, truncated: cut } = await listRequirementsFull(cfg, { summary: taskBoardState().capabilities.includes('list_summary') });
+        const { rows: fetched, capabilities, truncated: cut } = await listRequirementsFull(cfg, { allPages: taskBoardState().section === 'list', summary: taskBoardState().capabilities.includes('list_summary') });
         if (dead) return;
         const list = mergeListRows(taskBoardState().items, fetched);
         sync.current = { cursor: cursorAfterList(list), fullAt: Date.now() };
@@ -440,7 +455,7 @@ function ScopedRequirementBoard({ cfg, desktop, dispatch, onOpenVoiceSettings, s
         }
         // 这段时间改的太多,一页装不下:整读一次。
       }
-      const { rows: fetched, capabilities, truncated: cut } = await listRequirementsFull(cfg, { summary: plan.kind === 'list' ? plan.summary : true });
+      const { rows: fetched, capabilities, truncated: cut } = await listRequirementsFull(cfg, { allPages: st0.section === 'list', summary: plan.kind === 'list' ? plan.summary : true });
       lastListAt.current = Date.now();
       if (gen === mutations.current && inFlight.current === 0) {
         const previous = taskBoardState().items;
@@ -503,7 +518,7 @@ function ScopedRequirementBoard({ cfg, desktop, dispatch, onOpenVoiceSettings, s
   // UI 上本来就点不动(卡片不能拖、详情整块不响应),这里是兜底:键盘移动、批量、甘特图拖动都走这几个函数。
   // 参与人的卡(hub viewer_can.edit_fields):状态和检查项放开,其余照样挡;挡的时候说清楚能改什么。
   const readOnlyBlock = (id: string, field?: TaskEditField): string | null => {
-    const it = items.find(row => row.id === id);
+    const it = items.find(row => row.id === id) ?? archived.find(row => row.id === id) ?? extraHits.find(row => row.id === id);
     if (!it?.readOnly || (field && canEditTaskField(it, field))) return null;
     return it.editFields?.length ? tr('tasks.partialBlocked', { name: it.name, what: tr(readOnlyLabelKey(it.editFields)) }) : tr('tasks.readOnlyBlocked', { name: it.name });
   };
@@ -764,14 +779,15 @@ function ScopedRequirementBoard({ cfg, desktop, dispatch, onOpenVoiceSettings, s
         setArchivedRows(rs => [row, ...rs.filter(r => r.id !== id)]);
         // 详情里归档:卡不在看板上了,详情跟着关 —— 只有正在搜、而且搜索包含已归档时它还在结果里,才留着(显示「已归档」横幅)。
         // 不关的话选中的 id 留着,下次一搜到它详情会自己冒出来。
-        if (selectedId === id && !(search.archived && searchTerms(search.q).length)) setSelectedId(null);
+        if (selectedId === id && !(listArchive ? includeArchived : search.archived && searchTerms(search.q).length)) setSelectedId(null);
       } else {
         updateTaskItems(scope, rows => [row, ...rows.filter(r => r.id !== id)]);
         setArchivedRows(rs => rs.filter(r => r.id !== id));
+        if (selectedId === id && archiveView === 'archived') setSelectedId(null);
       }
       setServerHits(h => (h.rows.some(r => r.id === id) ? { ...h, rows: h.rows.map(r => (r.id === id ? row : r)) } : h));
       // 早于归档写入发出的请求可能带回旧状态，重新读一次，不能把已归档行放回普通结果。
-      if ((askServer && (serverHits.loading || !serverHits.rows.some(r => r.id === id))) || (wantArchived && archiveState === 'loading')) setSearchRetry(n => n + 1);
+      if (wantArchived || (askServer && (serverHits.loading || !serverHits.rows.some(r => r.id === id)))) setSearchRetry(n => n + 1);
       setArchUndo(fromUndo ? null : { id, name: name || row.name, archived });
     } catch (e) {
       setBanner(`「${name}」${e instanceof Error ? e.message : String(e)}`);
@@ -822,19 +838,33 @@ function ScopedRequirementBoard({ cfg, desktop, dispatch, onOpenVoiceSettings, s
   // ── 视图 ──
   // 搜索先挑、筛选再筛(两个都是逐行判断,顺序不影响结果);列表 / 看板 / 甘特图都只从这两个取。
   const terms = useMemo(() => searchTerms(search.q), [search.q]);
-  const searched = useMemo(() => searchedTasks(items, archived, search, { people, projects }, extraHits), [items, archived, search, people, projects, extraHits]);
+  const matches = useMemo(() => listArchive && !terms.length ? [...items, ...archived]
+    : searchedTasks(items, archived, search, { people, projects }, extraHits),
+  [listArchive, terms, items, archived, search, people, projects, extraHits]);
+  const coverage: Coverage = searchFailed ? 'failed' : searchLoading ? 'loading'
+    : (serverCurrent ? !!serverHits.next : truncated || (wantArchived && archivePartial)) ? 'partial' : 'ready';
+  const snapshot = useMemo(() => inList ? taskListSnapshot(matches, filter, archiveView, coverage) : null,
+    [inList, matches, filter, archiveView, coverage]);
+  const searched = snapshot?.rows ?? matches;
+  useLayoutEffect(() => {
+    if (!single && mine) patchTaskBoard(scope, { listSnapshot: snapshot });
+  }, [single, mine, scope, snapshot]);
   useLayoutEffect(() => {
     syncSearch.current = (before, after, delta) => {
       if (delta?.deleted.length) {
         setSelectedId(id => id && delta.deleted.includes(id) ? null : id);
         setDashRow(row => row && delta.deleted.includes(row.id) ? null : row);
       }
-      if (!(askServer || wantArchived) || !searchMembershipChanged(searched, searchLoading, before, after, delta)) return;
+      if (wantArchived && (!delta || delta.deleted.length || delta.rows.some(row => row.archived || archived.some(old => old.id === row.id)))) {
+        setArchiveRefresh(n => n + 1);
+        return;
+      }
+      if (!(askServer || wantArchived) || !searchMembershipChanged(matches, searchLoading, before, after, delta)) return;
       // 重新执行当前检索，让 Hub 重新判定正文匹配和可见范围。旧请求按 serverKey 丢弃。
       if (wantArchived) { setArchivedRows([]); setArchiveState('loading'); }
       setSearchRetry(n => n + 1);
     };
-  }, [askServer, wantArchived, searched, searchLoading]);
+  }, [askServer, wantArchived, matches, archived, searchLoading]);
   const visible = useMemo(() => applyFilter(searched, filter), [searched, filter]);
   const columns = useMemo(() => boardColumns(searched, filter), [searched, filter]);
   const suggestion = useMemo(() => {
@@ -855,18 +885,26 @@ function ScopedRequirementBoard({ cfg, desktop, dispatch, onOpenVoiceSettings, s
   // 状态筛选把列变少了:手机分页别停在已经不存在的那一页上。
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { const last = Math.max(0, columns.length - 1); if (page > last) { setPage(last); pagerRef.current?.scrollTo({ x: last * pageWidth, animated: false }); } }, [columns.length]);
-  const owners = useMemo(() => ownerCounts(items, people), [items, people, language]);
+  const owners = useMemo(() => ownerCounts(snapshot?.byOwner ?? items, people), [snapshot, items, people, language]);
   const draggingItem = dragView.phase === 'dragging' ? items.find(row => row.id === dragView.id) || null : null;
   const listRows = useMemo(() => sortRows(visible, sort, people, projects ?? []), [visible, sort, people, projects]);
   // Bound mounted rows without changing the existing loaded-data/filter/count contract.
-  const listQueryKey = JSON.stringify([scope, filter, sort, search.q, search.archived, narrow, exactSeq]);
-  const orderedListRows = useMemo(() => narrow ? columns.flatMap(col => col.items) : listRows, [narrow, columns, listRows]);
+  const listQueryKey = JSON.stringify([scope, filter, sort, search.q, search.archived, archiveView, narrow, exactSeq]);
+  // Archived tasks retain their underlying status for restore, but form a separate phone group.
+  const listGroups = useMemo(() => {
+    const groups: { column: ReqColumn | 'archived'; items: Requirement[] }[] = columns.map(col => ({
+      column: col.column, items: col.items.filter(row => !row.archived),
+    }));
+    if (narrow && inList) groups.push({ column: 'archived', items: visible.filter(row => row.archived) });
+    return groups;
+  }, [narrow, inList, columns, visible]);
+  const orderedListRows = useMemo(() => narrow ? listGroups.flatMap(col => col.items) : listRows, [narrow, listGroups, listRows]);
   const listWindow = taskListPage(orderedListRows.length, listPaging.key === listQueryKey ? listPaging.page : 0);
   const pageRows = useMemo(() => orderedListRows.slice(listWindow.start, listWindow.end), [orderedListRows, listWindow.start, listWindow.end]);
   const pageColumns = useMemo(() => {
     const ids = new Set(pageRows.map(row => row.id));
-    return columns.map(col => ({ ...col, matchedCount: col.items.length, items: col.items.filter(item => ids.has(item.id)) })).filter(col => col.items.length);
-  }, [columns, pageRows]);
+    return listGroups.map(col => ({ ...col, matchedCount: col.items.length, items: col.items.filter(item => ids.has(item.id)) })).filter(col => col.items.length);
+  }, [listGroups, pageRows]);
   useEffect(() => {
     setListPaging(current => current.key !== listQueryKey || current.page !== listWindow.page ? { key: listQueryKey, page: listWindow.page } : current);
     listScrollRef.current?.scrollTo({ y: 0, animated: false });
@@ -979,8 +1017,10 @@ function ScopedRequirementBoard({ cfg, desktop, dispatch, onOpenVoiceSettings, s
   const ownerChipLabel = filter.owners.length === 0 ? tr('tasks.copy.15')
     : filter.owners.length === 1 ? (owners.find(o => o.key === filter.owners[0])?.name || (filter.owners[0] === UNASSIGNED ? tr('tasks.copy.6') : keyName(filter.owners[0], people)))
       : tr('tasks.copy.29', { v0: filter.owners.length });
-  const projectChipLabel = !filter.project ? tr('tasks.copy.30') : filter.project === NO_PROJECT ? tr('tasks.copy.31') : selectedProject?.name || tr('tasks.copy.30');
-  const counts = useMemo(() => projectCounts(items, filter), [items, filter]);
+  const projectChipLabel = !filter.project ? tr('tasks.copy.30') : filter.project === NO_PROJECT ? tr('taskList.noProject') : selectedProject?.name || tr('tasks.copy.30');
+  const doingByOwner = useMemo(() => new Map(ownerCounts((snapshot?.byOwner ?? items).filter(row => !row.archived && row.column === 'doing'), people)
+    .map(o => [o.key, o.count])), [snapshot, items, people]);
+  const counts = useMemo(() => projectCounts(snapshot?.rows ?? items, filter), [snapshot, items, filter]);
   const priorityChipLabel = filter.priorities.length === 0 ? tr('tasks.copy.32') : REQ_PRIORITIES.filter(p => filter.priorities.includes(p)).map(p => filter.priorities.length === 1 ? priorityLabel(p) : PRIORITY_CODE[p]).join('、');
   const statuses = filter.statuses ?? [];
   const statusChipLabel = statuses.length === 0 ? tr('tasks.filterStatus') : REQ_COLUMNS.filter(c => statuses.includes(c)).map(c => taskText(REQ_COLUMN_LABEL[c])).join('、');
@@ -1101,7 +1141,7 @@ function ScopedRequirementBoard({ cfg, desktop, dispatch, onOpenVoiceSettings, s
       onClear={clearSearch}
       onEscapeEmpty={() => (inlineSearch ? searchRef.current?.blur?.() : setSearchOpen(false))}
       archivedCapable={archivedCapable}
-      includeArchived={search.archived}
+      includeArchived={includeArchived}
       onToggleArchived={toggleArchived}
       touch={!pointer}
       autoFocus={autoFocus}
@@ -1458,6 +1498,9 @@ function ScopedRequirementBoard({ cfg, desktop, dispatch, onOpenVoiceSettings, s
   ) : null);
 
   const list = () => {
+    if (archiveView === 'archived' && !visible.length && (coverage === 'failed' || coverage === 'loading')) {
+      return <View style={s.center}>{coverage === 'loading' ? <ActivityIndicator color={colors.accent} /> : null}</View>;
+    }
     const pager = <TaskListPager page={listWindow} onPage={page => setListPaging({ key: listQueryKey, page })} partial={truncated || (serverCurrent && !!serverHits.next)} />;
     if (narrow) {
       // 手机:按状态分组的列表。
@@ -1467,8 +1510,9 @@ function ScopedRequirementBoard({ cfg, desktop, dispatch, onOpenVoiceSettings, s
           {pageColumns.map(col => (
             <View key={col.column} testID={`req-group-${col.column}`}>
               <View style={s.groupHead}>
-                <View style={[s.columnDot, { backgroundColor: STATUS_TONE[col.column]() }]} />
-                <Text style={[s.columnName, statusCapsuleText(col.column, col.column === 'abandoned' ? colors.textMuted : colors.text)]}>{taskText(REQ_COLUMN_LABEL[col.column])}</Text>
+                <View style={[s.columnDot, { backgroundColor: col.column === 'archived' ? colors.textMuted : STATUS_TONE[col.column]() }]} />
+                {col.column === 'archived' ? <Text style={[s.columnName, { color: colors.textSecondary }]}>{tr('taskList.archived')}</Text>
+                  : <Text style={[s.columnName, statusCapsuleText(col.column, col.column === 'abandoned' ? colors.textMuted : colors.text)]}>{taskText(REQ_COLUMN_LABEL[col.column])}</Text>}
                 <View style={s.countPill}><Text style={s.countText}>{col.matchedCount}</Text></View>
               </View>
               {col.items.length ? (
@@ -1487,7 +1531,7 @@ function ScopedRequirementBoard({ cfg, desktop, dispatch, onOpenVoiceSettings, s
                         <Text style={[s.cardTitle, s.cardTitlePhone, isClosedColumn(item.column) && s.cardDone]} numberOfLines={2}>{highlight(titleText(item), terms)}</Text>
                         <CardSeqBadge item={item} s={s} />
                       </View>
-                      {item.archived ? <ArchivedTag /> : null}
+                      {item.archived ? <View style={{ alignSelf: 'flex-start' }}><ArchivedTag /></View> : null}
                       {matchSources ? <SearchMatchHint source={matchSources.get(item.id)} /> : null}
                       <ParentLine item={item} items={items} />
                       <CardMeta item={item} people={people} today={today} s={s} project={projects && item.projectId ? projectById.get(item.projectId) : undefined} />
@@ -1511,6 +1555,21 @@ function ScopedRequirementBoard({ cfg, desktop, dispatch, onOpenVoiceSettings, s
   };
 
   // 搜索时结果上方:数量 + 被筛选挡住了几个(一键清掉)+ 服务端的「加载更多」。
+  const summaryFilters: { label: string; clear: () => void }[] = [];
+  if (snapshot) {
+    for (const key of filter.owners) {
+      const label = owners.find(o => o.key === key)?.name ?? keyName(key, people);
+      summaryFilters.push({ label, clear: () => setTaskFilter({ ...filter, owners: filter.owners.filter(k => k !== key) }) });
+    }
+    if (filter.participant) summaryFilters.push({ label: tr('tasks.quickParticipating'), clear: () => setTaskFilter({ ...filter, participant: '' }) });
+    if (filter.project) summaryFilters.push({ label: projectChipLabel, clear: () => setTaskFilter(projectFilterAfterPick(filter, '', projects)) });
+    if (filter.tag || filter.untagged) summaryFilters.push({ label: filter.tag || tr('taskList.untagged'), clear: () => setTaskFilter({ ...filter, tag: '', untagged: false, tagDescendants: undefined }) });
+    if (filter.priorities.length) summaryFilters.push({ label: priorityChipLabel, clear: () => setTaskFilter({ ...filter, priorities: [] }) });
+    if (statuses.length) summaryFilters.push({ label: statusChipLabel, clear: () => setTaskFilter({ ...filter, statuses: [] }) });
+    if (filter.topLevel) summaryFilters.push({ label: tr('tasks.copy.36'), clear: () => setTaskFilter({ ...filter, topLevel: false }) });
+    if (filter.overdue) summaryFilters.push({ label: tr('tasks.quickOverdue'), clear: () => setTaskFilter({ ...filter, overdue: false }) });
+    if (terms.length) summaryFilters.push({ label: search.q, clear: clearSearch });
+  }
   const searchBar = terms.length && section !== 'dispatch' && section !== 'dashboard' && section !== 'activity' && section !== 'doc' && phase !== 'loading' ? (
     <SearchStatusBar
       shown={visible.length}
@@ -1518,8 +1577,8 @@ function ScopedRequirementBoard({ cfg, desktop, dispatch, onOpenVoiceSettings, s
       more={serverCurrent && !!serverHits.next}
       loading={searchLoading}
       onRetry={searchFailed ? (serverCurrent && serverHits.next ? loadMoreHits : () => setSearchRetry(n => n + 1)) : undefined}
-      archiveScope={archivedCapable ? { checked: search.archived, toggle: toggleArchived, count: visible.filter(item => item.archived).length } : undefined}
-      numberScope={numberQuery ? { seq: numberQuery, checked: !!exactSeq, toggle: () => setTaskSearch({ ...search, seqOnly: !exactSeq }) } : undefined}
+      archiveScope={archivedCapable && !inList ? { checked: search.archived, toggle: toggleArchived, count: visible.filter(item => item.archived).length } : undefined}
+      numberScope={numberQuery ? { seq: numberQuery, checked: !!exactSeq, toggle: () => setTaskSearch({ ...storedSearch, seqOnly: !exactSeq }) } : undefined}
       abandonedHidden={abandonedOk ? abandonedHidden : 0}
       onShowAbandoned={abandonedOk && abandonedHidden > 0 ? () => setShowAbandoned(true) : undefined}
       onClearFilters={() => setTaskFilter({ ...EMPTY_FILTER, project: '', projectDescendants: undefined, statuses: [] })}
@@ -1556,7 +1615,7 @@ function ScopedRequirementBoard({ cfg, desktop, dispatch, onOpenVoiceSettings, s
         )
         : section === 'list' ? list()
           : section === 'calendar' ? <TaskCalendar items={visible} terms={terms} projects={projects} people={people} today={today} s={s} onOpen={openDetail} selectedId={selectedId} phone={narrow} onDue={pointer ? (id, due) => { void setDue(id, due); } : undefined} />
-          : section === 'dashboard' ? <TaskDashboard cfg={cfg} items={items} projects={projects} people={people} s={s} phone={narrow} statsCapable={statsCapable} projectFilter={statsProject(filter.project)} onProject={project => setTaskFilter(projectFilterAfterPick(filter, project === 'none' ? NO_PROJECT : project ?? '', projects))} onOpen={openFromDashboard} onTagStatus={(tag, status) => { clearSearch(); setTaskSearch({ ...EMPTY_SEARCH }); setTaskFilter(projectFilterAfterPick(tagStatusFilter(tag, status, filter.project), filter.project ?? '', projects)); setTaskSection('list'); }} />
+          : section === 'dashboard' ? <TaskDashboard cfg={cfg} items={items} projects={projects} people={people} s={s} phone={narrow} statsCapable={statsCapable} projectFilter={statsProject(filter.project)} onProject={project => setTaskFilter(projectFilterAfterPick(filter, project === 'none' ? NO_PROJECT : project ?? '', projects))} onOpen={openFromDashboard} onTagStatus={(tag, status) => { clearSearch(); setTaskSearch({ ...EMPTY_SEARCH }); setArchiveView('active'); setTaskFilter(projectFilterAfterPick(tagStatusFilter(tag, status, filter.project), filter.project ?? '', projects)); setTaskSection('list'); }} />
           : section === 'activity' && eventsCapable ? <TaskActivity cfg={cfg} items={items} projects={projects} people={people} meId={meId} s={s} phone={narrow} onOpen={openFromDashboard} />
           : section === 'gantt' ? <TaskGantt items={visible} terms={terms} projects={projects} people={people} today={today} s={s} onOpen={openDetail} selectedId={selectedId} phone={narrow} startCapable={startCapable} onDue={pointer ? (id, due) => { void setDue(id, due); } : undefined} />
             : kanban();
@@ -1731,6 +1790,9 @@ function ScopedRequirementBoard({ cfg, desktop, dispatch, onOpenVoiceSettings, s
         </View>
       ) : null}
       {searchBar}
+      {snapshot && phase === 'ready' ? <TaskListSummary searching={!!terms.length} snapshot={snapshot} view={archiveView} visible={visible}
+        filters={summaryFilters} mobile={!desktop} capable={archivedCapable}
+        retry={() => { setArchiveState('loading'); setSearchRetry(n => n + 1); }} /> : null}
       {section !== 'dispatch' && phase === 'ready' ? (
         <BoardOrgGoals cfg={cfg} catalog={catalog} project={selectedProject} narrow={narrow}>
           {selectedProject && projectDocCapable && section !== 'dashboard' && section !== 'activity' && section !== 'doc' ? (
@@ -1883,6 +1945,7 @@ function ScopedRequirementBoard({ cfg, desktop, dispatch, onOpenVoiceSettings, s
         open={filterMenu}
         touch={!pointer}
         owners={owners}
+        doingByOwner={snapshot ? doingByOwner : undefined}
         selectedOwners={filter.owners}
         priorities={priorityChoices(lowestPriority || filter.priorities.includes('lowest'))}
         selectedPriorities={filter.priorities}
@@ -2019,10 +2082,11 @@ function AvatarStack({ keys, owners }: { keys: readonly string[]; owners: Return
 type FilterKind = 'owner' | 'priority' | 'project' | 'status';
 
 /** 头部筛选的弹层:负责人(头像 + 名字 + 数目,多选)、优先级 / 状态(多选)或项目(单选)。 */
-function FilterMenu({ open, touch, owners, selectedOwners, priorities, selectedPriorities, selectedStatuses, meId, onToggleOwner, onTogglePriority, onToggleStatus, onToggleHideDone, statusOptions, showAbandoned, onToggleShowAbandoned, onClear, onClose, projects, projectCounts, selectedProject, onPickProject }: {
+function FilterMenu({ open, touch, owners, doingByOwner, selectedOwners, priorities, selectedPriorities, selectedStatuses, meId, onToggleOwner, onTogglePriority, onToggleStatus, onToggleHideDone, statusOptions, showAbandoned, onToggleShowAbandoned, onClear, onClose, projects, projectCounts, selectedProject, onPickProject }: {
   open: { kind: FilterKind; x: number; y: number } | null;
   touch: boolean;
   owners: ReturnType<typeof ownerCounts>;
+  doingByOwner?: ReadonlyMap<string, number>;
   selectedOwners: readonly string[];
   selectedPriorities: readonly string[];
   meId: string | null;
@@ -2052,7 +2116,7 @@ function FilterMenu({ open, touch, owners, selectedOwners, priorities, selectedP
   const viewport = useWindowDimensions();
   const menuWidth = Math.min(260, viewport.width - safe.paddingLeft - safe.paddingRight - 16);
   const rowH = touch ? 44 : 36;
-  const row = (key: string, on: boolean, onPress: () => void, lead: ReactNode, label: string, count?: number, onLongPress?: (e: GestureResponderEvent) => void, strike = false, depth = 0) => (
+  const row = (key: string, on: boolean, onPress: () => void, lead: ReactNode, label: string, count?: number | string, onLongPress?: (e: GestureResponderEvent) => void, strike = false, depth = 0) => (
     <Pressable key={key} testID={`task-filter-opt-${key}`} accessibilityRole="checkbox" {...a11yState({ checked: on })} onPress={onPress} onLongPress={touch ? onLongPress : undefined}
       style={state => ({ height: rowH, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: spacing.md, ...(depth > 0 ? { paddingLeft: spacing.md + depth * 14 } : {}), borderRadius: radius.item, backgroundColor: (state as { hovered?: boolean }).hovered || state.pressed ? colors.rowHover : 'transparent' })}>
       {lead}
@@ -2075,12 +2139,12 @@ function FilterMenu({ open, touch, owners, selectedOwners, priorities, selectedP
                   const totals = aggregateCounts(rows, n => projectCounts.get(n.id) ?? 0);
                   const entries = [
                     ...rows.map(r => ({ id: r.node.id, name: r.node.name, color: r.node.color as string | null, count: totals.get(r.node.id) ?? 0, depth: r.depth })),
-                    { id: NO_PROJECT, name: tr('tasks.copy.31'), color: null as string | null, count: projectCounts.get(NO_PROJECT) ?? 0, depth: 0 },
+                    { id: NO_PROJECT, name: tr('taskList.noProject'), color: null as string | null, count: projectCounts.get(NO_PROJECT) ?? 0, depth: 0 },
                   ];
                   return entries.map(p => row(
                     p.id, selectedProject === p.id, () => { onPickProject(selectedProject === p.id ? '' : p.id); onClose(); },
                     p.color ? <View style={{ width: 10, height: 10, borderRadius: radius.pill, backgroundColor: p.color }} /> : <Ionicons name="remove-circle-outline" size={14} color={colors.textMuted} />,
-                    p.name, p.count,
+                    p.name, tr('taskList.tasks', { n: p.count }),
                     // 手机长按项目 → 项目菜单(#760);有没有菜单项由菜单自己按权限定。
                     touch && canEditProject(projects.find(x => x.id === p.id)) ? e => { onClose(); setSideMenu({ kind: 'project', key: p.id, x: e.nativeEvent.pageX, y: e.nativeEvent.pageY, touch: true }); } : undefined,
                     false,
@@ -2092,11 +2156,11 @@ function FilterMenu({ open, touch, owners, selectedOwners, priorities, selectedP
               ? ownerFilterSections(owners.filter(o => o.count > 0 || selectedOwners.includes(o.key)), meKey).flatMap((sec, i) => [
                 ...(sec.kind === 'none'
                   ? [<View key="owner-sep-none" style={{ height: 1, marginVertical: 4, backgroundColor: colors.border }} />]
-                  : [<Text key={`owner-sec-${sec.kind}`} testID={`task-filter-sec-${sec.kind}`} style={[s.metaMuted, { paddingHorizontal: spacing.md, paddingTop: i ? spacing.sm : 2, paddingBottom: 2, fontSize: 12 }]}>{sec.kind === 'people' ? tr('tasks.filterSectionPeople') : tr('tasks.filterSectionAgents')}</Text>]),
+                  : [<Text key={`owner-sec-${sec.kind}`} testID={`task-filter-sec-${sec.kind}`} style={[s.metaMuted, { paddingHorizontal: spacing.md, paddingTop: i ? spacing.sm : 2, paddingBottom: 2, fontSize: 12 }]}>{sec.kind === 'people' ? tr('tasks.filterSectionPeople') : tr('tasks.filterSectionAgents') + (doingByOwner ? ' · ' + tr('taskList.agentRatio') : '')}</Text>]),
                 ...sec.rows.map(o => row(
                   o.key, selectedOwners.includes(o.key), () => onToggleOwner(o.key),
                   o.ref ? <AliasAvatar alias={o.name} size={22} /> : <Ionicons name="person-circle-outline" size={22} color={colors.textMuted} />,
-                  o.key === meKey ? tr('tasks.copy.62', { v0: o.name }) : o.name, o.count,
+                  o.key === meKey ? tr('tasks.copy.62', { v0: o.name }) : o.name, doingByOwner && o.ref?.kind === 'node' ? (doingByOwner.get(o.key) ?? 0) + ' / ' + o.count : o.count,
                 )),
               ])
               : open.kind === 'status'

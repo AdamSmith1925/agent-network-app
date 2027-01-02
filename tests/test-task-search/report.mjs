@@ -75,17 +75,26 @@ try {
     await show('req-row-demo42');
     await page.waitForFunction(() => window.__tasksQueries.some(q => new URLSearchParams(q).get('seq') === '42'));
     await search('Moonlight');
+    await page.waitForFunction(() => window.__tasksQueries.some(s => {
+      const q = new URLSearchParams(s);
+      return q.get('q') === 'Moonlight' && q.get('include_archived') === '1';
+    }));
+    await hide('task-search-loading');
+    // The list reads the inclusive result once for all three counters, then projects each view locally.
+    await show('req-row-demo42');
+    assert.equal(await at('task-list-include').getAttribute('aria-checked'), 'false');
+    assert.equal(await page.getByTestId('task-archived-tag').count(), 0);
+    await click('task-list-include');
     await show('task-archived-tag');
-    await click('task-search-scope');
+    await click('task-list-include');
     await hide('task-archived-tag');
     await show('req-row-demo42');
     if (!phone) {
       // A second client archives the live hit. The next ordinary board refresh
       // must not merge the old search response back as an unlisted live task.
-      await page.waitForFunction(() => window.__tasksQueries.some(s => {
-        const q = new URLSearchParams(s);
-        return q.get('q') === 'Moonlight' && q.get('include_archived') !== '1';
-      }));
+      assert.equal(await at('task-archive-active').getAttribute('aria-selected'), 'true');
+      assert.match(await at('task-archive-all').innerText(), /2$/);
+      assert.match(await at('task-archive-archived').innerText(), /1$/);
       await hide('task-search-loading');
       await page.evaluate(() => {
         const f = window.__tasksFixture;
@@ -95,7 +104,7 @@ try {
       });
       await show('task-search-empty-text');
       await hide('req-row-demo42');
-      await click('task-search-scope');
+      await click('task-list-include');
       await show('req-row-demo42');
       assert.equal(await page.getByTestId('task-archived-tag').count(), 2);
     }

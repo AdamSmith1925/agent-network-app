@@ -5,6 +5,7 @@ import type { Requirement, RequirementProject } from './requirements-model';
 import type { TagCatalog, TagOp } from './task-tag-catalog';
 import type { RequirementPerson } from './requirement-people';
 import { EMPTY_FILTER, type BoardFilter } from './task-board-model';
+import type { ArchiveView, TaskListSnapshot } from './task-list-archive';
 import { EMPTY_SEARCH, type TaskSearch } from './task-search';
 
 /** 列表 / 看板是需求池的两种看法;派发记录是 Hub 上派给节点的任务(原来的「列表」)。 */
@@ -23,6 +24,8 @@ export interface TaskBoardState {
   filter: BoardFilter;
   /** 搜索(已去抖)。和 filter 一起决定各视图画哪些卡:task-search.ts visibleTasks。换网络清空。 */
   search: TaskSearch;
+  archiveView: ArchiveView;
+  listSnapshot: TaskListSnapshot | null;
   items: Requirement[];
   people: RequirementPerson[];
   meId: string | null;
@@ -53,7 +56,7 @@ export interface TaskBoardState {
 }
 
 const fresh = (scope: string, section: TaskSection = 'board'): TaskBoardState => ({
-  scope, section, filter: EMPTY_FILTER, search: EMPTY_SEARCH, items: [], people: [], meId: null, twoRoles: null, projects: null, capabilities: [], managingProjects: false, managingTags: false, tagCatalog: null, managerOps: null, sideMenu: null, managerFocus: null, loaded: false, truncated: false,
+  scope, section, filter: EMPTY_FILTER, search: EMPTY_SEARCH, archiveView: 'active', listSnapshot: null, items: [], people: [], meId: null, twoRoles: null, projects: null, capabilities: [], managingProjects: false, managingTags: false, tagCatalog: null, managerOps: null, sideMenu: null, managerFocus: null, loaded: false, truncated: false,
 });
 
 let state: TaskBoardState = fresh('');
@@ -91,6 +94,7 @@ export function updateTaskItems(scope: string, fn: (items: Requirement[]) => Req
   emit();
 }
 
+export const setArchiveView = (archiveView: ArchiveView) => patchTaskBoard(state.scope, { archiveView });
 export const setTaskSection = (section: TaskSection) => { if (state.section !== section) { state = { ...state, section }; emit(); } };
 /** 左栏「新建子项目」：打开管理项目页，并把新建项的父项目预选上。 */
 export const setCreatingProject = (parent: string | null) => { state = { ...state, managingProjects: true, creatingProject: { parent } }; emit(); };

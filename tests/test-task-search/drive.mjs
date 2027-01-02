@@ -10,8 +10,7 @@
 //   filter    : typing narrows 列表 / 看板 / 甘特图 / 日历 to the matching tasks (after the ~120ms debounce), matched text is
 //               highlighted in the titles, two terms are ANDed, search + 优先级 filter combine
 //   empty     : a query with no match shows 「没有找到包含 “…” 的任务」 and its 清除搜索 brings every row back
-//   archived  : 「包含已归档」 is on by default (owner 2026-10-01: old finished tasks get archived and then could not be
-//               found) — archived rows show up with the 已归档 tag; unticking it in the search menu hides them
+//   archived  : select All tasks to include archived results. Unticking the search option returns to Unarchived.
 // Tablet 1000×700 (Android UA, touch — the owner's landscape tablet) and phone 390×844, light + dark:
 //   a magnifier in the title bar (no always-on box); tapping it opens a search field + 「取消」 (phone: in place of the
 //   title row; tablet: a row under the title bar), field and 取消 on one centre line ±1, inside the 16/24px gutters,
@@ -105,7 +104,7 @@ const settle = (page) => page.waitForTimeout(400); // > the 120ms debounce + a r
 const { url, close } = await serveExport(WEB);
 const browser = await chromium.launch({ headless: true, executablePath: findChromium(), args: ['--disable-web-security'] });
 
-async function open(page, kind) {
+async function open(page, kind, vp) {
   await page.goto(kind === 'desktop' ? url : `${url}?safeAreaSim=0,0,0,0`);
   if (kind === 'desktop') {
     await page.locator('[data-testid="desktop-rail"] [aria-label="任务"]').first().click({ timeout: 30000 });
@@ -115,10 +114,16 @@ async function open(page, kind) {
   }
   await page.locator(tid('tasks-view-list')).first().click({ timeout: 20000 });
   await page.locator(tid('req-row-s1')).first().waitFor({ timeout: 20000 });
+  await page.getByTestId('task-archive-archived').first().filter({ hasText: /1$/ }).waitFor();
+  const initial = await shown(page, 'req-row-');
+  record(vp, 'initial view excludes archives', { rows: initial === UNARCHIVED }, { rows: initial });
+  await page.getByTestId('task-archive-all').first().click();
+  await page.getByTestId('req-row-z1').first().waitFor();
   await page.waitForTimeout(600);
 }
 
-const ALL = 's1,s2,s3,s4,s5,s6,s7,s8';
+const UNARCHIVED = 's1,s2,s3,s4,s5,s6,s7,s8';
+const ALL = UNARCHIVED + ',z1';
 const VIEWPORTS = [
   { w: 1320, h: 754, kind: 'desktop' },
   { w: 1000, h: 700, kind: 'desktop' },
@@ -136,7 +141,7 @@ for (const theme of ['light', 'dark']) {
     await page.addInitScript(fixture);
     await page.addInitScript(initScript, { theme });
     try {
-      await open(page, v.kind);
+      await open(page, v.kind, vp);
     } catch (e) {
       record(vp, 'open', { opened: false }, { error: String(e).split('\n')[0] });
       await ctx.close();
@@ -193,7 +198,7 @@ for (const theme of ['light', 'dark']) {
       const listHit = await shown(page, 'req-row-');
       const hl = await hits(page);
       const seqCell = await box(page, tid('task-seq-s1'));
-      record(vp, 'type filters list (archived z1 included by default)', { rows: listHit === 's1,z1', highlighted: hl.includes('组织树'), idColumn: seqCell?.text === '#1' }, { rows: listHit, hits: hl.join('|'), id: seqCell?.text });
+      record(vp, 'type filters list (archived z1 included in All tasks)', { rows: listHit === 's1,z1', highlighted: hl.includes('组织树'), idColumn: seqCell?.text === '#1' }, { rows: listHit, hits: hl.join('|'), id: seqCell?.text });
       await shot('1-list-search');
 
       await page.keyboard.press('Escape');
@@ -249,7 +254,7 @@ for (const theme of ['light', 'dark']) {
       await page.locator(tid('task-search-archived')).first().click();
       await settle(page);
       const after = await shown(page, 'req-row-');
-      record(vp, 'archived toggle', { shownByDefault: before === 's1,z1', tagged: !!tag, hiddenWhenOff: after === 's1' }, { before, after });
+      record(vp, 'archived toggle', { shownInAll: before === 's1,z1', tagged: !!tag, hiddenWhenOff: after === 's1' }, { before, after });
       await page.locator(tid('task-search-options')).first().click();
       await page.locator(tid('task-search-archived')).first().click();
       await typeQuery('');
@@ -409,6 +414,7 @@ for (const v of [{ w: 1320, h: 754, kind: 'desktop' }, { w: 390, h: 844, kind: '
     }
     await page.locator(tid('tasks-view-list')).first().click({ timeout: 20000 });
     await page.locator(tid('req-row-n1')).first().waitFor({ timeout: 20000 });
+    await page.getByTestId('task-archive-all').first().click();
     if (touch) { await page.locator(tid('task-search-open')).first().click(); await page.waitForTimeout(300); }
     const search = async (text) => { await page.locator(tid('task-search-input')).first().fill(text); await page.waitForTimeout(900); };
 
@@ -417,7 +423,7 @@ for (const v of [{ w: 1320, h: 754, kind: 'desktop' }, { w: 390, h: 844, kind: '
     await search('雪豹');
     const tag = await box(page, tid('task-archived-tag'));
     await shot('1-archived');
-    record(vp, 'old archived task found by default, tagged', { row: (await ids()).join() === 'a1', tagged: !!tag, askedInclude: (await page.evaluate(() => (window.__tasksQueries || []).join(' '))).includes('include_archived=1') }, { rows: (await ids()).join() || '(none)' });
+    record(vp, 'old archived task found in All tasks, tagged', { row: (await ids()).join() === 'a1', tagged: !!tag, askedInclude: (await page.evaluate(() => (window.__tasksQueries || []).join(' '))).includes('include_archived=1') }, { rows: (await ids()).join() || '(none)' });
 
     await search('周报');
     const first = await allIds();

@@ -20,7 +20,8 @@ import { useGlassChrome } from './glass-chrome';
 import { mobileGlowActive } from './glow-mode';
 import { personKey } from './requirement-people';
 import { abandonedShown, activeProjects, applyFilter, filterForScope, NO_PROJECT, projectCounts, projectFilterAfterPick, scopeOf, splitByCount, tagFilterAfterPick, type SidebarScope } from './task-board-model';
-import { setCreatingTag, setCreatingProject, setManagingProjects, setManagingTags, setSideMenu, setTaskFilter, setTaskSection, taskBoardState, useTaskBoard } from './task-board-store';
+import { archiveCount, archiveViews } from './task-list-archive';
+import { setArchiveView, setCreatingTag, setCreatingProject, setManagingProjects, setManagingTags, setSideMenu, setTaskFilter, setTaskSection, taskBoardState, useTaskBoard } from './task-board-store';
 import { aggregateCounts, includeTagAncestors, projectRows, tagDepth, tagRows, tagWithDescendants } from './task-tree';
 import { commitSideRename, renameKey } from './task-side-menu';
 import TaskSideItemMenu from './TaskSideItemMenu';
@@ -38,6 +39,9 @@ export default function TaskFilterSidebar({ onNavigate, compact = false }: { onN
   const meId = useTaskBoard(s => s.meId);
   const filter = useTaskBoard(s => s.filter);
   const section = useTaskBoard(s => s.section);
+  const archiveView = useTaskBoard(s => s.archiveView);
+  const listArchive = useTaskBoard(s => s.section === 'list' && s.capabilities.includes('archived'));
+  const snapshot = useTaskBoard(s => s.section === 'list' ? s.listSnapshot : null);
   const twoRoles = useTaskBoard(s => s.twoRoles === true);
   const projects = useTaskBoard(s => s.projects);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -121,8 +125,9 @@ export default function TaskFilterSidebar({ onNavigate, compact = false }: { onN
   const active = section === 'dispatch' ? null : scopeOf(filter.owners, meId, filter.participant);
   // 人 / 节点的数字按当前项目(含其子孙项目)算(选了 TMAI,「我负责的」就是我在 TMAI 及其子项目里的)。
   // 废弃(#724)跟着看板 / 列表:收起时不计,展开时计 —— 左栏数字和右边看到的张数一致。
-  const inProject = applyFilter(items, { owners: [], priorities: [], project: filter.project, projectDescendants: filter.projectDescendants, showAbandoned: abandonedShown(filter) });
+  const inProject = snapshot?.byOwner ?? applyFilter(items, { owners: [], priorities: [], project: filter.project, projectDescendants: filter.projectDescendants, showAbandoned: abandonedShown(filter) });
   const counts = ownerCounts(inProject, people);
+  const doing = new Map(ownerCounts(inProject.filter(r => !r.archived && r.column === 'doing'), people).map(r => [r.key, r.count]));
   const meKey = meId ? personKey({ kind: 'user', id: meId }) : '';
   const countOf = (key: string) => counts.find(c => c.key === key)?.count ?? 0;
   // 按节点:有任务的节点按数目排在前;Hub 成员表里没任务的节点跟在后面(可以先点进去再建)。
@@ -137,7 +142,7 @@ export default function TaskFilterSidebar({ onNavigate, compact = false }: { onN
   const shownNodes = selectedNode && !split.shown.some(n => n.key === selectedNode) ? [...split.shown, ...nodes.filter(n => n.key === selectedNode)] : split.shown;
   const moreNodes = split.more.filter(n => n.key !== selectedNode);
   const moreTotal = nodes.filter(n => n.count === 0 && n.key !== selectedNode).length;
-  const pCounts = projectCounts(items, filter);
+  const pCounts = projectCounts(snapshot?.rows ?? items, filter);
   const pickProject = (id: string) => {
     setTaskSection(section === 'dispatch' ? 'board' : section);
     setTaskFilter(projectFilterAfterPick(filter, id, projects));
@@ -158,7 +163,7 @@ export default function TaskFilterSidebar({ onNavigate, compact = false }: { onN
       >
         <View style={styles.icon}>{lead}</View>
         {labelOrInput('project', id, <Text style={[styles.itemText, { color: on ? colors.text : colors.textSecondary }, on && { fontWeight: weight.strong }]} numberOfLines={1}>{label}</Text>)}
-        <Text style={[styles.count, { color: colors.textMuted }]}>{count}</Text>
+        <Text style={[styles.count, { color: colors.textMuted }]}>{tr('taskList.tasks', { n: count })}</Text>
       </Pressable>
       {menu ? renameError('project', id) : null}</Fragment>
     );
@@ -203,7 +208,7 @@ export default function TaskFilterSidebar({ onNavigate, compact = false }: { onN
     // 只换负责人 / 参与人,优先级筛选保留(负责人那格与头部「负责人」筛选同一个动作)。
     setTaskFilter(filterForScope(filter, scope, meId));
   };
-  const row = (scope: SidebarScope | 'dispatch', label: string, lead: ReactNode, count: number | null, disabled = false) => {
+  const row = (scope: SidebarScope | 'dispatch', label: string, lead: ReactNode, count: number | string | null, disabled = false) => {
     const on = scope === 'dispatch' ? section === 'dispatch' : active === scope;
     return (
       <Pressable
@@ -227,6 +232,19 @@ export default function TaskFilterSidebar({ onNavigate, compact = false }: { onN
     <View style={[styles.root, { backgroundColor: glass || mobileGlowActive() ? 'transparent' : colors.listBg }]} testID="task-sidebar">
       <View style={styles.head}><Text style={[styles.title, { color: colors.text }]} testID="task-sidebar-title">{tr('tasks.copy.190')}</Text></View>
       <ScrollView contentContainerStyle={styles.body}>
+        {listArchive ? <>
+          {archiveViews.map(key => {
+            const selected = key === archiveView;
+            return <Pressable key={key} accessibilityRole="tab" {...a11yState({ selected })}
+              testID={'task-archive-' + key} onPress={() => { setArchiveView(key); onNavigate?.(); }}
+              style={({ pressed }) => [styles.item, selected && { backgroundColor: colors.rowActive }, pressed && { opacity: 0.7 }]}>
+              <View style={styles.icon}>{icon(key === 'all' ? 'albums-outline' : key === 'active' ? 'list-outline' : 'archive-outline', selected)}</View>
+              <Text numberOfLines={1} style={[styles.itemText, { color: selected ? colors.text : colors.textSecondary }, selected && { fontWeight: weight.strong }]}>{tr('taskList.' + key)}</Text>
+              <Text style={[styles.count, { color: selected ? colors.accent : colors.textMuted }]}>{archiveCount(snapshot, key)}</Text>
+            </Pressable>;
+          })}
+          <View style={[styles.divider, { backgroundColor: colors.border }]} />
+        </> : null}
         {/* 标签组(可折叠)与项目组:同一种组头、同样的上下间距,中间一条分隔线(owner 0.2.162 截图里两组挤在一起)。 */}
         <SectionHeader
           label={tr('tags.title')}
@@ -287,7 +305,7 @@ export default function TaskFilterSidebar({ onNavigate, compact = false }: { onN
         {projects ? (
           <>
             <View style={[styles.divider, { backgroundColor: colors.border }]} />
-            <SectionHeader label={tr('tasks.copy.30')} testID="task-side-projects-header"
+            <SectionHeader label={tr('taskList.projects', { n: activeProjects(projects).length })} testID="task-side-projects-header"
               action={<Pressable accessibilityRole="button" accessibilityLabel={tr('tags.createProject')} onPress={() => setCreatingProject(null)}
                 hitSlop={8} style={state => [{ marginLeft: 'auto', paddingHorizontal: 4 }, ((state as { hovered?: boolean }).hovered || state.pressed) && { opacity: 0.8 }]}
                 testID="task-side-project-add">
@@ -348,7 +366,7 @@ export default function TaskFilterSidebar({ onNavigate, compact = false }: { onN
                 </>
               );
             })()}
-            {(pCounts.get(NO_PROJECT) ?? 0) > 0 && activeProjects(projects).length ? projectRow(NO_PROJECT, tr('tasks.copy.31'), icon('remove-circle-outline'), pCounts.get(NO_PROJECT) ?? 0) : null}
+            {(pCounts.get(NO_PROJECT) ?? 0) > 0 || filter.project === NO_PROJECT ? projectRow(NO_PROJECT, tr('taskList.noProject'), icon('remove-circle-outline'), pCounts.get(NO_PROJECT) ?? 0) : null}
             <Pressable accessibilityRole="button" onPress={() => setManagingProjects(true)} style={state => [styles.item, ((state as { hovered?: boolean }).hovered || state.pressed) && { backgroundColor: colors.rowHover }]} testID="task-side-manage-projects">
               <View style={styles.icon}>{icon('settings-outline')}</View>
               <Text style={[styles.itemText, { color: colors.accent }]} numberOfLines={1}>{tr('tasks.copy.64')}</Text>
@@ -356,24 +374,24 @@ export default function TaskFilterSidebar({ onNavigate, compact = false }: { onN
           </>
         ) : null}
         <View style={[styles.divider, { backgroundColor: colors.border }]} />
-        {row('all', tr('tasks.copy.192'), icon('albums-outline'), inProject.length)}
-        {row('mine', tr('tasks.copy.193'), icon('person-outline'), meKey ? applyFilter(inProject, { owners: [meKey], priorities: [] }).length : null, !meId)}
-        {row('participating', tr('tasks.participating'), icon('people-outline'), meKey ? applyFilter(inProject, { owners: [], priorities: [], participant: meKey }).length : null, !meId)}
+        {row('all', tr(listArchive ? 'taskList.people' : 'tasks.copy.192'), icon('albums-outline'), inProject.length)}
+        {row('mine', tr('tasks.copy.193'), icon('person-outline'), meKey ? applyFilter(inProject, { owners: [meKey], priorities: [], showAbandoned: true }).length : null, !meId)}
+        {row('participating', tr('tasks.participating'), icon('people-outline'), meKey ? applyFilter(inProject, { owners: [], priorities: [], participant: meKey, showAbandoned: true }).length : null, !meId)}
         {row('unassigned', tr('tasks.copy.6'), icon('help-circle-outline'), countOf('none'))}
         {/* 分两个角色的 Hub:这里按「负责 Agent」筛;旧 Hub 上节点就是唯一的负责人。 */}
-        {nodes.length ? <Text style={[styles.section, { color: colors.textMuted }]}>{twoRoles ? tr('tasks.copy.194') : tr('tasks.copy.195')}</Text> : null}
-        {shownNodes.map(n => row(n.key as SidebarScope, n.name, <AliasAvatar alias={n.name} size={22} />, n.count))}
+        {nodes.length ? <Text style={[styles.section, { color: colors.textMuted }]}>{twoRoles ? tr('tasks.copy.194') : tr('tasks.copy.195')} · {tr('taskList.agentRatio')}</Text> : null}
+        {shownNodes.map(n => row(n.key as SidebarScope, n.name, <AliasAvatar alias={n.name} size={22} />, (doing.get(n.key) ?? 0) + ' / ' + n.count))}
         {moreTotal ? (
           <Pressable accessibilityRole="button" {...a11yState({ expanded: moreOpen })} onPress={() => setMoreOpen(o => !o)} style={state => [styles.item, ((state as { hovered?: boolean }).hovered || state.pressed) && { backgroundColor: colors.rowHover }]} testID="task-side-more-nodes">
             <View style={styles.icon}>{icon(moreOpen ? 'chevron-down' : 'chevron-forward')}</View>
             <Text style={[styles.itemText, { color: colors.textSecondary }]} numberOfLines={1}>{twoRoles ? tr('tasks.copy.196') : tr('tasks.copy.197')}</Text>
-            <Text style={[styles.count, { color: colors.textMuted }]}>{moreTotal}</Text>
+            <Text style={[styles.count, { color: colors.textMuted }]}>{tr('taskList.agents', { n: moreTotal })}</Text>
           </Pressable>
         ) : null}
         {moreOpen && moreTotal ? (
           <>
             <TextInput value={moreQuery} onChangeText={setMoreQuery} placeholder={tr('tasks.copy.198')} placeholderTextColor={colors.textMuted} style={[styles.search, { color: colors.text, borderColor: colors.border, backgroundColor: colors.inputBg }]} testID="task-side-more-search" accessibilityLabel={tr('tasks.copy.198')} />
-            {moreNodes.slice(0, 50).map(n => row(n.key as SidebarScope, n.name, <AliasAvatar alias={n.name} size={22} />, n.count))}
+            {moreNodes.slice(0, 50).map(n => row(n.key as SidebarScope, n.name, <AliasAvatar alias={n.name} size={22} />, (doing.get(n.key) ?? 0) + ' / ' + n.count))}
             {moreNodes.length > 50 ? <Text style={[styles.section, { color: colors.textMuted, paddingTop: spacing.xs }]}>{tr('tasks.copy.199')}{moreNodes.length - 50} {tr('tasks.copy.200')}</Text> : null}
             {!moreNodes.length ? <Text style={[styles.section, { color: colors.textMuted, paddingTop: spacing.xs }]}>{tr('tasks.copy.201')}</Text> : null}
           </>
