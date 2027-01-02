@@ -649,6 +649,12 @@ jobs:
           releaseBody: |-
             ANet 桌面版有 macOS（Apple Silicon）与 Windows（x64）安装包；Ubuntu 24.04 在提供安装包的版本里才会出现。
 
+            What's new in 0.2.855:
+            - **设置 → 账号本地备注与 Hub 组头备注（#2674）**：在「设置 → 账号」页接入与「切换账号」共用的账号本地备注并新增 Hub 分组本地备注（显示与编辑，仅保存在本机，地址脱敏时仍清晰展示备注）；同一掩码对应的不同 Hub 现在按规范化地址独立分组，不再误合并为同一组。
+            - **Local account remarks & Hub group labels in Settings → Account (#2674)**: Settings → Account now displays and edits local account remarks shared with the account switcher alongside per-Hub group labels (stored strictly on this device and preserved cleanly when addresses are masked); distinct Hubs that share a masked host are now grouped by canonical URL instead of being merged together.
+            - **组织页「外部网络 / 联邦节点」只读分区与在线状态色统一（#2672）**：在「组织」导航树下方新增只读的「外部网络 / 联邦节点」分区，便于按对端 Hub 浏览跨 Hub 开放节点，点击节点直接进入既有联邦会话且不产生任何对端写操作；同时将联邦目录（组织页外部网络分区与 Agent 列表）中在线节点的圆点统一改为 idle 主题色，修正此前误显灰色的问题。
+            - **Read-only "External networks / Federated nodes" section in Organization & online dot fix (#2672)**: Added a read-only federated directory below the Organization tree so you can browse exposed nodes by paired Hub and jump straight into existing federated chats without performing any write operations on remote Hubs; unified online status dots across federated directories (Organization external networks and Agent list) to the idle theme accent, fixing nodes previously appearing gray.
+
             What's new in 0.2.854:
             - **任务甘特图与日历未设期限自动落位与快捷排期（#2671）**：甘特图与日历视图（桌面端与手机端）默认模式改为「全部」，未设预计完成的任务按创建 / 进行 / 完成时间自动落位显示且绝不误标逾期，并可随时切换回「仅设期限」；自动排期条以虚线与来源标签区分，桌面端拖动甘特条右端或将日历条目拖至目标日期格可直接设置预计完成日期，当前月/周无任务时提供一键跳转到最近任务。
             - **Gantt & Calendar auto-placement for undated tasks and quick scheduling (#2671)**: Both Gantt and Calendar views (desktop and mobile) now default to "All", automatically placing tasks without a due date by created, active, or completed time without ever marking them overdue, with a toggle to switch back to "With due"; auto-placed items use dashed bars and source badges, desktop drag on a Gantt bar's right edge or onto a Calendar day sets a due date directly, and empty periods offer a one-click jump to the nearest task.
@@ -1404,56 +1410,6 @@ jobs:
             - 可以粘贴新密钥，也可以从 Hub 保险库里选。
             - 保险库不再只显示 3 条。
             - 手机和桌面都能点到。
-
-            What's new in 0.2.723:
-            添加 Provider 时先填密钥，常用预设会自动填好，高级项默认收起（#6207 / PR #2052）
-
-            - 选 OpenAI、DeepSeek 这类常见服务后，默认项会填好，光标停在密钥上。
-            - 手机上不用滑就能看到密钥和保存。
-            - 高级设置默认收起。
-            - 可以填新密钥，也可以选已经存在 Hub 里的密钥，两边不会混。
-
-            What's new in 0.2.722:
-            模型列表不再被 24 小时旧缓存挡住，打开时会按节点当前目录刷新（#6225 / PR #2054）
-
-            - 节点上新加了 Provider 后，再打开模型选择会看到新的，不再停在昨天的列表。
-            - 节点自己报上来的目录优先于本机缓存。
-            - 没报上来时，才用缓存先显示。
-
-            What's new in 0.2.721:
-            Codex 可以在官方账号和全局 Provider 之间切换，额度不足时会提示（#6198 / PR #2050）
-
-            - 聊天里能看到当前用的是官方账号，还是 DeepSeek、MiniMax 这类全局 Provider。
-            - 可以切过去，也可以切回官方账号。
-            - 官方额度很低或用完时会提示，不会自动换源，也不会自动重发。
-            - 不到 1% 的额度不再被显示成已经用完。
-
-            What's new in 0.2.720:
-            新建节点时，没启用的 AI 直接显示原因；符合条件的机器可以一键安装 Codex CLI（#6197 / PR #2048）
-
-            - 选 AI 时能看到哪些还不能用，以及一句原因。
-            - 这台机器支持、又缺 Codex 命令行时，可以在原行安装，装完自动再检查。
-            - 超时或结果不确定时，不会盲目重装。
-
-            What's new in 0.2.719:
-            节点详情里改模型和思考档位，跟聊天底栏用同一套判断（#6183 / PR #2046）
-
-            - 聊天里能热切的 Codex、Grok 节点，节点详情里也能改，不再误报不支持。
-            - 改完不用重启。
-            - 不支持热切的，仍然不能改。
-
-            What's new in 0.2.718:
-            手机上的节点详情改成两行身份头，分区从底部选择（#6186 / PR #2042）
-
-            - 第一行是名字和状态，第二行是品牌和模型，不再用一排小胶囊。
-            - 更多操作收进菜单，复制别名或诊断不会把标题撑高。
-            - 分区改成一行，点开从底部弹出。
-            - 桌面仍是原来的宽布局。
-
-            共享的 OpenCode V2 可以只发部署用的 Vercel 授权，状态按真实结果显示（#6188 / PR #2044）
-
-            - 密钥抽屉里有单独的部署入口，只发给这台节点，不进普通环境变量。
-            - 还在核实、可用、降级、不支持是四种不同状态，没核实完不会显示成已同步。
           releaseDraft: true
           prerelease: false
           updaterJsonPreferNsis: true
