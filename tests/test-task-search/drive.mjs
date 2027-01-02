@@ -157,7 +157,7 @@ for (const theme of ['light', 'dark']) {
       if (!strip) return ['no strip'];
       const sb = strip.getBoundingClientRect();
       const out = [];
-      for (const id of ['task-filter-owner', 'task-filter-priority', 'task-scope', 'task-filter-project', 'task-filter-status']) {
+      for (const id of ['task-filter-owner', 'task-filter-priority', 'task-filter-project', 'task-filter-status', 'task-quick-overdue']) {
         const e = document.querySelector(`[data-testid="${id}"]`);
         if (!e) continue;
         const b = e.getBoundingClientRect();
