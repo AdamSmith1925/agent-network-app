@@ -1,11 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Image, PanResponder, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Ionicons } from './icons';
 import { Text } from './ui-text';
 import { useTranslation } from './i18n-react';
 import { useModalSafePadding } from './safe-area-runtime';
 import type { PickedImage } from './attach';
-import { colors } from './theme';
+import { colors, onThemeChange, radius } from './theme';
 import { evaluateImageEditGuard } from './image-editor-limits';
 
 export interface AlbumControls {
@@ -29,6 +29,7 @@ export default function AlbumPreview({ controls, uri, error, notice, back }: {
   back: () => void;
 }) {
   const { t } = useTranslation();
+  const s = useAlbumStyles();
   const safe = useModalSafePadding('fullScreen');
   const { index, count, original, withDraft, move, edit, send, toggleOriginal } = controls;
   const [failed, setFailed] = useState(false);
@@ -75,25 +76,33 @@ export default function AlbumPreview({ controls, uri, error, notice, back }: {
           <Ionicons name={original ? 'checkmark-circle' : 'ellipse-outline'} color="white" size={19} />
           <Text style={s.title}>{t('chat.original')}</Text>
         </Pressable>
-        <Pressable testID="album-send" style={[s.action, s.send, { backgroundColor: colors.accent }, !ready && s.dim]}
+        <Pressable testID="album-send" style={[s.action, s.send, s.accent, !ready && s.dim]}
           accessibilityRole="button" disabled={!ready} onPress={send}>
-          <Text style={[s.title, { color: colors.onAccent }]}>{t('album.send', { count })}</Text>
+          <Text style={[s.title, s.onAccent]}>{t('album.send', { count })}</Text>
         </Pressable>
       </View>
     </View>
   );
 }
 
-const s = StyleSheet.create({
+function useAlbumStyles() {
+  const [version, refresh] = useState(0);
+  useEffect(() => onThemeChange(() => refresh(n => n + 1)), []);
+  return useMemo(makeAlbumStyles, [version]);
+}
+
+const makeAlbumStyles = () => StyleSheet.create({
+  accent: { backgroundColor: colors.accent },
+  onAccent: { color: colors.onAccent },
   root: { flex: 1, backgroundColor: '#101114' },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 8 },
   stage: { flex: 1, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 15, fontWeight: '600', color: '#fff' },
   note: { textAlign: 'center', color: '#dfdfe4', fontSize: 13, margin: 10 },
   icon: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  arrow: { position: 'absolute', backgroundColor: 'rgba(30,30,30,0.6)', borderRadius: 22 },
+  arrow: { position: 'absolute', backgroundColor: 'rgba(30,30,30,0.6)', borderRadius: radius.pill },
   action: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, minHeight: 44, paddingHorizontal: 10 },
-  send: { borderRadius: 12, paddingHorizontal: 16 },
+  send: { borderRadius: radius.control, paddingHorizontal: 16 },
   dim: { opacity: 0.45 },
 });
 
@@ -106,6 +115,7 @@ export interface SelectionControls {
 
 export function AlbumSelection({ selection, back }: { selection: SelectionControls; back: () => void }) {
   const { t } = useTranslation();
+  const s = useAlbumStyles();
   const safe = useModalSafePadding('fullScreen');
   const { count, photo, preview, confirm } = selection;
   return (
@@ -126,8 +136,8 @@ export function AlbumSelection({ selection, back }: { selection: SelectionContro
               testID={`album-tile-${index}`}>
               {small ? <Image source={{ uri: item.uri }} style={StyleSheet.absoluteFill} resizeMode="cover"
                 resizeMethod="resize" /> : <Ionicons name="image-outline" size={32} color="#fff" />}
-              <View style={[grid.badge, { backgroundColor: colors.accent }]}>
-                <Text style={[s.title, { color: colors.onAccent }]}>{index + 1}</Text>
+              <View style={[grid.badge, s.accent]}>
+                <Text style={[s.title, s.onAccent]}>{index + 1}</Text>
               </View>
             </Pressable>
           );
@@ -138,9 +148,9 @@ export function AlbumSelection({ selection, back }: { selection: SelectionContro
         <Pressable testID="album-open" style={s.action} accessibilityRole="button" onPress={() => preview(0)}>
           <Text style={s.title}>{t('album.preview', { count })}</Text>
         </Pressable>
-        <Pressable testID="album-confirm" style={[s.action, s.send, { backgroundColor: colors.accent }]}
+        <Pressable testID="album-confirm" style={[s.action, s.send, s.accent]}
           accessibilityRole="button" onPress={confirm}>
-          <Text style={[s.title, { color: colors.onAccent }]}>{t('album.confirm')}</Text>
+          <Text style={[s.title, s.onAccent]}>{t('album.confirm')}</Text>
         </Pressable>
       </View>
     </View>
@@ -149,6 +159,6 @@ export function AlbumSelection({ selection, back }: { selection: SelectionContro
 
 const grid = StyleSheet.create({
   list: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 10, gap: 6 },
-  cell: { width: '32%', aspectRatio: 1, borderRadius: 8, overflow: 'hidden', backgroundColor: '#25272e', alignItems: 'center', justifyContent: 'center' },
-  badge: { position: 'absolute', top: 6, right: 6, minWidth: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  cell: { width: '32%', aspectRatio: 1, borderRadius: radius.item, overflow: 'hidden', backgroundColor: '#25272e', alignItems: 'center', justifyContent: 'center' },
+  badge: { position: 'absolute', top: 6, right: 6, minWidth: 24, height: 24, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
 });

@@ -130,6 +130,7 @@ export const REFRESH_ALTERNATIVE = /\busePoll\(|setInterval\(|testID="[\w-]*refr
  * 新文件里出现 PanResponder.create 而不在这里 → 门红。
  */
 export const SWIPE_FILES: Readonly<Record<string, { alternative: RegExp | null; why: string }>> = {
+  'src/AlbumPreview.tsx': { alternative: /'album-prev' : 'album-next'[\s\S]*onPress=\{\(\) => move\(by\)\}/, why: '手机相册左右滑动切图，同时提供上一张、下一张按钮' },
   'src/ImageViewer.tsx': { alternative: /accessibilityLabel="上一张"[\s\S]*accessibilityLabel="下一张"|viewerKeyAction/, why: '左右滑切图:桌面有 ‹ › 按钮和方向键;下滑关闭:Esc / 点空白' },
   'src/NodePicker.tsx': { alternative: /testID="node-picker-backdrop"[^>]*onPress=\{onClose\}/, why: '拖把手关闭只在手机 sheet;点遮罩 / Esc 关闭,宽窗口是居中对话框' },
   'src/TwoPaneDivider.tsx': { alternative: null, why: '只在安卓双栏渲染;拖分隔条在鼠标上也是拖' },
