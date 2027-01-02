@@ -1,6 +1,6 @@
 // Seed a THROWAWAY hub's sqlite for measure.mjs (placeholder aliases/ids only; never a real hub DB).
 //   bun tests/test-server-pages-polish/seed.mjs <hub.db> <network_id> <user_id>
-// 120 online nodes (so the server sidebar's 节点 badge reads 「99+」, the case in the report) and
+// 120 online nodes (large count in the header, no badge on 节点) and
 // 30 tasks across user → node, node → user and node → node with every common status.
 import { Database } from "bun:sqlite";
 const [dbPath, net, uid] = process.argv.slice(2);

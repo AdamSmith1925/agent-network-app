@@ -9,7 +9,7 @@
 //   back    : no phone back affordance ([data-testid=pane-back], a 「‹」 glyph or aria-label 返回*) in the right pane
 //   pin     : the 窗口置顶 button intersects no element outside the rail (floating ⇒ it overlapped headers)
 //   title   : on 事件与日志 / 新建节点, header title left edge = content left edge (±1 px)
-//   badge   : the 节点 badge covers < 40% of its icon (seeded 120 online nodes ⇒ 「99+」)
+//   badge   : the header shows the online count and the 节点 row stays badge-free, even above 99
 //   events  : 事件流 preloads the seeded tasks, rows read 「发起 → 接收 · 状态 · 时间」, no `connected`
 //             row, no task content anywhere on the page; clicking a row that involves the viewer opens that chat
 // At 390×844 (Android UA ⇒ phone): 事件流 keeps its back button, and the list renders.
@@ -203,33 +203,18 @@ for (const t of TOP) {
     pin: pin ? `${r1(pin.x)},${r1(pin.y)} ${r1(pin.w)}×${r1(pin.h)}` : 'none', pinOverlaps: hits.join(' | ') || '-', back: backs.join(' | ') || '-', png,
   });
 
-  if (t.name === 'server-overview' || t.name === 'server-logs') {
-    // Generic on purpose (works on the baseline build, which has no testIDs): the 节点 row is the
-    // button labelled 服务器-节点; the icon is its git-network glyph, the badge the element reading 99+.
-    const geo = await page.evaluate((glyph) => {
-      const row = document.querySelector('[aria-label="Hub：节点"]');
-      if (!row) return null;
-      const leaves = [...row.querySelectorAll('div, span')].filter(n => n.childElementCount === 0);
-      const rect = (el) => { const b = el.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; };
-      const iconEl = leaves.find(n => n.textContent === glyph);
-      const badgeText = leaves.find(n => /^\d+\+?$/.test((n.textContent || '').trim()));
-      const labelEl = leaves.find(n => (n.textContent || '').trim() === '节点');
-      const range = labelEl && document.createRange(); range?.selectNodeContents(labelEl);
-      return {
-        icon: iconEl && rect(iconEl),
-        badge: badgeText && rect(badgeText.parentElement),
-        badgeText: badgeText?.textContent || '',
-        label: range && (() => { const b = range.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; })(),
-      };
-    }, NODES_ICON);
-    const icon = geo?.icon, badge = geo?.badge, badgeText = geo?.badgeText ?? '';
-    const inter = (a, b) => a && b ? Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)) : NaN;
-    const share = icon ? inter(icon, badge) / (icon.w * icon.h) : NaN;
-    const labelHit = inter(geo?.label, badge);
-    record(`${t.name}:badge`, { badgeFound: !!badge, under40: share < 0.4, visible60: 1 - share >= 0.6, labelClear: labelHit === 0 }, {
-      badgeText, icon: icon && `${r1(icon.x)},${r1(icon.y)} ${r1(icon.w)}×${r1(icon.h)}`, badge: badge && `${r1(badge.x)},${r1(badge.y)} ${r1(badge.w)}×${r1(badge.h)}`, covered: `${r1(share * 100)}%`,
-      label: geo?.label && `${r1(geo.label.x)},${r1(geo.label.y)} ${r1(geo.label.w)}×${r1(geo.label.h)}`, badgeOverLabelPx2: r1(labelHit),
-    });
+  if (t.name.startsWith('server-')) {
+    const sidebar = page.getByTestId('server-sidebar');
+    const row = sidebar.getByTestId('server-nav-nodes');
+    const icon = row.getByTestId('server-nav-icon-nodes');
+    const label = row.getByText('节点', { exact: true });
+    const rowText = await row.innerText();
+    record(`${t.name}:badge`, {
+      headerCount: await sidebar.getByText('120/120 在线', { exact: true }).isVisible(),
+      iconVisible: await icon.isVisible() && (await icon.textContent()).includes(NODES_ICON),
+      labelVisible: await label.isVisible(),
+      noBadge: !/\d/.test(rowText) && (await row.getByTestId('server-nav-badge-nodes').count()) === 0,
+    }, { rowText });
   }
 
   if (t.name === 'server-logs') {
